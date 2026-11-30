@@ -1071,28 +1071,36 @@ button.context-chip:hover, .context-chip[aria-expanded="true"] { background: var
 }
 .diff-with-review { min-width: 100%; width: 100%; }
 .diff-with-review .diff-line { display: flex; padding: 0; }
-.diff-with-review.diff-stacked .diff-text { overflow-x: auto; scrollbar-width: thin; }
+/* Long lines scroll one by one, as in the side-by-side cells, without a scrollbar under each. */
+.diff-with-review.diff-stacked .diff-text { overflow-x: auto; scrollbar-width: none; }
+.diff-with-review.diff-stacked .diff-text::-webkit-scrollbar { display: none; }
 .diff-with-review .diff-no { position: relative; }
 .diff-with-review .diff-no.review-selected { color: var(--accent-text); background: var(--accent-soft); }
 .diff-add-comment {
   position: absolute;
-  inset: 0 3px 0 auto;
-  width: 24px;
+  inset: 0 2px;
   display: grid;
   place-items: center;
   border-radius: var(--radius-sm);
   color: var(--accent-text);
-  background: var(--accent-soft);
+  /* Opaque, so the line number does not show through the plus sign. */
+  background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--bg-panel);
   opacity: 0;
 }
 .diff-line:hover .diff-add-comment,
 .diff-split-cell:hover .diff-add-comment,
 .diff-add-comment:focus-visible { opacity: 1; }
+@media (hover: hover) {
+  /* An unchanged line has a number on each side. The row offers the new side, and pointing at the
+     old number offers that one. */
+  .diff-line.same:hover .diff-no:first-child:not(:hover) .diff-add-comment:not(:focus-visible) { opacity: 0; }
+}
 @media (hover: none) {
   .diff-add-comment { opacity: 1; inset-inline: 0 auto; width: 14px; }
   .diff-with-review .diff-no { width: 50px; }
 }
-.diff-split-annotations { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.diff-split-annotations { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.diff-split-annotations > :first-child { border-right: 1px solid var(--border); }
 .diff-review-comment {
   margin: var(--space-1) var(--space-2);
   max-width: 52rem;

@@ -5,7 +5,7 @@ import { diffLines, hunks, lineChangeCounts } from "../lib/diff";
 import type { ChangedFile, DiffLayout, DiffScope, GitDiffResponse, InlineDiffComment, SummaryTurnChanges, TurnDiff } from "../../../shared/protocol";
 import { app, report, saveSettings, scope as appScope } from "../state/app";
 import { deliverToComposer } from "../state/composer-delivery";
-import { diffScopeLabel, formatDiffReview, reviewDraft, sendingReviews, setSendingReviews, shortDiffSnippet, updateReviewDraft, type InlineDiffEditor } from "../state/diff-review";
+import { diffScopeLabel, formatDiffReview, openReviewEditor, reviewDraft, sendingReviews, setSendingReviews, shortDiffSnippet, updateReviewDraft, type InlineDiffEditor } from "../state/diff-review";
 import { gridFor } from "../state/grid";
 import { setStudioAgentOpen, setStudioMobileView, studioOpen } from "../state/studio";
 import { openMiniEditor, preloadMiniEditor } from "../ui/MiniEditorHooks";
@@ -62,15 +62,17 @@ function FileDiff(props: {
     const entry = draft().editor;
     return entry?.context === props.reviewContext && matches(entry.value) ? entry.value : undefined;
   });
+  const reviewPath = (side: InlineDiffComment["side"]) => side === "old" ? props.file.oldPath ?? props.file.path : props.file.path;
   const changeEditor = (value?: InlineDiffEditor) => {
-    updateReviewDraft(props.draftKey, (draft) => ({ ...draft, editor: value ? { context: props.reviewContext, value } : undefined }));
+    updateReviewDraft(props.draftKey, (draft) => value
+      ? openReviewEditor(draft, { context: props.reviewContext, scope: props.scope, reviewPath: reviewPath(value.side), value })
+      : { ...draft, editor: undefined });
   };
   const addComment = (comment: Omit<InlineDiffComment, "id">) => {
     const id = crypto.randomUUID();
-    const reviewPath = comment.side === "old" ? props.file.oldPath ?? comment.path : comment.path;
     updateReviewDraft(props.draftKey, (draft) => ({
       ...draft,
-      comments: [...draft.comments, { ...comment, id, context: props.reviewContext, scope: props.scope, reviewPath }],
+      comments: [...draft.comments, { ...comment, id, context: props.reviewContext, scope: props.scope, reviewPath: reviewPath(comment.side) }],
     }));
   };
   const updateComment = (id: string, body: string) => {

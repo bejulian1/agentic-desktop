@@ -82,8 +82,8 @@ export function DiffBlock(props: {
   const selectLine = (side: InlineDiffComment["side"], line: number, shift: boolean) => {
     const path = props.filePath!;
     const current = editor();
-    const extend = shift && current && !current.id && current.path === path && current.side === side;
-    const anchorLine = extend ? current.anchorLine : line;
+    const draft = current && !current.id && current.path === path && current.side === side ? current : undefined;
+    const anchorLine = shift && draft ? draft.anchorLine : line;
     const startLine = Math.min(anchorLine, line), endLine = Math.max(anchorLine, line);
     const snippet = props.getSnippet ? props.getSnippet(side, startLine, endLine) : shortDiffSnippet(
       props.items.flatMap((item) => {
@@ -92,7 +92,8 @@ export function DiffBlock(props: {
         return number !== undefined && number >= startLine && number <= endLine ? [item.text] : [];
       }), 1, endLine - startLine + 1,
     );
-    changeEditor({ path, side, startLine, endLine, anchorLine, snippet, body: extend ? current.body : "" });
+    // The same anchor is the same note: a new range, or the first line again, keeps its text.
+    changeEditor({ path, side, startLine, endLine, anchorLine, snippet, body: draft?.anchorLine === anchorLine ? draft.body : "" });
   };
   const closeEditor = () => {
     const value = editor();

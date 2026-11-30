@@ -4,9 +4,15 @@ import { t } from "../lib/i18n";
 
 export type InlineDiffEditor = Omit<InlineDiffComment, "id"> & { id?: string; anchorLine: number };
 export type ReviewComment = InlineDiffComment & { context: string; scope: DiffScope; reviewPath: string };
+export interface ReviewEditor {
+  context: string;
+  scope: DiffScope;
+  reviewPath: string;
+  value: InlineDiffEditor;
+}
 export interface ReviewDraft {
   comments: ReviewComment[];
-  editor?: { context: string; value: InlineDiffEditor };
+  editor?: ReviewEditor;
 }
 
 const empty: ReviewDraft = { comments: [] };
@@ -30,6 +36,22 @@ export function updateReviewDraft(key: string, update: (draft: ReviewDraft) => R
     if (value.comments.length || value.editor) sessionStorage.setItem(key, JSON.stringify(value));
     else sessionStorage.removeItem(key);
   } catch { /* Keep the in-memory draft if storage is unavailable. */ }
+}
+
+// One editor is open at a time. Opening it on another line keeps the text of the one it replaces
+// as a comment, so a note that was typed but not saved is never dropped.
+export function openReviewEditor(draft: ReviewDraft, editor: ReviewEditor): ReviewDraft {
+  const open = draft.editor;
+  const body = open?.value.body.trim();
+  const target = ({ context, value }: ReviewEditor) => JSON.stringify([context, value.id, value.path, value.side, value.anchorLine]);
+  if (!open || !body || target(open) === target(editor)) return { ...draft, editor };
+  const { id, anchorLine: _anchor, ...comment } = open.value;
+  return {
+    comments: id
+      ? draft.comments.map((entry) => entry.id === id ? { ...entry, body } : entry)
+      : [...draft.comments, { ...comment, body, id: crypto.randomUUID(), context: open.context, scope: open.scope, reviewPath: open.reviewPath }],
+    editor,
+  };
 }
 
 export function lineLabel(start: number, end: number): string {

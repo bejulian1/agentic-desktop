@@ -85,7 +85,21 @@ flow("Endringer bytter diffvisning og sender linjekommentarer fra flere filer ti
   await newLine.click();
   await editor.fill("Fjern denne kommentaren.");
   await choose("Lagre kommentar");
-  await branch.locator("article").filter({ hasText: "Fjern denne kommentaren." }).getByRole("button", { name: "Slett kommentar" }).click();
+  // Side by side, a note sits under the half it belongs to.
+  const note = branch.locator("article").filter({ hasText: "Fjern denne kommentaren." });
+  const noteBox = await note.boundingBox(), rightHalf = await branch.locator(".diff-split-right").first().boundingBox();
+  assert.ok(noteBox && rightHalf && noteBox.x >= rightHalf.x, "kommentaren står under høyre side");
+  await note.getByRole("button", { name: "Slett kommentar" }).click();
+  await panel.getByText("2 kommentarer i 2 filer", { exact: true }).waitFor();
+
+  // Text left in the editor is kept as a comment when the editor opens on another line.
+  await newLine.click();
+  await editor.fill("Skrevet, men ikke lagret.");
+  await oldLine.click();
+  assert.equal(await editor.inputValue(), "");
+  await panel.getByText("3 kommentarer i 2 filer", { exact: true }).waitFor();
+  await branch.locator("article").filter({ hasText: "Skrevet, men ikke lagret." }).getByRole("button", { name: "Slett kommentar" }).click();
+  await editor.press("Escape");
   await panel.getByText("2 kommentarer i 2 filer", { exact: true }).waitFor();
 
   // A reload restores both the thread's saved notes and an editor's unsaved text.

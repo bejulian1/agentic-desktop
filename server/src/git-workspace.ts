@@ -230,10 +230,10 @@ export class GitWorkspace {
   private async diffBlob(folder: string, mode?: string, object?: string): Promise<DiffContent> {
     if (!mode || mode === "000000" || !object) return missing;
     if (mode !== "100644" && mode !== "100755") return opaque;
-    const size = await this.git(folder, ["cat-file", "-s", object], true);
-    if (size === null) return opaque;
-    if (Number(size) > MAX_TEXT_FILE) return oversized;
-    const bytes = await this.git(folder, ["cat-file", "blob", object], true, true);
+    // The output limit stops a large blob early, so its size needs no Git process of its own.
+    const limit: OutputLimit = {};
+    const bytes = await this.git(folder, ["cat-file", "blob", object], true, true, limit);
+    if (limit.truncated) return oversized;
     return bytes === null ? opaque : textContent(bytes);
   }
   private async diffDiskFile(folder: string, name: string): Promise<DiffContent> {
