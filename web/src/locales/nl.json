@@ -4912,5 +4912,10 @@
   "Utgivelsesnotater for {version}": "Releaseopmerkingen voor {version}",
   "v{version} (bygg {build})": "v{version} (build {build})",
   "Åpne forhåndsvisning automatisk": "Voorbeeld automatisch openen",
-  "Åpne utgivelsen": "Release openen"
+  "Åpne utgivelsen": "Release openen",
+  "Kjøre et skript som ikke er godkjent?": "Een niet-goedgekeurd script uitvoeren?",
+  "«{name}» kommer fra .agentic/scripts.json i repoet og er ikke godkjent i prosjektinnstillingene. Kjør det bare hvis du stoler på kommandoen.": "‘{name}’ komt uit .agentic/scripts.json in de repository en is niet goedgekeurd in de projectinstellingen. Voer het alleen uit als je de opdracht vertrouwt.",
+  "Skriptet mangler navn.": "Het script heeft geen naam.",
+  "Skriptet mangler kommando.": "Het script heeft geen opdracht.",
+  "Forhåndsvisningsadressen må begynne med http:// eller https://.": "De voorbeeld-URL moet beginnen met http:// of https://."
 }

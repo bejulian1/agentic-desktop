@@ -7,6 +7,7 @@ import { on, onOpen } from "../lib/socket";
 import { app, report, scope } from "../state/app";
 import { openTerminalDrawer, rememberTerminalDrawerTab } from "../state/terminal-drawer";
 import { openEditProject } from "./dialog-state";
+import { confirmDialog } from "./dialogs";
 import { IconChevronDown, IconSettings, IconStop, IconTerminal } from "./icons";
 import { Popover } from "./Popover";
 import { ScriptIcon } from "./project-script-icons";
@@ -68,13 +69,30 @@ export function ProjectScriptRunner(props: { projectId: string }) {
     setOpen(!open());
     if (open()) void load(true);
   };
-  const action = async (scriptId: string, source?: ProjectScript["source"]) => {
+  const unapproved = (script: ProjectScript) => {
+    const repo = snapshot()?.repo;
+    return script.source === "repo" && !(repo && "trusted" in repo && repo.trusted);
+  };
+  const action = async (scriptId: string, script?: ProjectScript) => {
     if (busy[scriptId]) return;
     const stop = runs[scriptId]?.status === "running";
+    const source = script?.source;
     const repo = snapshot()?.repo;
     const before = events.get(scriptId);
     setBusy(scriptId, true);
     try {
+      // A cloned repository can add scripts here. Before one is approved, show the whole command first.
+      if (!stop && script && unapproved(script)) {
+        setOpen(false);
+        const ok = await confirmDialog({
+          title: t("Kjøre et skript som ikke er godkjent?"),
+          text: t("«{name}» kommer fra .agentic/scripts.json i repoet og er ikke godkjent i prosjektinnstillingene. Kjør det bare hvis du stoler på kommandoen.", { name: script.name }),
+          code: script.command,
+          confirm: t("Kjør"),
+          danger: true,
+        });
+        if (!ok || disposed) return;
+      }
       const state = await post<ProjectScriptRunState>(`${endpoint}/${encodeURIComponent(scriptId)}/${stop ? "stop" : "run"}`,
         source === "repo" && repo && "hash" in repo ? { repoHash: repo.hash } : undefined);
       if (disposed) return;
@@ -112,9 +130,10 @@ export function ProjectScriptRunner(props: { projectId: string }) {
                   <code title={script.command}>{script.command}</code>
                 </div>
                 <Show when={status() === "error"}><span class="script-runner-error" role="status">{t("Feil")}</span></Show>
+                <Show when={status() !== "error" && unapproved(script)}><span class="pill script-runner-unapproved">{t("Ikke godkjent")}</span></Show>
                 <button type="button" class="btn btn-small" disabled={busy[script.id]}
                   aria-label={status() === "running" ? t("Stopp {name}", { name: script.name }) : t("Kjør {name}", { name: script.name })}
-                  onClick={() => void action(script.id, script.source)}>
+                  onClick={() => void action(script.id, script)}>
                   {status() === "running" ? t("Stopp") : t("Kjør")}
                 </button>
               </div>

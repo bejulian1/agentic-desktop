@@ -4912,5 +4912,10 @@
   "Utgivelsesnotater for {version}": "Versionshinweise für {version}",
   "v{version} (bygg {build})": "v{version} (Build {build})",
   "Åpne forhåndsvisning automatisk": "Vorschau automatisch öffnen",
-  "Åpne utgivelsen": "Veröffentlichung öffnen"
+  "Åpne utgivelsen": "Veröffentlichung öffnen",
+  "Kjøre et skript som ikke er godkjent?": "Nicht genehmigtes Skript ausführen?",
+  "«{name}» kommer fra .agentic/scripts.json i repoet og er ikke godkjent i prosjektinnstillingene. Kjør det bare hvis du stoler på kommandoen.": "„{name}“ stammt aus .agentic/scripts.json im Repository und ist in den Projekteinstellungen nicht genehmigt. Führe es nur aus, wenn du dem Befehl vertraust.",
+  "Skriptet mangler navn.": "Dem Skript fehlt ein Name.",
+  "Skriptet mangler kommando.": "Dem Skript fehlt ein Befehl.",
+  "Forhåndsvisningsadressen må begynne med http:// eller https://.": "Die Vorschau-URL muss mit http:// oder https:// beginnen."
 }

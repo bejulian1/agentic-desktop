@@ -4912,5 +4912,10 @@
   "Utgivelsesnotater for {version}": "{version} のリリースノート",
   "v{version} (bygg {build})": "v{version}（ビルド {build}）",
   "Åpne forhåndsvisning automatisk": "プレビューを自動で開く",
-  "Åpne utgivelsen": "リリースを開く"
+  "Åpne utgivelsen": "リリースを開く",
+  "Kjøre et skript som ikke er godkjent?": "承認されていないスクリプトを実行しますか？",
+  "«{name}» kommer fra .agentic/scripts.json i repoet og er ikke godkjent i prosjektinnstillingene. Kjør det bare hvis du stoler på kommandoen.": "「{name}」はリポジトリの .agentic/scripts.json から来ており、プロジェクト設定で承認されていません。コマンドを信頼できる場合にのみ実行してください。",
+  "Skriptet mangler navn.": "スクリプトに名前がありません。",
+  "Skriptet mangler kommando.": "スクリプトにコマンドがありません。",
+  "Forhåndsvisningsadressen må begynne med http:// eller https://.": "プレビュー URL は http:// または https:// で始める必要があります。"
 }

@@ -4912,5 +4912,10 @@
   "Utgivelsesnotater for {version}": "Note di rilascio per {version}",
   "v{version} (bygg {build})": "v{version} (build {build})",
   "Åpne forhåndsvisning automatisk": "Apri automaticamente l’anteprima",
-  "Åpne utgivelsen": "Apri il rilascio"
+  "Åpne utgivelsen": "Apri il rilascio",
+  "Kjøre et skript som ikke er godkjent?": "Eseguire uno script non approvato?",
+  "«{name}» kommer fra .agentic/scripts.json i repoet og er ikke godkjent i prosjektinnstillingene. Kjør det bare hvis du stoler på kommandoen.": "«{name}» proviene da .agentic/scripts.json nel repository e non è approvato nelle impostazioni del progetto. Eseguilo solo se ti fidi del comando.",
+  "Skriptet mangler navn.": "Lo script non ha un nome.",
+  "Skriptet mangler kommando.": "Lo script non ha un comando.",
+  "Forhåndsvisningsadressen må begynne med http:// eller https://.": "L’URL di anteprima deve iniziare con http:// o https://."
 }

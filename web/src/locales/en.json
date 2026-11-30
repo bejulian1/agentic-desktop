@@ -4912,5 +4912,10 @@
   "Utgivelsesnotater for {version}": "Release notes for {version}",
   "v{version} (bygg {build})": "v{version} (build {build})",
   "Åpne forhåndsvisning automatisk": "Open preview automatically",
-  "Åpne utgivelsen": "Open release"
+  "Åpne utgivelsen": "Open release",
+  "Kjøre et skript som ikke er godkjent?": "Run an unapproved script?",
+  "«{name}» kommer fra .agentic/scripts.json i repoet og er ikke godkjent i prosjektinnstillingene. Kjør det bare hvis du stoler på kommandoen.": "“{name}” comes from .agentic/scripts.json in the repository and is not approved in the project settings. Only run it if you trust the command.",
+  "Skriptet mangler navn.": "The script needs a name.",
+  "Skriptet mangler kommando.": "The script needs a command.",
+  "Forhåndsvisningsadressen må begynne med http:// eller https://.": "The preview URL must start with http:// or https://."
 }

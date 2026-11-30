@@ -17,8 +17,15 @@ flow("Skript kan redigeres og kjøres fra topplinjen", async (h) => {
   await page.getByRole("menuitem", { name: "Rediger prosjekt…" }).click();
   const dialog = page.getByRole("dialog", { name: "Rediger prosjekt" });
   await dialog.getByRole("tab", { name: "Skript", exact: true }).click();
+  await dialog.getByRole("button", { name: "Legg til skript" }).waitFor();
+  // Loading the scripts must not take the dialog out of the top layer.
+  assert.equal(await dialog.evaluate((element) => element.matches(":modal")), true);
   await dialog.getByRole("combobox", { name: "Legg til fra forslag" }).selectOption({ label: "npm run lint" });
   await dialog.getByRole("button", { name: "Legg til skript" }).click();
+  // Lagre points at the unfinished script instead of sending it.
+  await dialog.getByRole("button", { name: "Lagre", exact: true }).click();
+  await dialog.getByRole("alert").filter({ hasText: "Skriptet mangler navn." }).waitFor();
+  assert.equal(await dialog.getByRole("textbox", { name: "Navn", exact: true }).getAttribute("aria-invalid"), "true");
   await dialog.getByRole("textbox", { name: "Navn", exact: true }).fill("Lang jobb");
   await dialog.getByRole("textbox", { name: "Kommando", exact: true }).fill("echo script-ui-output; exec sleep 30");
   await dialog.getByRole("combobox", { name: "Ikon", exact: true }).selectOption("debug");
@@ -43,6 +50,24 @@ flow("Skript kan redigeres og kjøres fra topplinjen", async (h) => {
   await page.getByTestId("drawer-terminal").locator(".xterm-rows").getByText("script-ui-output", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Stopp Lang jobb" }).click();
   await page.getByTestId("script-running-dot").waitFor({ state: "detached" });
+});
+
+flow("Et skript fra repoet som ikke er godkjent, viser kommandoen før det kjøres", async (h) => {
+  const { page } = h;
+  mkdirSync(path.join(h.projectDir, ".agentic"));
+  writeFileSync(path.join(h.projectDir, ".agentic", "scripts.json"), JSON.stringify({
+    scripts: [{ id: "setup", name: "Oppsett", command: "echo repo-script-ran", icon: "configure" }],
+  }));
+  const project = await openProject(h, "Repoprosjekt");
+  await page.locator(".topbar").getByRole("button", { name: "Skript", exact: true }).click();
+  await page.locator(".script-runner-row").filter({ hasText: "Oppsett" }).getByText("Ikke godkjent").waitFor();
+  await page.getByRole("button", { name: "Kjør Oppsett" }).click();
+  const confirm = page.getByRole("dialog", { name: "Kjøre et skript som ikke er godkjent?" });
+  await confirm.getByText("echo repo-script-ran", { exact: true }).waitFor();
+  await confirm.getByRole("button", { name: "Avbryt" }).click();
+  await confirm.waitFor({ state: "detached" });
+  const snapshot = await h.api<ProjectScriptsSnapshot>("GET", `/api/projects/${project.id}/scripts`);
+  assert.deepEqual(snapshot.runs, []);
 });
 
 flow("Generelt viser sjekkstatus, utgivelsesnotater og SHA-256", async (h) => {

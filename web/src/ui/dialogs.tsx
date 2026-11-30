@@ -22,6 +22,7 @@ import { IconClose, IconFolder, IconChevron, IconBack, IconSearch } from "./icon
 interface Confirm {
   title: string;
   text: string;
+  code?: string; // shown in full, e.g. a command about to run
   confirm: string;
   danger?: boolean;
   resolve: (value: boolean) => void;
@@ -47,6 +48,7 @@ function ConfirmHost() {
           <dialog ref={dialog} class="dialog" aria-labelledby="confirm-dialog-title" aria-describedby="confirm-dialog-text" onCancel={() => close(false)}>
             <h2 id="confirm-dialog-title">{c().title}</h2>
             <p id="confirm-dialog-text">{c().text}</p>
+            <Show when={c().code}>{(code) => <pre class="confirm-dialog-code">{code()}</pre>}</Show>
             <div class="dialog-actions">
               <button type="button" class="btn" onClick={() => close(false)}>{t("Avbryt")}</button>
               <button type="button" class="btn" classList={{ "btn-danger": c().danger, "btn-primary": !c().danger }} onClick={() => close(true)}>{c().confirm}</button>

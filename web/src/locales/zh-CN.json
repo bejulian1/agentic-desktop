@@ -4912,5 +4912,10 @@
   "Utgivelsesnotater for {version}": "{version} 的发行说明",
   "v{version} (bygg {build})": "v{version}（构建 {build}）",
   "Åpne forhåndsvisning automatisk": "自动打开预览",
-  "Åpne utgivelsen": "打开发行版"
+  "Åpne utgivelsen": "打开发行版",
+  "Kjøre et skript som ikke er godkjent?": "运行未经批准的脚本？",
+  "«{name}» kommer fra .agentic/scripts.json i repoet og er ikke godkjent i prosjektinnstillingene. Kjør det bare hvis du stoler på kommandoen.": "“{name}”来自仓库中的 .agentic/scripts.json，尚未在项目设置中获得批准。只有在信任该命令时才运行它。",
+  "Skriptet mangler navn.": "脚本缺少名称。",
+  "Skriptet mangler kommando.": "脚本缺少命令。",
+  "Forhåndsvisningsadressen må begynne med http:// eller https://.": "预览地址必须以 http:// 或 https:// 开头。"
 }
