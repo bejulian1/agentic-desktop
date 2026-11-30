@@ -1,5 +1,6 @@
 // Runs a shell command in its own process group, so stop and timeout reach everything it started.
 import { spawn } from "node:child_process";
+import type { RunRedaction } from "./redact.ts";
 
 export interface CommandOptions {
   command: string;
@@ -9,6 +10,7 @@ export interface CommandOptions {
   signal: AbortSignal;
   onOutput: (text: string) => void;
   input?: string; // written to stdin, which is then closed; without it stdin is /dev/null
+  redact?: RunRedaction;
 }
 
 export interface CommandResult {
@@ -57,15 +59,21 @@ export function runCommand(options: CommandOptions): Promise<CommandResult> {
     let settled = false;
     let killTimer: NodeJS.Timeout | undefined;
 
-    const onData = (chunk: Buffer, which: "stdout" | "stderr") => {
-      const text = chunk.toString("utf8");
+    const sanitizeOut = options.redact?.stream();
+    const sanitizeErr = options.redact?.stream();
+    const sanitizeCombined = options.redact?.stream();
+    const appendOutput = (text: string) => {
+      if (!text) return;
       output = (output + text).slice(-MAX_KEPT_CHARS);
-      if (which === "stdout") stdout = (stdout + text).slice(-MAX_KEPT_CHARS);
-      else stderr = (stderr + text).slice(-MAX_KEPT_CHARS);
       options.onOutput(text);
     };
-    out.on("data", (chunk: Buffer) => onData(chunk, "stdout"));
-    err.on("data", (chunk: Buffer) => onData(chunk, "stderr"));
+    const onData = (text: string, which: "stdout" | "stderr") => {
+      if (which === "stdout") stdout = (stdout + text).slice(-MAX_KEPT_CHARS);
+      else stderr = (stderr + text).slice(-MAX_KEPT_CHARS);
+      appendOutput(sanitizeCombined ? sanitizeCombined(text) : text);
+    };
+    out.setEncoding("utf8").on("data", (text: string) => onData(sanitizeOut ? sanitizeOut(text) : text, "stdout"));
+    err.setEncoding("utf8").on("data", (text: string) => onData(sanitizeErr ? sanitizeErr(text) : text, "stderr"));
 
     const terminate = () => {
       if (pid === undefined) return;
@@ -91,6 +99,9 @@ export function runCommand(options: CommandOptions): Promise<CommandResult> {
       options.signal.removeEventListener("abort", onAbort);
       // Background jobs die with the command. They would otherwise outlive the app.
       if (pid !== undefined) killGroup(pid, "SIGKILL");
+      if (sanitizeOut) onData(sanitizeOut("", true), "stdout");
+      if (sanitizeErr) onData(sanitizeErr("", true), "stderr");
+      if (sanitizeCombined) appendOutput(sanitizeCombined("", true));
       child.stdin?.destroy();
       out.destroy();
       err.destroy();
@@ -98,8 +109,10 @@ export function runCommand(options: CommandOptions): Promise<CommandResult> {
     };
 
     child.on("error", (error) => {
-      output += `Kunne ikke starte kommandoen: ${error.message}\n`;
-      stderr += `Kunne ikke starte kommandoen: ${error.message}\n`;
+      const text = `Kunne ikke starte kommandoen: ${error.message}\n`;
+      const safe = options.redact?.text(text) ?? text;
+      output += safe;
+      stderr += safe;
       finish(null);
     });
     // "close" waits for the pipes, which a background job can hold open forever.

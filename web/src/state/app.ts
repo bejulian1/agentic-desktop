@@ -17,6 +17,7 @@ import type {
   Project,
   ProjectOrder,
   ProviderConfig,
+  SecretRequest,
   Settings,
   SidebarSection,
   Thread,
@@ -42,6 +43,7 @@ interface AppState {
   projectUsage: Record<string, Usage>;
   playtest: Record<string, PlaytestState>;
   keyring: KeyringStatus | null; // round 14 (SPEC 30.1): where API keys are kept
+  secretRequests: SecretRequest[];
 }
 
 export const [app, setApp] = createStore<AppState>({
@@ -56,6 +58,7 @@ export const [app, setApp] = createStore<AppState>({
   projectUsage: {},
   playtest: {},
   keyring: null,
+  secretRequests: [],
 });
 
 interface UiPrefs {
@@ -336,9 +339,13 @@ export function report(err: unknown): void {
 
 // Boot
 
+let receivedSecretRequests = false;
+
 export function applyBootstrap(boot: Bootstrap): void {
   if(boot.uiMods)setUiMods(boot.uiMods);
   if (boot.mcp) setMcpState(boot.mcp);
+  // Each socket starts with a current snapshot. An HTTP response can arrive after a newer update.
+  if (!receivedSecretRequests) setApp("secretRequests", reconcile(boot.secretRequests ?? []));
   setApp({
     build: boot.build,
     settings: boot.settings,
@@ -359,6 +366,10 @@ export function applyBootstrap(boot: Bootstrap): void {
 }
 
 export function wireServerEvents(): void {
+  on("secret.requests", ({ requests }) => {
+    receivedSecretRequests = true;
+    setApp("secretRequests", reconcile(requests));
+  });
   on("thread.changed", ({ thread }) => {
     if (app.threads[thread.id]) setApp("threads", thread.id, reconcile(thread));
     else setApp("threads", thread.id, thread);

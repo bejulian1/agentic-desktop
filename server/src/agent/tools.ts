@@ -1,4 +1,6 @@
 import { requestUserInputTool } from "./user-input.ts";
+import { requestSecretTool, type SecretInputs } from "./secret-input.ts";
+import type { RunRedaction } from "./redact.ts";
 // The tools the model can call. Every path goes through guardPath, and permissions are checked by
 // the loop before run() is reached.
 //
@@ -72,6 +74,8 @@ export interface CollabTools {
 
 export interface ToolContext {
   requestUserInput?: (input: unknown) => Promise<import("../../../shared/user-input.ts").UserInputResult>;
+  requestSecret?: (input: unknown) => ReturnType<SecretInputs["ask"]>;
+  redact?: RunRedaction;
   thread: Thread;
   project: Project;
   runId: string;
@@ -216,7 +220,8 @@ const readFileTool: Tool = {
     const data = await readFile(abs);
     if (looksBinary(data)) return fail(`Binærfil, ${data.length} byte: ${rel}`);
     ctx.files.remember(ctx.thread.id, abs, data);
-    const text = data.toString("utf8");
+    const original = data.toString("utf8");
+    const text = ctx.redact?.text(original) ?? original;
     if (!text) return { text: "(tom fil)" };
     const lines = text.split("\n");
     if (lines.at(-1) === "") lines.pop(); // the newline at the end is not a line of its own
@@ -499,6 +504,7 @@ const runCommandTool: Tool = {
       timeoutMs,
       signal: ctx.signal,
       onOutput: ctx.output,
+      redact: ctx.redact,
     });
     ctx.filesChanged([]); // Unknown which files a command touched.
     const output = clip(result.output, MAX_RESULT_CHARS, 0.3);
@@ -1015,6 +1021,7 @@ export const CODE_TOOLS: Tool[] = [
   forgetTool,
   proposeSkillTool,
   requestUserInputTool,
+  requestSecretTool,
   editSkillTool,
 ];
 

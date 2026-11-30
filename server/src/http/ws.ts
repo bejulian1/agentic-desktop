@@ -10,7 +10,7 @@ const tabOf = (message: { tabId?: unknown }): string | undefined => (message.tab
 const requestIdOf = (message: { requestId?: unknown }): string | undefined => typeof message.requestId === "string" && message.requestId.length > 0 && message.requestId.length <= 100 && !/[\u0000-\u001f\u007f]/.test(message.requestId) ? message.requestId : undefined;
 import type { Store } from "../db.ts";
 import type { Terminals } from "../terminal.ts";
-import type { ClientMessage, Project, ServerMessage, ThreadEventEnvelope } from "../../../shared/protocol.ts";
+import type { ClientMessage, Project, SecretRequest, ServerMessage, ThreadEventEnvelope } from "../../../shared/protocol.ts";
 import { LOCAL_PANEL, localPanelProject } from "../paths.ts";
 import { ProjectWatches } from "../project-watch.ts";
 import type { Security } from "./security.ts";
@@ -53,6 +53,7 @@ export interface HubDeps {
   flushThread: (threadId: string) => void;
   projectWatches?: ProjectWatches;
   localFolder?: () => string; // round 9: the terminal's folder on Denne datamaskinen
+  secretRequests?: () => SecretRequest[];
 }
 
 export class Hub {
@@ -92,6 +93,7 @@ export class Hub {
     ws.on("message", (data) => void this.onMessage(client, data.toString()));
     ws.on("error", () => ws.terminate());
     ws.on("close", () => this.remove(client));
+    if (this.deps.secretRequests) client.send({ type: "secret.requests", requests: this.deps.secretRequests() });
   }
 
   private beat(): void {

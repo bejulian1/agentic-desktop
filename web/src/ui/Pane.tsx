@@ -16,6 +16,7 @@ import { Home } from "./Home";
 import { IconBranch, IconClose, IconWarn } from "./icons";
 import { ApprovalCard } from "./rows";
 import { UserQuestionCard } from "./UserQuestion";
+import { SecretCard } from "./SecretCard";
 import { STATE_LABEL, threadState } from "../state/thread-status";
 import { forkSource, forkSourceTitle, openForkSource } from "../state/fork";
 
@@ -113,6 +114,7 @@ export function Pane(props: {
   });
 
   const questions = createMemo(() => model()?.questions().filter((row) => (row.rev(), !row.closed)) ?? []);
+  const secrets = createMemo(() => app.secretRequests.filter((request) => request.threadId === threadId()));
 
   // Kode only, and only with something to show: a goal, a plan, chapters, threads it started or
   // files it changed. Chat is a plain conversation (SPEC 18.2).
@@ -193,6 +195,9 @@ export function Pane(props: {
       <div class="pane-foot">
       <Show when={mod()?.widgets.length}><UiModBand mod={mod()!} workspace={props.projectId?app.projects[props.projectId]?.name??t("Prosjekt"):props.code?t("Denne datamaskinen"):t("Chat")} usage={()=>model()?.usage()??null}/></Show>
       {/* Round 14 (SPEC 30.5): a missing folder replaces the message field (FolderMissingBar in Composer). */}
+      <Show when={secrets().length}>
+        <div class="approval-dock secret-dock"><For each={secrets()}>{(request) => <SecretCard request={request} />}</For></div>
+      </Show>
       <Show when={questions().length}>
         <div class="approval-dock" data-testid="question-dock"><For each={questions()}>{(row) => <UserQuestionCard row={row}/>}</For></div>
       </Show>

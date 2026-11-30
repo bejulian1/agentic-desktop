@@ -288,6 +288,7 @@ Velg så modellen i meldingsfeltet.
 - **Oppstart og historikk:** appen starter med en tom samtale i valgt/sist brukte modus. Velg gjenopptaking under Generelt om du vil fortsette der du slapp. Profilmenyen har **Versjonslogg** med hele historikken.
 - **Oppsett:** `~/.config/agentic-desktop/` gjelder alle prosjekter, og `.agentic/` gjelder bare prosjektet. Begge kan ha `AGENTS.md`, `settings.json` og `skills/`.
 - **Terminalfelt:** Ctrl+J (⌘J på Mac) viser eller skjuler terminalfeltet under meldingsfeltet i Kode. Dra i overkanten for å justere høyden. Fanene starter i prosjektmappen, arbeidstreet eller hjemmemappen på Denne datamaskinen. Skallene fortsetter å kjøre når du skjuler feltet.
+- **Privat forespørsel i Kode:** Når agenten trenger en API-nøkkel, et token eller et passord, kan den åpne et maskert skjema i tråden. Modellen får midlertidige filstier for den aktive kjøringen. Verdiene holdes utenfor samtalehistorikken.
 - **Snarveier** står i **Hjelp → Hurtigtaster** og kan endres. Ctrl+Alt+N åpner en ny tråd, Ctrl+B skjuler sidefanen, og Alt+← og Alt+→ går tilbake og frem.
 - **Lukker du vinduet**, legger appen seg i statusfeltet. Ctrl+Q avslutter.
 
@@ -343,6 +344,8 @@ Prosjekteieren krediterer følgende modeller for AI-assistanse:
 - **Google Gemini** bidro med første versjon av datamappelåsen, gjenkoblingsrettelsen og menyvalget for standardnettleseren; **Gemini 4 Neon** fullførte Kode Studio, bygde innstillingene for differ, nettleser, varsler og sidefane i v1.1.0, gjorde Ocean-temaet lysere og la inn fargede favicons i v1.2.1, og koordinerte v1.2.0–v1.3.1 i Google Antigravity med fletting av PR-ene, oversettelse til alle elleve språk, rettelser og designpolering etter gjennomgangen av v1.3.1, kontroll, bygg og utgivelse.
 
 GPT 6.2 Sol og GPT 6.2 Astra bidro også med leverandørkatalogen, API-kompatibilitet, oppsett og anbefalinger for lokale modellservere.
+
+GPT 6.2 Sol bygde de private forespørslene i Kode, den midlertidige filleveringen og maskering av hemmelige verdier i kommandoutdata.
 
 GPT 6.2 Astra implementerte [diktering](docs/diktering.md) og [planlagte oppgaver](docs/planlagte-oppgaver.md) og fjernet uvirksomme betjeningselementer.
 

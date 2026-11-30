@@ -288,6 +288,7 @@ async function startAppWithClaim(
     },
     modelsChanged: () => api.settingsChangedFromKeyring(),
     threadChanged,
+    secretRequestsChanged: (requests) => publish({ type: "secret.requests", requests }),
     filesChanged: (projectId, paths) => {
       api.invalidateFiles(projectId);
       publish({ type: "project.files-changed", projectId, paths });
@@ -322,7 +323,12 @@ async function startAppWithClaim(
   };
 
   const projectWatches = new ProjectWatches(config.dataDir, (id) => api.invalidateFiles(id));
-  hub = new Hub({ store, security, terminals, browser, projectWatches, flushThread: (id) => log.flush(id), localFolder: () => localFolder(config.dataDir, options.homeDir) });
+  hub = new Hub({
+    store, security, terminals, browser, projectWatches,
+    flushThread: (id) => log.flush(id),
+    localFolder: () => localFolder(config.dataDir, options.homeDir),
+    secretRequests: () => runner.secretInputs.snapshot(),
+  });
   onFail(() => hub.close());
   api = new Api({
     github,
