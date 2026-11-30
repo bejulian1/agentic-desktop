@@ -29,7 +29,7 @@ export function gitWorkspaceRoutes(route:Route,deps:ApiDeps,git:GitWorkspace,pro
    // and runs the actions marked «Kjør når et arbeidstre opprettes» there (T3 Code's setup scripts).
    if(!known){
     deps.store.updateProject(created.id,{icon:source.icon?.startsWith('file:')?null:source.icon,color:source.color,defaultModelId:source.defaultModelId,defaultReasoningEffort:source.defaultReasoningEffort??null,agentBrowserAccess:source.agentBrowserAccess??null,actions:source.actions??[]});
-    created=deps.store.project(created.id)!;
+    created=deps.projectScripts.copyToWorktree(source, deps.store.project(created.id)!);
    }
    deps.publish({type:'project.changed',project:created});changed(result.state.root);
    const started:string[]=[],failed:string[]=[];
@@ -37,6 +37,7 @@ export function gitWorkspaceRoutes(route:Route,deps:ApiDeps,git:GitWorkspace,pro
     try{const terminalId=deps.terminals.runAction(created,action.name,action.command);started.push(terminalId);deps.publish({type:'terminal.started',terminalId,projectId:created.id,title:action.name});}
     catch{failed.push(action.name);continue;}
    }
+   if (!known) deps.projectScripts.runWorktreeSetup(created);
    return {project:created,state:result.state,worktreePath:result.path,actionsStarted:started.length,...(failed.length?{actionsFailed:failed}:{})};
   }catch{throw new HttpError(500,`Arbeidstreet er opprettet i ${result.path}, men kunne ikke legges til som prosjekt. Åpne mappen manuelt.`);}
  });

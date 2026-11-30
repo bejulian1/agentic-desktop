@@ -28,7 +28,7 @@ interface Terminal {
   clients: Set<TerminalClient>;
   exited: boolean;
   exitCode: number | null;
-  exitWaiters: Array<() => void>;
+  exitWaiters: Array<(exitCode: number | null) => void>;
   outputListeners: Set<(text: string) => void>;
   startedAt: number;
   exitedAt: number | null;
@@ -104,8 +104,9 @@ export class Terminals {
   }
 
   // A command in a visible terminal tab. Used by playtest.
-  spawnCommand(project: Project, title: string, command: string, extraEnv: Record<string, string>): string {
-    const terminal = this.spawn(project, { title, file: "bash", args: ["-c", command], cols: 100, rows: 30, extraEnv });
+  spawnCommand(project: Project, title: string, command: string, extraEnv: Record<string, string>, surface?: "drawer"): string {
+    const drawer = surface === "drawer" ? { shell: title, cwd: project.path } : undefined;
+    const terminal = this.spawn(project, { title, file: "bash", args: ["-c", command], cols: 100, rows: 30, extraEnv, drawer });
     return terminal.id;
   }
 
@@ -125,6 +126,12 @@ export class Terminals {
     const terminal = this.terminals.get(terminalId);
     terminal?.outputListeners.add(listener);
     return () => terminal?.outputListeners.delete(listener);
+  }
+
+  waitForExit(terminalId: string): Promise<number | null> {
+    const terminal = this.terminals.get(terminalId);
+    if (!terminal || terminal.exited) return Promise.resolve(terminal?.exitCode ?? null);
+    return new Promise((resolve) => terminal.exitWaiters.push(resolve));
   }
 
   isExited(terminalId: string): boolean {
@@ -170,7 +177,7 @@ export class Terminals {
       terminal.exitCode = exitCode;
       clearTimeout(terminal.resumeTimer);
       for (const client of terminal.clients) client.send({ type: "terminal.exit", terminalId: terminal.id, code: exitCode });
-      for (const resolve of terminal.exitWaiters) resolve();
+      for (const resolve of terminal.exitWaiters.splice(0)) resolve(exitCode);
     });
     return terminal;
   }
@@ -226,6 +233,7 @@ export class Terminals {
       for (const client of terminal.clients) client.send({ type: "terminal.closed", terminalId: terminal.id });
     }
     terminal.clients.clear();
+    for (const resolve of terminal.exitWaiters.splice(0)) resolve(null);
   }
 
   // Round 12 (SPEC 26.2): Stopp in Økt ends the process; the tab stays, with its output, as ended.
@@ -250,7 +258,7 @@ export class Terminals {
 function stopProcess(terminal: Terminal): Promise<void> {
   if (terminal.exited) return Promise.resolve();
   return new Promise((resolve) => {
-    terminal.exitWaiters.push(resolve);
+    terminal.exitWaiters.push(() => resolve());
     const { pid } = terminal.pty;
     signalGroup(pid, "SIGHUP");
     signalGroup(pid, "SIGTERM");

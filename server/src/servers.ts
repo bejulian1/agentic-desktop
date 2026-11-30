@@ -22,6 +22,7 @@ interface Source {
   threadId: string | null;
   source: RunningServer["source"];
   command: string;
+  terminal?: { id: string; pid: number };
 }
 
 export interface ServersOptions {
@@ -30,6 +31,7 @@ export interface ServersOptions {
   projectOfThread: (threadId: string) => string | null;
   stopPlaytest: (projectId: string) => Promise<unknown>;
   selfPid?: number;
+  onTerminalServer?: (projectId: string, terminalId: string, url: string) => void;
 }
 
 // Whether something accepts a connection on the port, on 127.0.0.1 or ::1.
@@ -192,8 +194,8 @@ export class Servers {
     }
   }
 
-  onTerminalOutput(terminal: { terminalId: string; projectId: string; title: string }, text: string): void {
-    this.observe({ key: `t:${terminal.terminalId}`, projectId: terminal.projectId, threadId: null, source: "terminal", command: terminal.title }, text);
+  onTerminalOutput(terminal: { terminalId: string; projectId: string; title: string; pid: number }, text: string): void {
+    this.observe({ key: `t:${terminal.terminalId}`, projectId: terminal.projectId, threadId: null, source: "terminal", command: terminal.title, terminal: { id: terminal.terminalId, pid: terminal.pid } }, text);
   }
 
   // Playtest's static preview runs inside this server; its dev scripts run in a terminal tab.
@@ -229,6 +231,7 @@ export class Servers {
         if (!(await answers(port))) continue;
         const owner = ownerOf(port, this.options.selfPid);
         if (owner === null) return; // Someone else's server.
+        if (this.closed) return;
         this.servers.set(port, {
           id: String(port),
           port,
@@ -241,6 +244,10 @@ export class Servers {
           pid: owner ?? null,
         });
         this.changed();
+        const terminal = source.terminal;
+        if (terminal && typeof owner === "number" && (owner === terminal.pid || descendants(terminal.pid).includes(owner))) {
+          this.options.onTerminalServer?.(source.projectId, terminal.id, `http://localhost:${port}`);
+        }
         return;
       }
     } finally {

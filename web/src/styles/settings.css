@@ -406,3 +406,15 @@ button.setting.search-result:hover { background: var(--hover); }
 .font-pair { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
 .font-pair .select-button { min-width: 140px; }
 @media (max-width: 720px) { .typography-head { flex-direction: column; } .font-pair { justify-content: flex-start; } }
+
+.update-status[data-status="available"] { color: var(--accent-text); }
+.update-status[data-status="error"], .update-error { color: var(--danger); }
+.update-checked { display: block; }
+.update-release, .update-error { margin: 0; padding: var(--space-2) var(--space-4) var(--space-3); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.update-release summary { cursor: pointer; font-weight: 600; }
+.update-release-notes { margin-block: var(--space-2); white-space: pre-wrap; max-height: 16rem; overflow: auto; }
+.update-release p { margin: var(--space-2) 0; }
+.update-release ul { list-style: none; padding: 0; margin: var(--space-2) 0 0; }
+.update-release li + li { margin-top: var(--space-2); }
+.update-release a { display: inline-flex; gap: var(--space-1); align-items: center; }
+.update-release li small { display: block; }

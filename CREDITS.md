@@ -2,6 +2,10 @@
 
 Agentic Desktop eies og vedlikeholdes av [bejulian1](https://github.com/bejulian1), som bestemmer retning, funksjoner, designreferanser og publisering, og tester appen på egen maskin.
 
+## Prosjektskript og oppdateringssjekk
+
+**OpenAI GPT 6.2 Sol (Codex)** implementerte lagrede prosjektskript og arbeidstre- og ferdigstillingskroker, den utvidbare oppdateringssjekken for GitHub Releases, grensesnittet, oversettelsene og testene.
+
 ## Modeller brukt i utviklingen
 
 Prosjekteieren krediterer disse modellene for AI-assistanse i utviklingen:

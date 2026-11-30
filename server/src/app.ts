@@ -32,6 +32,9 @@ import { serveStatic } from "./http/static.ts";
 import { Hub } from "./http/ws.ts";
 import { ProjectWatches } from "./project-watch.ts";
 import { Playtest } from "./playtest.ts";
+import { ProjectScripts } from "./project-scripts.ts";
+import { AppReleaseProvider } from "./updates/app-release.ts";
+import { UpdateRegistry } from "./updates/registry.ts";
 import { PreviewServer } from "./preview.ts";
 import { PreviewRuntime } from "./preview-runtime.ts";
 import { apiKeyFor, createProvider } from "./providers/index.ts";
@@ -162,6 +165,7 @@ async function startAppWithClaim(
     ignorePorts: () => [port, Number(new URL(preview.origin).port)],
     projectOfThread: (threadId) => store.thread(threadId)?.projectId ?? null,
     stopPlaytest: (projectId) => playtest.stop(projectId),
+    onTerminalServer: (projectId, terminalId, url) => projectScripts.serverDetected(projectId, terminalId, url),
   });
   onFail(() => servers.close());
   const log = new EventLog(store, (envelope) => {
@@ -200,6 +204,14 @@ async function startAppWithClaim(
     openInBrowser: async (projectId, url) => void (await browser.navigate(projectId, url)),
   });
   onFail(() => playtest.stopAll());
+  const projectScripts = new ProjectScripts({
+    store, dataDir: config.dataDir, terminals, publish,
+    openPreview: async (projectId, url) => void (await browser.navigate(projectId, url)),
+  });
+  store.projectThreadSettled = (projectId) => projectScripts.projectSettled(projectId);
+  onFail(() => projectScripts.close());
+  const updates = new UpdateRegistry((items) => publish({ type: "updates.changed", items }));
+  onFail(() => updates.close());
 
   // Downloads from the Browser panel, into the folder from Settings or the default one.
   const downloads = new Downloads({
@@ -324,6 +336,7 @@ async function startAppWithClaim(
   const projectWatches = new ProjectWatches(config.dataDir, (id) => api.invalidateFiles(id));
   hub = new Hub({ store, security, terminals, browser, projectWatches, flushThread: (id) => log.flush(id), localFolder: () => localFolder(config.dataDir, options.homeDir) });
   onFail(() => hub.close());
+  updates.register(new AppReleaseProvider(config.webDist));
   api = new Api({
     github,
     threadInbox,
@@ -346,6 +359,8 @@ async function startAppWithClaim(
     turns,
     terminals,
     playtest,
+    projectScripts,
+    updates,
     secrets,
     security,
     config: configDirs,
@@ -415,6 +430,7 @@ async function startAppWithClaim(
   // After listen, so a second server on a busy port cannot touch the first one's runs.
   runner.recover();
   threadInbox.start();
+  if (store.settings().checkUpdatesOnStartup === true) void updates.checkAll();
   api.schedules.tick();
   // In the background: a slow or broken MCP server never holds up the start.
   mcp.start();
@@ -441,6 +457,8 @@ async function startAppWithClaim(
       };
       clearTimeout(sweepAgain);
       threadInbox.close();
+      projectScripts.close();
+      updates.close();
       await cleanup(() => api.close());
       await cleanup(() => security.removeTokenFile());
       await cleanup(() => servers.close());

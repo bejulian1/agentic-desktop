@@ -1,11 +1,11 @@
-// Rediger prosjekt: one dialog for everything about a project, in three tabs. Generelt: the name,
+// Rediger prosjekt: one dialog for everything about a project. Generelt: the name,
 // the icon and colour, the folder, and removing the project from the app (nothing on disk is ever
 // deleted). Agent: the default model, the permission mode and the project's own instructions in
-// .agentic/AGENTS.md. Kilder: where each setting comes from, in words. Lagre saves it all at once.
+// .agentic/AGENTS.md. Scripts: saved commands and repository approval. Sources: setting origins.
 import { lookupMessage, t } from "../lib/i18n";
 import { createMemo, createResource, createSignal, For, onMount, Show } from "solid-js";
 import { del, get, patch, put } from "../lib/api";
-import type { PermissionMode, Project, ProjectConfig } from "../../../shared/protocol";
+import type { PermissionMode, Project, ProjectConfig, ProjectScript, ProjectScriptsSnapshot } from "../../../shared/protocol";
 import { isProjectMonogram, PROJECT_COLORS, PROJECT_ICONS, suggestMonogram } from "../../../shared/protocol";
 import { app, report, toast } from "../state/app";
 import { confirmDialog, pickFolder } from "./dialogs";
@@ -13,6 +13,7 @@ import { IconClose, IconFolder, IconSearch } from "./icons";
 import { emojiOptions, ICON_NAMES } from "./nav-icons";
 import { iconFor, ProjectGlyph } from "./ProjectGlyph";
 import { AgentTab, SourcesTab } from "./ProjectSettings";
+import { ProjectScriptsEditor } from "./ProjectScriptsEditor";
 import { editing, setEditing, type ProjectTab } from "./dialog-state";
 
 // The state is in dialog-state.ts, so this file loads only when the dialog opens.
@@ -21,6 +22,7 @@ export { openEditProject, type ProjectTab } from "./dialog-state";
 const TABS: Array<{ id: ProjectTab; label: string }> = [
   { id: "general", get label() { return t("Generelt"); } },
   { id: "agent", get label() { return t("Agent"); } },
+  { id: "scripts", get label() { return t("Skript"); } },
   { id: "sources", get label() { return t("Kilder"); } },
 ];
 
@@ -156,18 +158,36 @@ function Dialog(props: { project: Project; tab: ProjectTab }) {
   const [browserAccess, setBrowserAccess] = createSignal<boolean | null>(props.project.agentBrowserAccess ?? null);
   const [instructions, setInstructions] = createSignal<string | null>(null); // null: unchanged
   const [config, { refetch }] = createResource(() => get<ProjectConfig>(`/api/projects/${props.project.id}/config`));
+  const scriptEndpoint = `/api/projects/${props.project.id}/scripts`;
+  const [requestedScripts, setRequestedScripts] = createSignal(props.tab === "scripts");
+  const [scriptSnapshot, { mutate: setScriptSnapshot, refetch: refetchScripts }] =
+    createResource(requestedScripts, () => get<ProjectScriptsSnapshot>(scriptEndpoint));
+  const [scriptDraft, setScriptDraft] = createSignal<ProjectScript[]>();
+  const [trustHash, setTrustHash] = createSignal<string | null>();
+  const selectTab = (next: ProjectTab) => {
+    if (next === "scripts") setRequestedScripts(true);
+    setTab(next);
+  };
   const [picking, setPicking] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
   const close = () => setEditing(null);
   onMount(() => dialog.showModal());
 
   const save = async () => {
+    if (busy()) return;
     if (!name().trim()) {
       setTab("general");
       return toast(t("Navnet kan ikke være tomt."));
     }
     setBusy(true);
     try {
+      if (scriptDraft() !== undefined || trustHash() !== undefined) {
+        setTab("scripts");
+        const saved = await put<ProjectScriptsSnapshot>(scriptEndpoint, { scripts: scriptDraft(), trustRepoHash: trustHash() });
+        setScriptDraft(undefined);
+        setTrustHash(undefined);
+        setScriptSnapshot(saved);
+      }
       const body: Partial<Project> = { name: name().trim(), icon: icon(), color: color() };
       if (model() !== (project().defaultModelId ?? null)) body.defaultModelId = model();
       if (permission() !== project().permissionMode) body.permissionMode = permission();
@@ -190,6 +210,8 @@ function Dialog(props: { project: Project; tab: ProjectTab }) {
     try {
       await patch(`/api/projects/${props.project.id}`, { path: folder });
       void refetch();
+      setTrustHash(undefined);
+      if (requestedScripts()) void refetchScripts();
       toast(t("Prosjektmappen er byttet."), "info");
     } catch (err) {
       report(err);
@@ -210,7 +232,7 @@ function Dialog(props: { project: Project; tab: ProjectTab }) {
     event.preventDefault();
     const at = TABS.findIndex((t) => t.id === tab());
     const next = TABS[(at + (event.key === "ArrowRight" ? 1 : -1) + TABS.length) % TABS.length];
-    setTab(next.id);
+    selectTab(next.id);
     dialog.querySelector<HTMLElement>(`[data-tab="${next.id}"]`)?.focus();
   };
 
@@ -223,7 +245,7 @@ function Dialog(props: { project: Project; tab: ProjectTab }) {
       <div class="edit-project-tabs" role="tablist" aria-label={t("Del av prosjektet")} onKeyDown={onTabKey}>
         <For each={TABS}>
           {(t) => (
-            <button type="button" role="tab" class="edit-project-tab" data-tab={t.id} aria-selected={tab() === t.id} tabindex={tab() === t.id ? 0 : -1} onClick={() => setTab(t.id)}>{t.label}</button>
+            <button type="button" role="tab" class="edit-project-tab" data-tab={t.id} aria-selected={tab() === t.id} tabindex={tab() === t.id ? 0 : -1} onClick={() => selectTab(t.id)}>{t.label}</button>
           )}
         </For>
       </div>
@@ -259,6 +281,19 @@ function Dialog(props: { project: Project; tab: ProjectTab }) {
             instructions={instructions() ?? config()?.project.agentsMd ?? ""}
             onInstructions={setInstructions}
           />
+        </Show>
+        <Show when={tab() === "scripts"}>
+          <Show when={scriptSnapshot.error} fallback={
+            <Show when={scriptSnapshot()} fallback={<p class="muted" role="status">{t("Laster skript …")}</p>}>
+              {(snapshot) => <ProjectScriptsEditor
+                snapshot={snapshot()}
+                scripts={scriptDraft() ?? snapshot().scripts.filter((script) => script.source !== "repo")}
+                trustHash={trustHash()}
+                onScripts={setScriptDraft}
+                onTrustHash={setTrustHash}
+              />}
+            </Show>
+          }><p class="muted" role="status">{scriptSnapshot.error?.message}</p></Show>
         </Show>
         <Show when={tab() === "sources"}>
           <SourcesTab config={config()} />

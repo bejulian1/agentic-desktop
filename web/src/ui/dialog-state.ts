@@ -18,7 +18,7 @@ export function requestChatProjectDialog(project: ChatProject | null = null): Pr
 }
 
 // Rediger prosjekt, and the tab it opens on. Prosjektinnstillinger is the Agent tab.
-export type ProjectTab = "general" | "agent" | "sources";
+export type ProjectTab = "general" | "agent" | "scripts" | "sources";
 const [editing, setEditing] = createSignal<{ id: string; tab: ProjectTab } | null>(null);
 export { editing, setEditing };
 export const openEditProject = (projectId: string, tab: ProjectTab = "general") => setEditing({ id: projectId, tab });

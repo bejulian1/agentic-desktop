@@ -44,6 +44,7 @@ import { ModeSwitch } from "./ModeSwitch";
 import { PinnedSummary } from "./PinnedSummary";
 import { ThreadDetailsButton } from "./ThreadDetails";
 import { TerminalDrawerButton } from "./TerminalDrawer";
+import { ProjectScriptRunner } from "./ProjectScriptRunner";
 import { ProjectGlyph } from "./ProjectGlyph";
 import { paneTools } from "./Pane";
 import { PANEL_TOOLS, needsProjectTip, shownTool, toggleTool, toolBlocked, toolById, toolOpen, toolTitle } from "./panel-tools";
@@ -469,6 +470,7 @@ export function TopBar() {
         <button type="button" class="icon-button" title={t("Tema og mods")} aria-label={t("Tema og mods")} data-testid="ui-mods-button" onClick={()=>setModsOpen(true)}><IconPalette size={16}/></button>
         {/* v1.4.1: the project is named once, at the left (StartCrumb or ThreadCrumb), not here too. */}
         <Show when={mode() === "code" && project()}>
+          <Show when={!away() && project()?.id} keyed>{(id) => <ProjectScriptRunner projectId={id} />}</Show>
           <Show when={running() > 0}>
             <button type="button" class="top-chip danger" data-testid="stop-all" title={t("Stopper alle tråder i prosjektet")} aria-label={t("Stopp alt ({count})", { count: running() })} onClick={() => stopAll(project()!.id).catch(report)}>
               <IconStop size={12} /><span class="hide-small">{t("Stopp alt")}</span><span class="count">{running()}</span>
@@ -514,6 +516,7 @@ function MinimalRight() {
   const code = () => mode() === "code" && !studioOpen();
   return (
     <div class="topbar-right topbar-right-minimal" data-testid="topbar-minimal">
+      <Show when={code() && !away() && currentProject()?.id} keyed>{(id) => <ProjectScriptRunner projectId={id} />}</Show>
       <Show when={topbarPanes()}>
         <PaneButtons />
         <span class="topbar-divider" aria-hidden="true" />
