@@ -1036,6 +1036,100 @@ button.context-chip:hover, .context-chip[aria-expanded="true"] { background: var
 .diff-split-cell.empty { background: var(--hover); }
 .mini-diff-split { flex: 1; min-height: 0; overflow: auto; }
 
+.diff-scope-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--border);
+}
+.diff-scopes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.diff-scopes button {
+  padding: 4px var(--space-2);
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+.diff-scopes button:hover { background: var(--hover); color: var(--text); }
+.diff-scopes button[aria-pressed="true"] { background: var(--active); color: var(--text); }
+.diff-base {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+}
+.diff-with-review { min-width: 100%; width: 100%; }
+.diff-with-review .diff-line { display: flex; padding: 0; }
+.diff-with-review.diff-stacked .diff-text { overflow-x: auto; scrollbar-width: thin; }
+.diff-with-review .diff-no { position: relative; }
+.diff-with-review .diff-no.review-selected { color: var(--accent-text); background: var(--accent-soft); }
+.diff-add-comment {
+  position: absolute;
+  inset: 0 3px 0 auto;
+  width: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-sm);
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  opacity: 0;
+}
+.diff-line:hover .diff-add-comment,
+.diff-split-cell:hover .diff-add-comment,
+.diff-add-comment:focus-visible { opacity: 1; }
+@media (hover: none) {
+  .diff-add-comment { opacity: 1; inset-inline: 0 auto; width: 14px; }
+  .diff-with-review .diff-no { width: 50px; }
+}
+.diff-split-annotations { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.diff-review-comment {
+  margin: var(--space-1) var(--space-2);
+  max-width: 52rem;
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
+  font: var(--text-sm)/1.45 var(--font-sans);
+  overflow-wrap: anywhere;
+}
+.diff-review-comment header, .diff-review-comment label, .diff-review-comment footer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.diff-review-comment label { flex-direction: column; align-items: stretch; }
+.diff-review-comment footer { flex-wrap: wrap; justify-content: flex-end; margin-top: var(--space-2); }
+.diff-review-comment .icon-button { width: 24px; height: 24px; }
+.diff-review-comment p { margin: var(--space-1) 0 0; white-space: pre-wrap; }
+.diff-review-lines { font: var(--text-xs) var(--font-mono); color: var(--text-2); margin-right: auto; }
+.diff-review-editor textarea { width: 100%; min-height: 4em; resize: vertical; }
+.diff-review-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-top: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text-2);
+  font-size: var(--text-xs);
+}
+.diff-review-bar > div { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+
 .terminal-panel { background: var(--bg-panel); }
 .terminal-tabs { flex: none; display: flex; align-items: center; gap: 2px; height: 34px; padding: 0 6px; border-bottom: 1px solid var(--border); overflow-x: auto; }
 .terminal-tab { flex: none; display: inline-flex; align-items: center; border-radius: var(--radius-sm); }

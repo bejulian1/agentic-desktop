@@ -1,13 +1,15 @@
-// Diff per turn, with Angre tur. Only rendered lines are the changed ones with some context, and
-// long diffs stop at a limit with a button for the rest.
-import { t } from "../lib/i18n";
-import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { plural, t } from "../lib/i18n";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { get, post } from "../lib/api";
 import { diffLines, hunks, lineChangeCounts } from "../lib/diff";
-import type { ChangedFile, DiffLayout, SummaryTurnChanges, TurnDiff } from "../../../shared/protocol";
-import { app, report, saveSettings } from "../state/app";
+import type { ChangedFile, DiffLayout, DiffScope, GitDiffResponse, InlineDiffComment, SummaryTurnChanges, TurnDiff } from "../../../shared/protocol";
+import { app, report, saveSettings, scope as appScope } from "../state/app";
+import { deliverToComposer } from "../state/composer-delivery";
+import { diffScopeLabel, formatDiffReview, reviewDraft, sendingReviews, setSendingReviews, shortDiffSnippet, updateReviewDraft, type InlineDiffEditor } from "../state/diff-review";
+import { gridFor } from "../state/grid";
+import { setStudioAgentOpen, setStudioMobileView, studioOpen } from "../state/studio";
 import { openMiniEditor, preloadMiniEditor } from "../ui/MiniEditorHooks";
-import { IconChevronDown, IconPencil } from "../ui/icons";
+import { IconChevronDown, IconPencil, IconReload } from "../ui/icons";
 import { selectedTurn, setSelectedTurn } from "../state/panel";
 import { revertTurn } from "../state/project-actions";
 import { on as onMessage } from "../lib/socket";
@@ -15,8 +17,22 @@ import { FileChangeCounts } from "../ui/FileChangeCounts";
 import { DiffBlock } from "../ui/DiffBlock";
 
 const LINE_LIMIT = 1500;
+const SCOPES: DiffScope[] = ["turn", "working", "branch"];
+type DisplayFile = Omit<TurnDiff["files"][number], "change"> & {
+  change: ChangedFile["change"] | "renamed";
+  oldPath?: string;
+  tooLarge?: boolean;
+};
 
-function FileDiff(props: { file: TurnDiff["files"][number]; turnId: string; threadId: string | null }) {
+function FileDiff(props: {
+  file: DisplayFile;
+  scope: DiffScope;
+  turnId?: string;
+  threadId: string | null;
+  projectId: string | null;
+  reviewContext: string;
+  draftKey: string;
+}) {
   const [limit, setLimit] = createSignal(LINE_LIMIT);
   const [expanded, setExpanded] = createSignal((app.settings.diffFileState ?? "expanded") !== "collapsed");
   createEffect(() => {
@@ -25,14 +41,44 @@ function FileDiff(props: { file: TurnDiff["files"][number]; turnId: string; thre
     props.file.path;
     setExpanded((app.settings.diffFileState ?? "expanded") !== "collapsed");
   });
+  const noText = () => props.file.binary || props.file.tooLarge;
   const ignoreWhitespace = () => app.settings.diffIgnoreWhitespace === true;
-  const lines = createMemo(() => props.file.binary ? [] : hunks(diffLines(props.file.before, props.file.after, { ignoreWhitespace: ignoreWhitespace() })));
+  const lines = createMemo(() => noText() ? [] : hunks(diffLines(props.file.before, props.file.after, { ignoreWhitespace: ignoreWhitespace() })));
   const counts = createMemo(() => {
-    if (props.file.binary || !ignoreWhitespace()) return props.file;
+    if (noText() || !ignoreWhitespace()) return props.file;
     const { additions, deletions, countsExact } = lineChangeCounts(props.file.before, props.file.after, { ignoreWhitespace: true });
     return { ...props.file, additions, deletions, countsExact };
   });
-  const whitespaceOnly = createMemo(() => !props.file.binary && ignoreWhitespace() && counts().additions === 0 && counts().deletions === 0 && props.file.before !== props.file.after);
+  const whitespaceOnly = createMemo(() => !noText() && ignoreWhitespace() && counts().additions === 0 && counts().deletions === 0 && props.file.before !== props.file.after);
+  const oldLines = createMemo(() => props.file.before?.split("\n") ?? []);
+  const newLines = createMemo(() => props.file.after?.split("\n") ?? []);
+  const snippet = (side: InlineDiffComment["side"], first: number, last: number) => shortDiffSnippet(side === "old" ? oldLines() : newLines(), first, last);
+  const matches = (comment: Omit<InlineDiffComment, "id">) => comment.path === props.file.path
+    && comment.snippet === snippet(comment.side, comment.startLine, comment.endLine);
+  const draft = createMemo(() => reviewDraft(props.draftKey));
+  const savedComments = createMemo(() => draft().comments);
+  const comments = createMemo(() => savedComments().filter((entry) => entry.context === props.reviewContext && matches(entry)));
+  const editor = createMemo(() => {
+    const entry = draft().editor;
+    return entry?.context === props.reviewContext && matches(entry.value) ? entry.value : undefined;
+  });
+  const changeEditor = (value?: InlineDiffEditor) => {
+    updateReviewDraft(props.draftKey, (draft) => ({ ...draft, editor: value ? { context: props.reviewContext, value } : undefined }));
+  };
+  const addComment = (comment: Omit<InlineDiffComment, "id">) => {
+    const id = crypto.randomUUID();
+    const reviewPath = comment.side === "old" ? props.file.oldPath ?? comment.path : comment.path;
+    updateReviewDraft(props.draftKey, (draft) => ({
+      ...draft,
+      comments: [...draft.comments, { ...comment, id, context: props.reviewContext, scope: props.scope, reviewPath }],
+    }));
+  };
+  const updateComment = (id: string, body: string) => {
+    updateReviewDraft(props.draftKey, (draft) => ({ ...draft, comments: draft.comments.map((entry) => entry.id === id ? { ...entry, body } : entry) }));
+  };
+  const deleteComment = (id: string) => {
+    updateReviewDraft(props.draftKey, (draft) => ({ ...draft, comments: draft.comments.filter((entry) => entry.id !== id) }));
+  };
   return (
     <div class="diff-file" classList={{ collapsed: !expanded() }} data-testid="diff-file" data-path={props.file.path} data-expanded={expanded() ? "true" : "false"}>
       <div class="diff-file-head">
@@ -44,26 +90,32 @@ function FileDiff(props: { file: TurnDiff["files"][number]; turnId: string; thre
           onClick={() => setExpanded(!expanded())}
         >
           <span class="diff-chevron" classList={{ open: expanded() }} aria-hidden="true"><IconChevronDown size={13} /></span>
-          <span class="diff-path">{props.file.path}</span>
+          <span class="diff-path" title={props.file.oldPath ? `${props.file.oldPath} → ${props.file.path}` : undefined}>
+            {props.file.oldPath ? `${props.file.oldPath} → ${props.file.path}` : props.file.path}
+          </span>
         </button>
-        <span class="diff-kind">{props.file.change === "added" ? t("ny") : props.file.change === "deleted" ? t("slettet") : t("endret")}</span>
-        <FileChangeCounts file={counts()} />
-        <Show when={props.file.change !== "deleted"}>
-          <button type="button" class="icon-button diff-open" title={t("Åpne filen i mini-editoren, med endringene")} aria-label={t("Åpne {path} i mini-editoren", { path: props.file.path })} onPointerEnter={preloadMiniEditor} onClick={(e) => {
-            const projectId = props.threadId ? app.threads[props.threadId]?.projectId : null;
-            if (projectId) openMiniEditor({ kind: "file", projectId, path: props.file.path, threadId: props.threadId, turnId: props.turnId, source: e.currentTarget });
+        <span class="diff-kind">{props.file.change === "added" ? t("ny") : props.file.change === "deleted" ? t("slettet") : props.file.change === "renamed" ? t("omdøpt") : t("endret")}</span>
+        <Show when={!props.file.tooLarge}><FileChangeCounts file={counts()} /></Show>
+        <Show when={props.file.change !== "deleted" && props.projectId}>
+          <button type="button" class="icon-button diff-open" title={props.turnId ? t("Åpne filen i mini-editoren, med endringene") : t("Åpne {path} i mini-editoren", { path: props.file.path })} aria-label={t("Åpne {path} i mini-editoren", { path: props.file.path })} onPointerEnter={preloadMiniEditor} onClick={(e) => {
+            openMiniEditor({ kind: "file", projectId: props.projectId!, path: props.file.path, threadId: props.threadId, turnId: props.turnId, source: e.currentTarget });
           }}><IconPencil size={13} /></button>
         </Show>
       </div>
       <Show when={expanded()}>
-        <Show when={props.file.binary}><div class="file-note">{t("Binærfilen er registrert. Innhold og linjetall vises ikke.")}</div></Show>
+        <Show when={props.file.tooLarge}><div class="file-note">{t("Endringen er for stor til å vise.")}</div></Show>
+        <Show when={props.file.binary && !props.file.tooLarge}><div class="file-note">{t("Binærfilen er registrert. Innhold og linjetall vises ikke.")}</div></Show>
         <Show when={props.file.overlapping}><div class="file-note">{t("Denne turen overlapper annet arbeid i filen. Angre krever bekreftelse før noe overskrives.")}</div></Show>
-        <Show when={!props.file.binary && counts().countsExact !== true}><div class="file-note">{t("Linjetallene er anslått. Store endringsområder kan vises som erstattet.")}</div></Show>
+        <Show when={!noText() && counts().countsExact !== true}><div class="file-note">{t("Linjetallene er anslått. Store endringsområder kan vises som erstattet.")}</div></Show>
         <Show when={whitespaceOnly()}>
           <div class="file-note">{t("Bare mellomromsendringer (skjult).")}</div>
         </Show>
-        <Show when={!props.file.binary && !whitespaceOnly()}>
-          <DiffBlock items={lines().slice(0, limit())} ignoreWhitespace={ignoreWhitespace()} />
+        <Show when={!noText() && !whitespaceOnly()}>
+          <DiffBlock items={lines().slice(0, limit())} ignoreWhitespace={ignoreWhitespace()}
+            filePath={props.file.path} comments={comments()} getSnippet={snippet}
+            onAddComment={addComment} onUpdateComment={updateComment} onDeleteComment={deleteComment}
+            editor={editor()} onEditorChange={changeEditor}
+          />
         </Show>
         <Show when={lines().length > limit()}>
           <button type="button" class="btn btn-small" onClick={() => setLimit(limit() + LINE_LIMIT)}>{t("Vis flere linjer")}</button>
@@ -77,7 +129,74 @@ function fileSummary(files: ChangedFile[]): string {
   return files.length === 1 ? files[0].path : t("{count} filer", { count: files.length });
 }
 
-export default function ChangesPanel(props: { threadId: () => string | null }) {
+export default function ChangesPanel(props: { threadId: () => string | null; projectId?: string }) {
+  const projectId = () => props.projectId ?? app.threads[props.threadId() ?? ""]?.projectId ?? null;
+  const [scope, setScope] = createSignal<DiffScope>("turn");
+  createEffect(on(selectedTurn, (turn) => { if (turn) setScope("turn"); }, { defer: true }));
+  const activeScope = () => projectId() ? scope() : "turn";
+  const draftKey = () => `ad.diff-review:${projectId() ?? ""}:${props.threadId() ?? ""}`;
+  const comments = createMemo(() => reviewDraft(draftKey()).comments);
+  const commentFiles = createMemo(() => new Set(comments().map((entry) => entry.path)).size);
+  const sending = () => sendingReviews().has(draftKey());
+  const deliverReview = async (compose: boolean) => {
+    const key = draftKey();
+    const sent = comments();
+    if (!sent.length || sending()) return;
+    const threadId = props.threadId();
+    const text = formatDiffReview(sent);
+    setSendingReviews((keys) => new Set(keys).add(key));
+    try {
+      if (threadId && !compose) {
+        await post(`/api/threads/${threadId}/messages`, { text });
+      } else {
+        if (studioOpen()) { setStudioAgentOpen(true); setStudioMobileView("agent"); }
+        deliverToComposer(threadId ?? gridFor(appScope()).focused(), { text, images: [] });
+      }
+      const accepted = new Map(sent.map((comment) => [comment.id, comment.body]));
+      updateReviewDraft(key, (draft) => {
+        const remaining = draft.comments.filter((comment) => accepted.get(comment.id) !== comment.body);
+        const editor = draft.editor;
+        const editingId = editor?.value.id;
+        if (!editor || !editingId || remaining.some((comment) => comment.id === editingId)) return { comments: remaining, editor };
+        return {
+          comments: remaining,
+          editor: editor.value.body === accepted.get(editingId) ? undefined : { ...editor, value: { ...editor.value, id: undefined } },
+        };
+      });
+    } catch (err) {
+      report(err);
+    } finally {
+      setSendingReviews((keys) => new Set([...keys].filter((value) => value !== key)));
+    }
+  };
+
+  const [gitRevision, setGitRevision] = createSignal(0);
+  const refreshGit = () => setGitRevision((revision) => revision + 1);
+  const [gitDiff, setGitDiff] = createSignal<GitDiffResponse>();
+  const [gitError, setGitError] = createSignal("");
+  const [gitLoading, setGitLoading] = createSignal(false);
+  createEffect(() => {
+    const id = projectId(), view = activeScope();
+    gitRevision();
+    setGitDiff(undefined);
+    setGitError("");
+    setGitLoading(Boolean(id && view !== "turn"));
+    if (!id || view === "turn") return;
+    let active = true;
+    onCleanup(() => { active = false; });
+    void get<GitDiffResponse>(`/api/projects/${id}/git/diff?scope=${view}`).then((response) => {
+      if (active) setGitDiff(response);
+    }).catch((error: Error) => {
+      if (active) setGitError(error.message);
+    }).finally(() => {
+      if (active) setGitLoading(false);
+    });
+  });
+  createEffect(() => {
+    const id = projectId();
+    if (!id) return;
+    onCleanup(onMessage("git.changed", (event) => { if (event.projectId === id && activeScope() !== "turn") refreshGit(); }));
+  });
   const [turns, setTurns] = createSignal<SummaryTurnChanges[]>([]);
   const [turnState, setTurnState] = createSignal<"loading" | "ready" | "error">("loading");
   let reloadTurns: (() => void) | undefined;
@@ -161,53 +280,125 @@ export default function ChangesPanel(props: { threadId: () => string | null }) {
   const toggleWhitespace = () => {
     void saveSettings({ diffIgnoreWhitespace: !hideWhitespace() }).catch(report);
   };
+  const toolbar = () => (
+    <div class="diff-toolbar" role="toolbar" aria-label={t("Visning av diff")}>
+      <button
+        type="button"
+        class="btn btn-small diff-toolbar-btn"
+        data-testid="diff-layout-toggle"
+        aria-pressed={diffLayout() === "split"}
+        title={diffLayout() === "split" ? t("Bytt til stablet diff") : t("Bytt til side ved side")}
+        onClick={toggleLayout}
+      >{diffLayout() === "split" ? t("Side ved side") : t("Stablet")}</button>
+      <button
+        type="button"
+        class="btn btn-small diff-toolbar-btn"
+        data-testid="diff-whitespace-toggle"
+        aria-pressed={hideWhitespace()}
+        title={t("Skjul endringer som bare gjelder mellomrom og innrykk")}
+        onClick={toggleWhitespace}
+      >{t("Skjul mellomrom")}</button>
+    </div>
+  );
 
   return (
     <div class="changes-panel" data-testid="changes-panel">
-      <p class="changes-note">{t("Endringer fra kommandoer fanges ikke. Her vises bare det filverktøyene gjorde.")}</p>
-      <Show when={turns().length} fallback={<div class="panel-empty" role="status">
-        {turnState() === "loading" ? t("Henter turene…") : turnState() === "error" ? t("Kunne ikke hente filendringene.") : t("Ingen filendringer i denne tråden ennå.")}
-        <Show when={turnState() === "error"}><button type="button" class="btn btn-small" onClick={() => reloadTurns?.()}>{t("Prøv igjen")}</button></Show>
-      </div>}>
-        <div class="turn-list">
-          <For each={turns()}>
-            {(turn, i) => (
-              <button type="button" class="turn-item" classList={{ selected: current() === turn }} onClick={() => setSelectedTurn(turn.turnId)}>
-                <span>{t("Tur {number}", { number: turns().length - i() })}</span>
-                <span class="turn-files">{fileSummary(turn.files)}</span>
-                <Show when={turn.reverted}><span class="changes-reverted">{t("Angret")}</span></Show>
-              </button>
-            )}
-          </For>
-        </div>
-        <div class="turn-actions">
-          <div class="diff-toolbar" role="toolbar" aria-label={t("Visning av diff")}>
-            <button
-              type="button"
-              class="btn btn-small diff-toolbar-btn"
-              data-testid="diff-layout-toggle"
-              aria-pressed={diffLayout() === "split"}
-              title={diffLayout() === "split" ? t("Bytt til stablet diff") : t("Bytt til side ved side")}
-              onClick={toggleLayout}
-            >{diffLayout() === "split" ? t("Side ved side") : t("Stablet")}</button>
-            <button
-              type="button"
-              class="btn btn-small diff-toolbar-btn"
-              data-testid="diff-whitespace-toggle"
-              aria-pressed={hideWhitespace()}
-              title={t("Skjul endringer som bare gjelder mellomrom og innrykk")}
-              onClick={toggleWhitespace}
-            >{t("Skjul mellomrom")}</button>
+      <Show when={projectId()}>
+        <div class="diff-scope-bar">
+          <div class="diff-scopes" role="group" aria-label={t("Sammenlign endringer")}>
+            <For each={SCOPES}>{(view) => (
+              <button type="button" aria-pressed={activeScope() === view} onClick={() => setScope(view)}>{diffScopeLabel(view)}</button>
+            )}</For>
           </div>
-          <button type="button" class="btn btn-small" title={t("Be modellen om en kodegjennomgang av alle endringene i tråden")} disabled={reviewing()} onClick={review}>{t("Gjennomgå")}</button>
-          <button type="button" class="btn btn-small" disabled={busy() || current()?.reverted} onClick={revert}>{t("Angre tur")}</button>
+          <Show when={activeScope() !== "turn"}>
+            <button type="button" class="icon-button" title={t("Oppfrisk endringene")} aria-label={t("Oppfrisk endringene")} disabled={gitLoading()} onClick={refreshGit}>
+              <IconReload size={15} />
+            </button>
+          </Show>
         </div>
-        <div class="diff-view">
-          <Show when={!diff() && !diffError()}><div class="panel-empty" role="status">{t("Henter endringene…")}</div></Show>
-          <Show when={diffError()}><div class="panel-empty" role="status">{diffError()}</div></Show>
-          <Show when={current()?.reverted}><div class="file-note">{t("Turen er angret. Diffen viser de opprinnelige endringene.")}</div></Show>
-          <For each={diff()?.files ?? []}>{(file) => <FileDiff file={file} turnId={diff()!.turnId} threadId={props.threadId()} />}</For>
-        </div>
+      </Show>
+      <Show when={activeScope() === "turn"} fallback={
+        <>
+          <Show when={gitDiff()?.isGitRepo}>
+            <div class="turn-actions">
+              {toolbar()}
+              <Show when={gitDiff()?.baseRef} keyed>{(base) =>
+                <span class="diff-base" title={base}>{t("Basisgren: {branch}", { branch: base })}</span>
+              }</Show>
+            </div>
+          </Show>
+          <div class="diff-view" aria-busy={gitLoading()}>
+            <Show when={gitLoading()}><div class="panel-empty" role="status">{t("Henter endringene…")}</div></Show>
+            <Show when={gitError()}><div class="panel-empty" role="status">{gitError()}</div></Show>
+            <Show when={gitDiff()} keyed>{(response) => (
+              <>
+                <Show when={response.truncated}>
+                  <div class="file-note" role="status">{t("Viser bare en del av diffen fordi den er for stor.")}</div>
+                </Show>
+                <Show when={response.files.length} fallback={<div class="panel-empty" role="status">{
+                  !response.isGitRepo ? t("Prosjektmappen er ikke et Git-repo.")
+                    : response.scope === "branch" && !response.baseRef ? t("Fant ingen basisgren å sammenligne med.")
+                      : t("Ingen endringer")
+                }</div>}>
+                  <For each={response.files}>{(file) => {
+                    const display: DisplayFile = { ...file, change: file.status ?? "modified", additions: file.added, deletions: file.removed, countsExact: true };
+                    return <FileDiff file={display} scope={response.scope} threadId={props.threadId()} projectId={projectId()}
+                      reviewContext={response.scope === "working" ? "working" : `branch:${response.baseRef}`} draftKey={draftKey()} />;
+                  }}</For>
+                </Show>
+              </>
+            )}</Show>
+          </div>
+        </>
+      }>
+        <p class="changes-note">{t("Endringer fra kommandoer fanges ikke. Her vises bare det filverktøyene gjorde.")}</p>
+        <Show when={turns().length} fallback={<div class="panel-empty" role="status">
+          {turnState() === "loading" ? t("Henter turene…") : turnState() === "error" ? t("Kunne ikke hente filendringene.") : t("Ingen filendringer i denne tråden ennå.")}
+          <Show when={turnState() === "error"}><button type="button" class="btn btn-small" onClick={() => reloadTurns?.()}>{t("Prøv igjen")}</button></Show>
+        </div>}>
+          <div class="turn-list">
+            <For each={turns()}>
+              {(turn, i) => (
+                <button type="button" class="turn-item" classList={{ selected: current() === turn }} onClick={() => setSelectedTurn(turn.turnId)}>
+                  <span>{t("Tur {number}", { number: turns().length - i() })}</span>
+                  <span class="turn-files">{fileSummary(turn.files)}</span>
+                  <Show when={turn.reverted}><span class="changes-reverted">{t("Angret")}</span></Show>
+                </button>
+              )}
+            </For>
+          </div>
+          <div class="turn-actions">
+            {toolbar()}
+            <button type="button" class="btn btn-small" title={t("Be modellen om en kodegjennomgang av alle endringene i tråden")} disabled={reviewing()} onClick={review}>{t("Gjennomgå")}</button>
+            <button type="button" class="btn btn-small" disabled={busy() || current()?.reverted} onClick={revert}>{t("Angre tur")}</button>
+          </div>
+          <div class="diff-view">
+            <Show when={!diff() && !diffError()}><div class="panel-empty" role="status">{t("Henter endringene…")}</div></Show>
+            <Show when={diffError()}><div class="panel-empty" role="status">{diffError()}</div></Show>
+            <Show when={current()?.reverted}><div class="file-note">{t("Turen er angret. Diffen viser de opprinnelige endringene.")}</div></Show>
+            <Show when={diff()} keyed>{(turnDiff) => (
+              <For each={turnDiff.files}>{(file) => (
+                <FileDiff file={file} scope="turn" turnId={turnDiff.turnId} threadId={props.threadId()} projectId={projectId()}
+                  reviewContext={`turn:${turnDiff.turnId}`} draftKey={draftKey()} />
+              )}</For>
+            )}</Show>
+          </div>
+        </Show>
+      </Show>
+      <Show when={comments().length}>
+        <footer class="diff-review-bar">
+          <span role="status">{t("{comments} i {files}", {
+            comments: plural(comments().length, "{count} kommentar", "{count} kommentarer"),
+            files: plural(commentFiles(), "{count} fil", "{count} filer"),
+          })}</span>
+          <div>
+            <button type="button" class="btn btn-small btn-primary" disabled={sending()} onClick={() => void deliverReview(false)}>{props.threadId() ? t("Send til agenten") : t("Legg i meldingsfelt")}</button>
+            <Show when={props.threadId()}>
+              <button type="button" class="btn btn-small" disabled={sending()} onClick={() => void deliverReview(true)}>{t("Legg i meldingsfelt")}</button>
+            </Show>
+            <button type="button" class="btn btn-small" disabled={sending()} onClick={() => updateReviewDraft(draftKey(), () => ({ comments: [] }))}>{t("Tøm")}</button>
+          </div>
+        </footer>
       </Show>
     </div>
   );

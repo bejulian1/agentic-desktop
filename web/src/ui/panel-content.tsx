@@ -184,7 +184,7 @@ export function ToolView(props: { tool: PanelTab; projectId: string | null; thre
         {(projectId) => (
           <Switch>
             <Match when={props.tool === "files"}><FilesPanel projectId={projectId} threadId={props.threadId} /></Match>
-            <Match when={props.tool === "changes"}><ChangesPanel threadId={props.threadId} /></Match>
+            <Match when={props.tool === "changes"}><ChangesPanel projectId={projectId} threadId={props.threadId} /></Match>
             <Match when={props.tool === "terminal"}><TerminalPanel projectId={projectId} head={props.head} sharedTabs={props.sharedTabs} visible={props.visible} /></Match>
             <Match when={props.tool === "browser"}><BrowserPanel projectId={projectId} head={props.head} sharedTabs={props.sharedTabs} visible={props.visible} /></Match>
             <Match when={props.tool === "team"}><TeamPanel projectId={projectId} /></Match>

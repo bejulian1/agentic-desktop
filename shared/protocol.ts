@@ -1071,6 +1071,35 @@ export interface TurnDiff {
   files: Array<ChangedFile & { before: string | null; after: string | null }>;
 }
 
+export type DiffScope = "turn" | "working" | "branch";
+
+export interface GitDiffFile extends Pick<TurnDiff["files"][number], "path" | "before" | "after" | "binary"> {
+  added: number;
+  removed: number;
+  status?: ChangedFile["change"] | "renamed";
+  oldPath?: string;
+  tooLarge?: boolean;
+}
+
+export interface GitDiffResponse {
+  scope: Exclude<DiffScope, "turn">;
+  baseRef?: string;
+  headRef?: string;
+  files: GitDiffFile[];
+  truncated?: boolean;
+  isGitRepo: boolean;
+}
+
+export interface InlineDiffComment {
+  id: string;
+  path: string;
+  side: "old" | "new";
+  startLine: number;
+  endLine: number;
+  snippet: string;
+  body: string;
+}
+
 export interface Bootstrap {
   uiMods?: UiModsState;
   mcp?: McpState; // MCP servers, masked (shared/mcp.ts)
@@ -1253,6 +1282,7 @@ export interface BrowserImported {
 // GET    /api/profile                       ProfileStats  counted from the database
 // GET    /api/stats?range=all|30d|7d        HomeStats  for the start page
 // GET    /api/projects/:id/git              GitInfo  from .git/HEAD, no git command
+// GET    /api/projects/:id/git/diff         GitDiffResponse  scope=working|branch, optional base ref
 // GET    /api/threads/archived              Thread[]  archived threads, newest first
 // GET    /api/config                        GlobalConfig  the global folder
 // PUT    /api/config/agents-md              { text }  writes the global AGENTS.md
