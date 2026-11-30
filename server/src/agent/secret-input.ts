@@ -105,14 +105,18 @@ interface Pending {
 
 export class SecretInputs {
   private pending = new Map<string, Pending>();
-  private changed: (requests: SecretRequest[]) => void;
+  private changed: (requests: SecretRequest[], threadId: string) => void;
 
-  constructor(changed: (requests: SecretRequest[]) => void) {
+  constructor(changed: (requests: SecretRequest[], threadId: string) => void) {
     this.changed = changed;
   }
 
   snapshot(): SecretRequest[] {
     return [...this.pending.values()].map(({ request }) => request);
+  }
+
+  count(threadId: string): number {
+    return [...this.pending.values()].filter(({ request }) => request.threadId === threadId).length;
   }
 
   cancel(threadId: string): void {
@@ -128,12 +132,12 @@ export class SecretInputs {
         this.pending.delete(request.id);
         scope.signal.removeEventListener("abort", abort);
         resolve(result);
-        this.changed(this.snapshot());
+        this.changed(this.snapshot(), scope.threadId);
       };
       const abort = () => settle(SECRET_CANCELLED);
       this.pending.set(request.id, { request, scope, settle });
       scope.signal.addEventListener("abort", abort, { once: true });
-      this.changed(this.snapshot());
+      this.changed(this.snapshot(), scope.threadId);
     });
   }
 

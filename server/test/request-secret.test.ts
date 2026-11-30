@@ -131,14 +131,17 @@ test("rejects unsafe URLs and duplicate field names, then cleans a single-field 
   assert.equal(existsSync(path.dirname(result.file)), false);
 });
 
-test("declining a request produces a clean cancellation in Accept edits", async (t) => {
+test("a pending request marks the thread as waiting, and declining produces a clean cancellation in Accept edits", async (t) => {
   const { h, llm, thread, base } = await setup(t, "accept-edits");
   llm.reply(sse(openaiToolCall("request_secret", prompt, "secret")));
   llm.reply(sse(openaiText("Avbrutt.")));
   await h.api("POST", `${base}/messages`, { text: "Be om nøkkel" });
   const request = await pending(h, thread.id);
+  const waiting = async () => (await h.api<Bootstrap>("GET", "/api/bootstrap")).threads.find(({ id }) => id === thread.id)?.pendingQuestions;
+  assert.equal(await waiting(), 1, "a private card counts as waiting for the user");
   await h.api("POST", `${base}/secret/${request.id}`, { cancelled: true });
   const events = await h.finished(thread.id);
+  assert.equal(await waiting(), undefined);
   assert.equal(ofType(events, "approval.requested").length, 0);
   assert.deepEqual(JSON.parse(ofType(events, "tool.finished")[0].result!), { ok: false, cancelled: true });
   assert.deepEqual((await h.api<Bootstrap>("GET", "/api/bootstrap")).secretRequests, []);

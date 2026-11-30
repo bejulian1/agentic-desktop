@@ -289,8 +289,12 @@ export class Runner {
     this.store = deps.store;
     this.log = deps.log;
     this.userInputs = new UserInputs(this.log, deps.threadChanged);
-    this.secretInputs = new SecretInputs(deps.secretRequestsChanged);
-    this.store.pendingQuestions = (id) => this.userInputs.count(id);
+    // A private card waits for the user like a question, so the thread reads «Venter på deg».
+    this.secretInputs = new SecretInputs((requests, threadId) => {
+      deps.secretRequestsChanged(requests);
+      deps.threadChanged(threadId);
+    });
+    this.store.pendingQuestions = (id) => this.userInputs.count(id) + this.secretInputs.count(id);
     this.store.isRunning = (id) => this.active.has(id);
     this.store.pendingApprovals = (id) => [...this.approvals.values()].filter((a) => a.threadId === id).length;
     this.memories = new Memories(deps.config.globalDir, deps.dataDir);
