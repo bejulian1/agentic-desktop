@@ -17,7 +17,14 @@ export function gitWorkspaceRoutes(route:Route,deps:ApiDeps,git:GitWorkspace,pro
  route('GET','/api/projects/:id/git/diff',({params,query})=>{
   const scope=query.get('scope');
   if(scope!=='working'&&scope!=='branch')throw new HttpError(400,"Ugyldig diffvisning");
-  return git.gitDiff(project(params.id),scope,query.get('base')??undefined);
+  let workspace=project(params.id);
+  const threadId=query.get('threadId');
+  if(threadId){
+   const thread=deps.store.thread(threadId);
+   if(!thread||thread.projectId!==workspace.id)throw new HttpError(404,"Fant ikke tråden");
+   workspace=deps.runner.projectOf(thread)??workspace;
+  }
+  return git.gitDiff(workspace,scope,query.get('base')??undefined);
  });
  route('POST','/api/projects/:id/git/branch',async({params,body})=>{
   const state=await git.switchBranch(project(params.id),{branch:body.branch,create:body.create===true,base:body.base});changed(state.root);return state;

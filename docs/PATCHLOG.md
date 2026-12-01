@@ -8,10 +8,13 @@ Hva som er lagt til, runde for runde. Nyeste øverst. Plassholdere er merket **D
 
 Endringer under utvikling.
 
-- **Modellvelger i Chat og Kode.** Tenkeinnsats og Kode-tillatelser står til venstre. Søk og modellvalg står i midten, og favoritter og leverandører står til høyre. Stjernemerking huskes på tvers av økter. [Skjermbilde](bilder/modellvelger.png)
+- **Modellvelger i Chat og Kode.** Tenkeinnsats og Kode-tillatelser står til venstre. Søk og modellvalg står i midten, og favoritter og leverandører står til høyre. Bruk Shift+klikk eller Shift+Enter for å sammenligne to til fire modeller side ved side. Stjernemerking huskes på tvers av økter. [Skjermbilde](bilder/modellvelger.png)
 - **Ny tråd og Prosjekter.** Ny tråd åpner en søkbar prosjektvelger, med egne valg for Chat og Kode uten prosjektmappe. Prosjektknappen åpner et eksisterende prosjekt eller dialogen for å legge til en mappe. Hurtigtasten beholder direkte opprettelse av et utkast. [Skjermbilde](bilder/sidefane-prosjektvelger.png)
 - **Vertsnavn i Kode.** Trådrader uten Git-gren viser maskinens vertsnavn.
-- **Sidepanel i Kode.** Diff viser endringer per tur. Pull requests åpner prosjektets GitHub-liste med tilgang til Issues. Agenter viser status og oppgaveutdrag fra hjelpetråder, og Tilknyttede pull requests lar deg oppdatere eller endre trådens PR-kobling. [Skjermbilde](bilder/sidepanel-agenter-pr.png)
+- **Sidepanel i Kode.** Diff viser endringer fra en tur, arbeidsmappen eller en gren. Legg igjen kommentarer på enkeltlinjer eller linjeområder og send dem samlet til agenten. Pull requests åpner prosjektets GitHub-liste med tilgang til Issues. Agenter viser status og oppgaveutdrag fra hjelpetråder, og Tilknyttede pull requests lar deg oppdatere eller endre trådens PR-kobling. [Skjermbilde](bilder/sidepanel-agenter-pr.png)
+- **Verktøy i Kode.** Agenten kan bruke GitHub-verktøy ut fra valgt tilgang og bruke nettsøk og sideoppslag. Hjelpetråder kan jobbe i et eget Git-arbeidstre eller bruke skrivebeskyttet planmodus. Private forespørsler leverer verdier i midlertidige filer for den aktive kjøringen.
+- **Prosjektskript og oppdateringer.** Lagre skript til bruk fra topplinjen, ved opprettelse av prosjektarbeidstre eller når siste tråd ferdigstilles. Oppdateringssjekken finnes under Innstillinger → Generelt.
+- **Nettleserpanelet.** Siden beholder skalaen når panelet endrer størrelse, og forsinkede navigasjonsfeil erstatter ikke en side som allerede er lastet.
 
 ## 1.4.0: Enkel Kode-fokus, justerbar terminalskuff nederst, fargede prosjektikoner, tolinjers Kode-rader, tråd-innboks og `/grill-me` (25. november 2026, bygg 86)
 

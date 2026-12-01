@@ -1869,6 +1869,7 @@ export class Runner {
       commandTimeoutMs: this.deps.commandTimeoutMs,
       skills: () => skills,
       output: this.outputWriter(active, call.id),
+      runSecrets: active.secrets,
       redact: active.secrets.redact,
       requestSecret: (input) => {
         if (this.hasUserSteering(threadId)) return Promise.resolve(SECRET_CANCELLED);

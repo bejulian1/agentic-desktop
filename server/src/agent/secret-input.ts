@@ -61,6 +61,10 @@ export class RunSecrets {
   readonly redact = new RunRedaction();
   private dir?: string;
 
+  get directory(): string | undefined {
+    return this.dir;
+  }
+
   deliver(fields: SecretFieldSpec[], values: Record<string, string>): Record<string, string> {
     const created: Array<[string, string]> = [];
     try {

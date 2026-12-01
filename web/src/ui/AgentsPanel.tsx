@@ -3,7 +3,7 @@ import type { Thread } from "../../../shared/protocol";
 import { get } from "../lib/api";
 import { relativeTime } from "../lib/format";
 import { t } from "../lib/i18n";
-import { app, modelName, untitled } from "../state/app";
+import { app, modelName } from "../state/app";
 import { openThread } from "../state/navigate";
 import { STATE_LABEL, threadState } from "../state/thread-status";
 import { IconUsers } from "./icons";
@@ -13,22 +13,27 @@ export default function AgentsPanel(props: { projectId: string | null; threadId:
   const groups = createMemo(() => {
     const threadId = props.threadId();
     const projectId = props.projectId;
-    const agents = Object.values(app.threads).filter((thread) => thread?.origin === "agent" && !thread.archived && !untitled(thread)
+    const agents = Object.values(app.threads).filter((thread) => thread?.origin === "agent" && !thread.archived && !thread.temporary
       && thread.id !== threadId && ((threadId && thread.parentThreadId === threadId) || (projectId && thread.projectId === projectId)));
     agents.sort((a, b) => Number(b.running) - Number(a.running) || b.updatedAt - a.updatedAt);
     const children = agents.filter((agent) => agent.parentThreadId === threadId);
     const others = agents.filter((agent) => agent.parentThreadId !== threadId);
     return [
-      { title: t("Fra denne tråden"), agents: children.slice(0, 24) },
-      { title: t("Andre agenter i prosjektet"), agents: others.slice(0, 24) },
+      { title: t("Fra denne tråden"), agents: children },
+      { title: t("Andre agenter i prosjektet"), agents: others },
     ];
   });
   const request = createMemo(() => groups().flatMap((group) => group.agents.map((agent) => `${agent.id}:${agent.running ? 1 : 0}:${agent.lastStatus ?? ""}`)).join(","));
   const [previews] = createResource(
     () => request() || false,
-    (key) => {
-      const ids = key.split(",").map((entry) => entry.split(":")[0]).join(",");
-      return get<Record<string, string>>(`/api/threads/agent-previews?ids=${encodeURIComponent(ids)}`).catch((): Record<string, string> => ({}));
+    async (key): Promise<Record<string, string>> => {
+      const ids = key.split(",").map((entry) => entry.split(":")[0]);
+      const batches: Promise<Record<string, string>>[] = [];
+      for (let i = 0; i < ids.length; i += 48) {
+        const batch = ids.slice(i, i + 48).join(",");
+        batches.push(get<Record<string, string>>(`/api/threads/agent-previews?ids=${encodeURIComponent(batch)}`).catch(() => ({})));
+      }
+      return Object.assign({}, ...await Promise.all(batches));
     },
   );
   const state = (agent: Thread) => STATE_LABEL[threadState(agent)] || (agent.lastStatus === "done" ? t("Ferdig") : t("Venter"));

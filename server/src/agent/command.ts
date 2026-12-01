@@ -9,6 +9,7 @@ export interface CommandOptions {
   command: string;
   cwd: string;
   confined?: boolean; // A delegated Git worktree.
+  secretDirectory?: string; // Private files issued to the current run.
   env: Record<string, string>;
   timeoutMs: number;
   signal: AbortSignal;
@@ -57,6 +58,7 @@ export function runProgram(program: string, args: string[], options: Omit<Comman
       "--unshare-all", "--share-net", "--unshare-user", "--disable-userns", "--cap-drop", "ALL", "--die-with-parent",
       "--ro-bind", "/usr", "/usr", ...systemLinks, ...node, "--proc", "/proc", "--dev", "/dev",
       "--tmpfs", "/tmp",
+      ...(options.secretDirectory ? ["--ro-bind", options.secretDirectory, options.secretDirectory] : []),
       "--ro-bind-try", "/etc/ssl/certs", "/etc/ssl/certs",
       "--ro-bind-try", "/etc/resolv.conf", "/etc/resolv.conf",
       "--ro-bind-try", "/etc/hosts", "/etc/hosts",

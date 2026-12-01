@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
+import type { Bootstrap, GitDiffResponse } from "../../shared/protocol.ts";
 import type { Schedule } from "../../shared/schedules.ts";
 import { hang, openaiText, openaiToolCall, sse, startFakeLlm } from "./fake-llm.ts";
 import { ofType, startHarness, tempDir, until, type Harness } from "./helpers.ts";
@@ -109,6 +110,10 @@ test("worktree delegation checks out committed files and confines child file too
     if (step === 3) return call("run_command", {
       command: `test ! -e "${tracked}" && ! (printf escape > "${escape}") 2>/dev/null && pwd && printf command > shell.txt`,
     }, step)(req, res);
+    if (step === 4) return call("request_secret", { label: "Test credential", reason: "Exercise the worktree command" }, step)(req, res);
+    if (step === 5) return call("run_command", {
+      command: `cat -- '${JSON.parse(previous[4]).file}'`,
+    }, step)(req, res);
     return answer(req, res);
   });
   await send(h, other.id, "Reject a non-Git project");
@@ -119,14 +124,25 @@ test("worktree delegation checks out committed files and confines child file too
   const parentEvents = await h.finished(parent.id);
   const result = JSON.parse(ofType(parentEvents, "tool.finished")[0].result!);
   const child = h.app.store.thread(result.threadId)!;
+  assert.equal(child.origin, "agent");
+  assert.equal(child.parentThreadId, parent.id);
   assert.equal(child.worktreePath, result.worktreePath);
   assert.equal(child.worktreeBranch, result.branch);
   assert.match(result.branch, /^agent\/isolated-work-/);
+  let request: NonNullable<Bootstrap["secretRequests"]>[number] | undefined;
+  await until(async () => !!(request = (await h.api<Bootstrap>("GET", "/api/bootstrap")).secretRequests?.find(item => item.threadId === child.id)), "worktree secret request");
+  await h.api("POST", `/api/threads/${child.id}/secret/${request!.id}`, { values: { value: "sandbox-fixture-value" } });
   const childEvents = await h.finished(child.id);
   const childTools = ofType(childEvents, "tool.finished");
   assert.deepEqual(childTools.slice(0, 3).map(event => event.status), ["done", "done", "error"]);
   assert.equal(childTools[3].status, "done");
   assert.match(childTools[3].result!, new RegExp(`^${result.worktreePath}`));
+  assert.equal(childTools[5].status, "done");
+  assert.equal(childTools[5].result, "[skjult]");
+  const previews = await h.api("GET", `/api/threads/agent-previews?ids=${child.id},${parent.id}`);
+  assert.deepEqual(previews, { [child.id]: "Edit in isolation" });
+  const diff = await h.api<GitDiffResponse>("GET", `/api/projects/${project.id}/git/diff?scope=working&threadId=${child.id}`);
+  assert.equal(diff.files.find(file => file.path === "tracked.txt")?.after, "child edit\n");
   assert.equal(readFileSync(path.join(result.worktreePath, "shell.txt"), "utf8"), "command");
   assert.equal(readFileSync(path.join(result.worktreePath, "tracked.txt"), "utf8"), "child edit\n");
   assert.equal(readFileSync(tracked, "utf8"), "parent's local edit\n");

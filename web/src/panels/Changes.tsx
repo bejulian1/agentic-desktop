@@ -186,7 +186,10 @@ export default function ChangesPanel(props: { threadId: () => string | null; pro
     if (!id || view === "turn") return;
     let active = true;
     onCleanup(() => { active = false; });
-    void get<GitDiffResponse>(`/api/projects/${id}/git/diff?scope=${view}`).then((response) => {
+    const query = new URLSearchParams({ scope: view });
+    const threadId = props.threadId();
+    if (threadId && app.threads[threadId]?.worktreePath) query.set("threadId", threadId);
+    void get<GitDiffResponse>(`/api/projects/${id}/git/diff?${query}`).then((response) => {
       if (active) setGitDiff(response);
     }).catch((error: Error) => {
       if (active) setGitError(error.message);

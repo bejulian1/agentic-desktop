@@ -1,5 +1,5 @@
 import { requestUserInputTool } from "./user-input.ts";
-import { requestSecretTool, type SecretInputs } from "./secret-input.ts";
+import { requestSecretTool, type RunSecrets, type SecretInputs } from "./secret-input.ts";
 import type { RunRedaction } from "./redact.ts";
 // The tools the model can call. Every path goes through guardPath, and permissions are checked by
 // the loop before run() is reached.
@@ -83,6 +83,7 @@ export interface CollabTools {
 export interface ToolContext {
   requestUserInput?: (input: unknown) => Promise<import("../../../shared/user-input.ts").UserInputResult>;
   requestSecret?: (input: unknown) => ReturnType<SecretInputs["ask"]>;
+  runSecrets?: RunSecrets;
   redact?: RunRedaction;
   thread: Thread;
   project: Project;
@@ -515,6 +516,7 @@ const runCommandTool: Tool = {
       command: input.command,
       cwd: ctx.project.path,
       confined: !!ctx.thread.worktreePath,
+      secretDirectory: ctx.runSecrets?.directory,
       env: ctx.env(),
       timeoutMs,
       signal: ctx.signal,
