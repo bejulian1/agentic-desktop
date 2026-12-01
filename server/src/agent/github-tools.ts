@@ -408,13 +408,21 @@ function postComment(kind: "pull" | "issue") {
     { repo: repoField, number: numberField, body: str }, ["number", "body"],
     (input, ctx) => ({ ...reference(input, ctx), body: text(input.body, "body", 65_536) }),
     ({ repo, number }) => `Comment on ${kind === "pull" ? "pull request" : "issue"} ${repo}#${number}`,
-    async ({ repo, number, body }, _ctx, client) => {
+    async ({ repo, number, body }, ctx, client) => {
       const route = `/repos/${repo}/issues/${number}`;
       const target = await client.get(kind === "pull" ? `/repos/${repo}/pulls/${number}` : route);
       if (!validPullReference(repo, target?.number) || (kind === "issue" && target.pull_request)) {
         throw new Error(kind === "issue" ? "This number is a pull request. Use github_pr_comment." : "GitHub did not return a valid pull request.");
       }
-      return { repo, number, comment: comment(await client.post(`${route}/comments`, { body })) };
+      // The thread's own comment must not come back as review feedback and wake it again.
+      const watches = kind === "pull" ? ctx.prWatches : undefined;
+      watches?.ownComment(ctx.thread.id, repo, number, true);
+      try {
+        return { repo, number, comment: comment(await client.post(`${route}/comments`, { body })) };
+      } catch (error) {
+        watches?.ownComment(ctx.thread.id, repo, number, false);
+        throw error;
+      }
     }, "exec");
 }
 

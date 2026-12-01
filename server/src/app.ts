@@ -283,7 +283,7 @@ async function startAppWithClaim(
       log.append(activity.threadId, { type: "pr-watch.activity", activity });
       threadInbox.onPrWatchActivity(activity.threadId, pull);
     },
-    wake: (id, text): void => { runner.wakeForPull(id, text); },
+    wake: (id, text) => runner.wakeForPull(id, text),
   });
   onFail(() => prWatches.close());
   const modelProvider: RunnerDeps["provider"] = (model) => {

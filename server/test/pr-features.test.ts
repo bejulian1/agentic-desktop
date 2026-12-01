@@ -3,7 +3,7 @@ import type { TestContext } from "node:test";
 import { test } from "node:test";
 import { WebSocket } from "ws";
 import type { Bootstrap, PrReviewGuide, PrWatch, PrWatchChange, PullWatchStatus } from "../../shared/protocol.ts";
-import { PrWatches } from "../src/pr-watch.ts";
+import { PrWatches, type PrWakeResult } from "../src/pr-watch.ts";
 import { Store } from "../src/db.ts";
 import { GitHubError, type PullWatchSnapshot } from "../src/github.ts";
 import { GOOD_TOKEN, startFakeGitHub } from "./fake-github.ts";
@@ -139,6 +139,7 @@ test("persistent watch routes, restart, transitions, wake dispatch, backoff and 
   const closed = await restarted.api<PrWatch>("POST", WATCHES, { repo: REPO, number: 44, threadId: third.id, mode: "auto-wake" });
   await waitForChange("closed", third.id);
   assert.equal(restarted.app.store.prWatch(closed.id)?.nextPollAt, null);
+  assert.equal(restarted.app.store.thread(third.id)?.archived, true, "a closed PR settles the thread like a merged one");
   assert.equal(ofType((await restarted.events(third.id)).map(entry => entry.event), "user.message").length, 0);
 });
 
@@ -181,6 +182,75 @@ test("the poller never overlaps a watch and ignores results after removal", asyn
   error = undefined;
   await service.tick();
   assert.equal(store.prWatch(watch.id)?.status, "active");
+});
+
+test("auto-wake waits for a busy thread, skips the thread's own comments and backs off after a local failure", async t => {
+  const store = new Store(tempDir(t));
+  t.after(() => store.close());
+  const thread = store.createThread(null, "code", null);
+  let pull: PullWatchSnapshot = { repo: REPO, number: 42, url: "https://github.com/acme/rakett/pull/42", title: "Fixture",
+    head: SHA, state: "OPEN", draft: false, checks: "PENDING", requiredChecks: null, review: null, mergeable: "MERGEABLE",
+    commentCount: 1, reviewCount: 0 };
+  let now = 1000;
+  let reads = 0;
+  let result: PrWakeResult = "busy";
+  let listenerFails = false;
+  const wakes: string[] = [];
+  const reported: PrWatchChange[][] = [];
+  const service = new PrWatches({
+    store, web: "https://github.com", now: () => now, intervalMs: 10,
+    read: async () => { reads++; return pull; },
+    changed: () => { if (listenerFails) throw new Error("listener"); }, linked: () => {},
+    activity: activity => { reported.push(activity.changes); },
+    wake: (_id, text) => { wakes.push(text); return result; },
+  });
+  t.after(() => service.close());
+  const watch = service.create(thread.id, REPO, 42, "auto-wake");
+  const poll = async (change: Partial<PullWatchSnapshot> = {}) => {
+    pull = { ...pull, ...change };
+    now += 10;
+    await service.tick();
+    return store.prWatch(watch.id)!;
+  };
+  await poll();
+  assert.deepEqual(wakes, [], "the first check is only a baseline");
+
+  assert.deepEqual((await poll({ checks: "FAILURE" })).pendingWake, ["ci-failed"]);
+  assert.deepEqual((await poll({ commentCount: 2 })).pendingWake, ["ci-failed", "review-feedback"]);
+  assert.deepEqual(reported, [["ci-failed"], ["review-feedback"]], "a waiting wake is reported once");
+  // A new commit retires the old failure; the feedback is still owed once the thread is idle.
+  result = "started";
+  assert.equal((await poll({ head: "b".repeat(40), checks: "PENDING" })).pendingWake, undefined);
+  assert.match(wakes.at(-1)!, /New review feedback/);
+  assert.doesNotMatch(wakes.at(-1)!, /CI checks failed/);
+  const delivered = wakes.length;
+  await poll();
+  assert.equal(wakes.length, delivered, "a delivered wake is not repeated");
+
+  service.ownComment(thread.id, REPO, 42, true);
+  assert.equal((await poll({ commentCount: 3 })).ownComments, undefined);
+  service.ownComment(thread.id, REPO, 42, true);
+  service.ownComment(thread.id, REPO, 42, false);
+  assert.equal(wakes.length, delivered, "the thread's own comment is not feedback");
+  await poll({ commentCount: 4 });
+  assert.equal(wakes.length, delivered + 1, "a failed post is taken back, so the next comment counts");
+  assert.equal(reported.length, 3);
+
+  result = "unavailable";
+  assert.equal((await poll({ mergeable: "CONFLICTING" })).pendingWake, undefined, "an archived thread is not woken later");
+  assert.equal(wakes.length, delivered + 2);
+
+  listenerFails = true;
+  now += 10;
+  await assert.rejects(service.tick(), /listener/);
+  listenerFails = false;
+  const before = reads;
+  now += 10;
+  await service.tick();
+  assert.equal(reads, before, "a local failure pauses the poller");
+  now += 60_000;
+  await service.tick();
+  assert.equal(reads, before + 1);
 });
 
 const guideBody = {
@@ -247,4 +317,14 @@ test("review guide uses one bounded tool-free completion per head, validates out
   const newGuide = await h.api<{ guide: PrReviewGuide }>("POST", GUIDE, ref);
   assert.equal(newGuide.guide.headSha, pull.head);
   assert.equal(llm.requests.length, 4);
+
+  // Prose around the object, a made-up path, a repeated file and missing notes cost only those parts.
+  llm.reply(sse(openaiText(`Here is the guide:\n${JSON.stringify({ summary: "Partial", riskLevel: "HIGH", checklist: "none", sections: [
+    { title: "Inputs", files: [{ path: "src/file-1.ts" }, { path: "src/file-1.ts", role: "Again" }, { path: "not-in-the-diff.ts", role: "Made up", notes: "Nothing" }] },
+    { title: "Elsewhere", rationale: "No file from the diff", files: [{ path: "elsewhere.ts" }] },
+  ] })}\nLet me know if you need more.`)));
+  const partial = await h.api<{ guide: PrReviewGuide }>("POST", GUIDE, { ...ref, force: true });
+  assert.equal(partial.guide.riskLevel, "high");
+  assert.deepEqual(partial.guide.checklist, []);
+  assert.deepEqual(partial.guide.sections, [{ title: "Inputs", rationale: "", files: [{ path: "src/file-1.ts", role: "", notes: "" }] }]);
 });

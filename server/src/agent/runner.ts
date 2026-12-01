@@ -46,7 +46,7 @@ import { coerceArgs, describeParams, resolveToolName } from "./args.ts";
 import { githubPrompt, KODE_ABILITIES, verifyCommands } from "./prompt.ts";
 import { GITHUB_TOOLS, GITHUB_TOOL_NAMES, projectGitHubRepo } from "./github-tools.ts";
 import type { GitHub } from "../github.ts";
-import type { PrWatches } from "../pr-watch.ts";
+import type { PrWakeResult, PrWatches } from "../pr-watch.ts";
 import { overlay, overridePrefix, skillLines, type LayerVars, type OverlaidLayer } from "./prompt-overrides.ts";
 import type { ConfigDirs } from "../config-dirs.ts";
 import type { TaskBoard } from "./tasks.ts";
@@ -364,14 +364,18 @@ export class Runner {
     return this.prepareSend(threadId, input)();
   }
 
-  wakeForPull(threadId: string, text: string): void {
+  // Auto-wake from a PR watch. It never interrupts: a thread that is working or waiting for the
+  // user answers "busy" and the watch tries again later.
+  wakeForPull(threadId: string, text: string): PrWakeResult {
     const thread = this.store.thread(threadId);
-    if (this.closing || !thread || thread.archived || thread.temporary || this.active.has(threadId) ||
-      thread.pendingApprovals || thread.pendingQuestions || this.store.queuedJobs<Job>(threadId).length) return;
+    if (!thread || thread.archived || thread.temporary) return "unavailable";
+    if (this.closing || this.active.has(threadId) || thread.pendingApprovals || thread.pendingQuestions ||
+      this.store.queuedJobs<Job>(threadId).length) return "busy";
     this.resolveModel(thread);
     const job = this.buildJob(thread, { text });
     job.contextKey = this.contextKey(thread);
     this.start(thread, job);
+    return "started";
   }
 
   // Resolve attachments/skills and model before a rewind removes history. The returned dispatch

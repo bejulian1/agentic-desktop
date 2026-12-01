@@ -43,7 +43,7 @@ export default function GitHubPrReviewGuide(props: { pull: LinkedPr }) {
 
   return <section class="github-pr-guide" aria-label={t("Gjennomgangsguide")} data-testid="pr-review-guide">
     <div class="github-pr-guide-actions">
-      <button type="button" class="btn btn-small btn-primary" disabled={cached.loading || busy()} onClick={() => void generate()}>
+      <button type="button" class="btn btn-small" classList={{ "btn-primary": !guide() }} disabled={cached.loading || busy()} onClick={() => void generate()}>
         {busy() ? t("Lager gjennomgangsguide…") : guide() ? t("Lag på nytt") : t("Lag gjennomgangsguide")}
       </button>
       <Show when={cached.loading}><span class="muted" role="status">{t("Henter…")}</span></Show>
@@ -51,7 +51,7 @@ export default function GitHubPrReviewGuide(props: { pull: LinkedPr }) {
         <button type="button" class="btn btn-small" disabled={cached.loading || busy()} onClick={() => void refetch()}>{t("Hent på nytt")}</button>
       </Show>
     </div>
-    <Show when={generationError() || loadError()}>{error => <p role="alert">{error()}</p>}</Show>
+    <Show when={generationError() || loadError()}>{error => <p class="form-error" role="alert">{error()}</p>}</Show>
     <Show when={guide()}>{value => <>
       <div class="github-pr-guide-meta">
         <span class="github-pr-badge" data-risk={value().riskLevel}>{t("Risiko")} · {riskLabel(value().riskLevel)}</span>
@@ -60,11 +60,11 @@ export default function GitHubPrReviewGuide(props: { pull: LinkedPr }) {
       <p class="github-pr-guide-summary">{value().summary}</p>
       <For each={value().sections}>{section => <section class="github-pr-guide-section">
         <h3>{section.title}</h3>
-        <p>{section.rationale}</p>
+        <Show when={section.rationale}><p>{section.rationale}</p></Show>
         <ul><For each={section.files}>{file => <li>
-          <div class="github-pr-guide-file"><code>{file.path}</code><span>{file.role}</span></div>
+          <div class="github-pr-guide-file"><code>{file.path}</code><Show when={file.role}><span>{file.role}</span></Show></div>
           <Show when={file.focusLines}>{lines => <span class="muted">{t("Se på linjene {lines}", { lines: lines() })}</span>}</Show>
-          <p>{file.notes}</p>
+          <Show when={file.notes}><p>{file.notes}</p></Show>
         </li>}</For></ul>
       </section>}</For>
       <Show when={value().checklist.length}>

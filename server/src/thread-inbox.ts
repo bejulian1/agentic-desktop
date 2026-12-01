@@ -111,7 +111,7 @@ export class ThreadInbox {
     if (this.closed) return;
     const settings = this.store.settings();
     if (settings.snoozeWakeOnActivity !== false) this.clearSnooze(id);
-    if (settings.autoSettleOnPrClose && pull.state === "MERGED") this.settlePull(id, pull);
+    if (settings.autoSettleOnPrClose) this.settlePull(id, pull);
   }
 
   private hasServerWatch(thread: Thread, pull: LinkedPr): boolean {

@@ -230,6 +230,14 @@ test("Kode GitHub context, reads, approvals, PR linking and authenticated clone"
   assert.deepEqual(linked.linkedPr, { repo: "acme/rakett", number: 45, url: "https://github.com/acme/rakett/pull/45" });
   await socket.waitFor(msg => msg.type === "thread.changed" && msg.thread.id === changed.thread.id && msg.thread.linkedPr?.number === 45);
 
+  // A comment the thread posts on its watched PR is counted, so it cannot come back as review feedback.
+  const own = await turn(project.id, [
+    ["watch_pull_request", { number: 42 }],
+    ["github_pr_comment", { number: 42, body: "On it" }],
+  ], { approve: true });
+  assert.deepEqual(own.results.map(result => result.status), ["done", "done"]);
+  assert.equal(h.app.store.prWatches(own.thread.id)[0].ownComments, 1);
+
   const created = await turn(empty.id, [["github_repo_create", { name: "new-project", connectCurrentFolder: true }]], { approve: true });
   assert.match(created.approvals[0].title, /private.*new-project.*connect/);
   assert.equal(created.results[0].status, "done");

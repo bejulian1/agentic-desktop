@@ -25,7 +25,7 @@
 
 .github-pr-watch-error {
   flex-basis: 100%;
-  color: var(--muted);
+  color: var(--danger);
 }
 
 .github-pr-watch-thread {
@@ -50,7 +50,10 @@
   color: var(--warn);
 }
 
-.github-pr-badge:is([data-state="active"], [data-risk="low"]) { color: var(--ok); }
+.github-pr-badge:is([data-state="active"], [data-risk="low"]) {
+  background: var(--add-bg);
+  color: var(--add-text);
+}
 .github-pr-badge:is([data-state="error"], [data-risk="high"]) {
   background: var(--danger-soft);
   color: var(--danger);
@@ -81,6 +84,6 @@
 }
 
 .github-pr-guide-file span {
-  color: var(--muted);
+  color: var(--text-2);
   font-size: 12px;
 }

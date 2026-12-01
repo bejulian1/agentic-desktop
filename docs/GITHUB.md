@@ -16,7 +16,7 @@ GitHub-lenker til pull requests og issues i Chat og Kode åpnes i appen som stan
 
 ## Overvåk en pull request
 
-Velg **Overvåk** i PR-detaljene eller i **Tilknyttede pull requests**. Med **Varsle** sjekker appserveren PR-en og viser endringer i tråden, også når nettleservinduet er lukket. **Auto-vekk** kan i tillegg starte en kjøring i en ledig tråd ved CI-feil, nye tilbakemeldinger eller flettekonflikt. **Av** fjerner overvåkingen. Appserveren avslutter overvåkingen når PR-en er flettet eller lukket. Ved fletting kan innboksinnstillingen for automatisk ferdigstilling også arkivere den tilknyttede tråden.
+Velg **Overvåk** i PR-detaljene eller i **Tilknyttede pull requests**. Med **Varsle** sjekker appserveren PR-en og viser endringer i tråden, også når nettleservinduet er lukket. **Auto-vekk** kan i tillegg starte en kjøring i en ledig tråd ved CI-feil, nye tilbakemeldinger eller flettekonflikt. Er tråden opptatt eller venter på deg, vekkes den når den er ledig igjen, og kommentarer tråden selv legger inn med GitHub-verktøyet, regnes ikke som tilbakemeldinger. **Av** fjerner overvåkingen. Appserveren avslutter overvåkingen når PR-en er flettet eller lukket. Innboksinnstillingen **Ferdigstill når PR-en lukkes** kan da også arkivere den tilknyttede tråden.
 
 I en åpen tråd kan du bruke `/babysit pr #42` i et GitHub-prosjekt eller oppgi hele PR-lenken. Legg til `--auto-wake` for Auto-vekk. `/babysit status` viser overvåkingene for tråden, og `/babysit stop` fjerner en overvåking. Oppgi PR-nummer eller lenke ved stopp når tråden har flere overvåkinger.
 

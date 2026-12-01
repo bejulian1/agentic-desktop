@@ -1658,6 +1658,8 @@ export interface PrWatch extends LinkedPr {
   lastState?: string | null;
   lastCommentCount?: number;
   lastReviewCount?: number;
+  ownComments?: number; // comments this thread posted itself and the watch has not counted yet
+  pendingWake?: PrWatchChange[]; // auto-wake reasons waiting for the thread to be idle
   lastReview?: PullWatchStatus["review"];
   lastMergeable?: string | null;
   lastCheckedAt?: number | null;

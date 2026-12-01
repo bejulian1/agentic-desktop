@@ -29,46 +29,44 @@ function invalidGuide(): never {
   throw new HttpError(502, sourceText("Modellen returnerte en ugyldig gjennomgangsguide."));
 }
 
-function record(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return invalidGuide();
-  return value as Record<string, unknown>;
+const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/g;
+
+function record(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
 
 function cleanText(value: unknown, max: number): string {
-  if (typeof value !== "string") return invalidGuide();
-  const text = value.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").trim();
-  return text ? text.slice(0, max) : invalidGuide();
+  return typeof value === "string" ? value.replace(CONTROL, "").trim().slice(0, max) : "";
 }
 
-function items(value: unknown, max: number): unknown[] {
-  if (!Array.isArray(value) || value.length > max) return invalidGuide();
-  return value;
-}
+const items = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
 
+// The summary, the risk level and at least one file from the diff are required. Anything else a
+// model gets wrong (a made-up or repeated path, a missing note) is left out, not fatal.
 function parseGuide(output: string, paths: Set<string>): Pick<PrReviewGuide, "summary" | "riskLevel" | "checklist" | "sections"> {
-  let value: unknown;
-  const json = /^```(?:json)?\s+([\s\S]*?)\s*```$/i.exec(output.trim())?.[1] ?? output;
-  try { value = JSON.parse(json); } catch { return invalidGuide(); }
-  const raw = record(value);
-  const { riskLevel } = raw;
-  if (riskLevel !== "low" && riskLevel !== "medium" && riskLevel !== "high") return invalidGuide();
+  // Models often wrap the object in a code fence or a sentence of their own.
+  let raw: Record<string, unknown> | undefined;
+  try { raw = record(JSON.parse(output.slice(output.indexOf("{"), output.lastIndexOf("}") + 1))); } catch { return invalidGuide(); }
+  const summary = cleanText(raw?.summary, 2000);
+  const riskLevel = cleanText(raw?.riskLevel, 20).toLowerCase();
+  if (!raw || !summary || (riskLevel !== "low" && riskLevel !== "medium" && riskLevel !== "high")) return invalidGuide();
   const used = new Set<string>();
-  const sections = items(raw.sections, MAX_FILES).map(value => {
+  const sections = items(raw.sections).flatMap(value => {
     const section = record(value);
-    const files = items(section.files, MAX_FILES).map(value => {
+    const title = cleanText(section?.title, 160);
+    const files = items(section?.files).flatMap(value => {
       const file = record(value);
-      const path = file.path;
-      if (typeof path !== "string" || !paths.has(path) || used.has(path)) return invalidGuide();
+      const path = file?.path;
+      if (!file || typeof path !== "string" || !paths.has(path) || used.has(path)) return [];
       used.add(path);
-      const focusLines = file.focusLines == null || file.focusLines === "" ? undefined : cleanText(file.focusLines, 160);
-      return { path, role: cleanText(file.role, 200), notes: cleanText(file.notes, 1400), ...(focusLines ? { focusLines } : {}) };
+      const focusLines = cleanText(file.focusLines, 160);
+      return [{ path, role: cleanText(file.role, 200), notes: cleanText(file.notes, 1400), ...(focusLines ? { focusLines } : {}) }];
     });
-    if (!files.length) return invalidGuide();
-    return { title: cleanText(section.title, 160), rationale: cleanText(section.rationale, 1200), files };
+    return section && title && files.length ? [{ title, rationale: cleanText(section.rationale, 1200), files }] : [];
   });
   if (paths.size && !sections.length) return invalidGuide();
-  const checklist = [...new Set(items(raw.checklist, 24).map(item => cleanText(item, 600)))];
-  return { summary: cleanText(raw.summary, 2000), riskLevel, checklist, sections };
+  const checklist = [...new Set(items(raw.checklist).map(item => cleanText(item, 600)).filter(Boolean))].slice(0, 24);
+  return { summary, riskLevel, checklist, sections };
 }
 
 function guideInput(detail: GitHubDetail, files: GitHubFile[], more: boolean, redact: (value: string) => string) {

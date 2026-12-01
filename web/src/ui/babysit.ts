@@ -1,7 +1,7 @@
 import { parsePullUrl, pullKey } from "../../../shared/linked-pr";
 import type { GitHubScope, LinkedPr, PrWatch, RunStatus, RunWatchStatus, Thread } from "../../../shared/protocol";
 import { ApiError, get } from "../lib/api";
-import { t } from "../lib/i18n";
+import { lookupMessage, t } from "../lib/i18n";
 import { prWatchMode, prWatchStatus } from "../lib/pr-watch";
 import { toast } from "../state/app";
 import { removePrWatch, savePrWatch } from "../state/pr-watch";
@@ -80,7 +80,7 @@ function watchStatus(watches: PrWatch[]): Status {
   const rows: Array<[string, string]> = [];
   for (const watch of watches) {
     rows.push([watchLabel(watch), `${prWatchMode(watch.mode)} · ${prWatchStatus(watch.status)}`]);
-    if (watch.error) rows.push([t("Status kunne ikke hentes"), watch.error]);
+    if (watch.error) rows.push([t("Status kunne ikke hentes"), lookupMessage(watch.error)]);
   }
   const url = watches.length === 1 ? watches[0].url : undefined;
   return { title: title(), rows, link: url ? { url, label: t("Åpne på GitHub") } : undefined };
