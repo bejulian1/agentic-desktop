@@ -4,7 +4,7 @@ import type { ProjectScript, ProjectScriptRunState, ProjectScriptsSnapshot } fro
 import { get, post } from "../lib/api";
 import { t } from "../lib/i18n";
 import { on, onOpen } from "../lib/socket";
-import { app, report, scope } from "../state/app";
+import { app, codeScope, report, scope } from "../state/app";
 import { openTerminalDrawer, rememberTerminalDrawerTab } from "../state/terminal-drawer";
 import { openEditProject } from "./dialog-state";
 import { confirmDialog } from "./dialogs";
@@ -97,7 +97,7 @@ export function ProjectScriptRunner(props: { projectId: string }) {
         source === "repo" && repo && "hash" in repo ? { repoHash: repo.hash } : undefined);
       if (disposed) return;
       if (events.get(scriptId) === before) setRuns(scriptId, state);
-      if (!stop && state.terminalId && scope() === id) {
+      if (!stop && state.terminalId && scope() === codeScope(id)) {
         rememberTerminalDrawerTab(id, state.terminalId);
         openTerminalDrawer();
       }

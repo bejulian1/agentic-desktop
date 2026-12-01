@@ -3,6 +3,7 @@
 import { createSignal } from "solid-js";
 import { post } from "../lib/api";
 import { plural, t } from "../lib/i18n";
+import { workspaceKind } from "./workspace-kind";
 import { report, setSettingsOpen, toast } from "./app";
 
 export type ArchiveTarget = { ids: string[] } | { projectId: string } | { chatProjectId: string };
@@ -18,7 +19,9 @@ export function openArchive(scope: ArchiveScope = null): void {
 }
 
 async function send(target: ArchiveTarget, archived: boolean): Promise<{ ids: string[]; running: number }> {
-  return post<{ ids: string[]; running: number }>("/api/threads/archive", { ...target, archived });
+  return post<{ ids: string[]; running: number }>("/api/threads/archive", {
+    ...target, archived, ...("projectId" in target && { workspaceKind: workspaceKind() }),
+  });
 }
 
 // Archives, and says what happened: how many, what still runs, and Angre to bring them back.

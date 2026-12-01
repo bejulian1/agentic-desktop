@@ -2,6 +2,14 @@
 
 `workspaceKind` selects the Direct API workspace (`api`) or the external coding workspace (`acp`). A legacy or cleared setting selects `api`. Each thread selects an engine independently with `engineId`. Existing threads use `direct`, and a new thread can select a registered external engine through `POST /api/threads`. External engines are available to Kode threads with a usable working directory.
 
+## Using the workspaces
+
+Use the workspace button in the sidebar footer to open the start screen or switch workspaces. Direct API contains Code, Chat, and Studio. ACP & Pi opens the coding control plane with its own thread list and pane layouts. Projects and worktrees are shared.
+
+In ACP & Pi, open **Settings → Agents & engines** and choose **Discover agents**. Enable a registered driver there, or add a custom ACP command and its arguments. Select a project, agent, and optional model to start a thread. A thread keeps the engine it was created with.
+
+In a Git project, open **Changes → Checkpoints** and choose **Rewind** on a pre-turn snapshot. The confirmation describes what can be overwritten or removed. Rewind is available when the thread is idle and keeps the conversation history and Git index.
+
 ## Implementing a driver
 
 Register an `AgentDriver` with `app.drivers`. The Direct API registration reports capabilities and models. The in-process runner still executes Direct API turns.

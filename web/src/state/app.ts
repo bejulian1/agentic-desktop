@@ -24,6 +24,8 @@ import type {
   Usage,
   KeyringStatus,
 } from "../../../shared/protocol";
+import { ACP_LAYOUT_PREFIX, type WorkspaceKind } from "../../../shared/protocol";
+import { isAcpWorkspace, threadWorkspaceKind, wireDrivers } from "./workspace-kind";
 import { ApiError, del, get, offlineMessage, patch, post } from "../lib/api";
 import { connection, on, startSocket } from "../lib/socket";
 import { setTheme } from "../lib/theme";
@@ -94,7 +96,8 @@ function loadPrefs(): UiPrefs {
 }
 
 const initial = loadPrefs();
-export const [mode, setModeSignal] = createSignal<Mode>(initial.mode);
+const [apiMode, setModeSignal] = createSignal<Mode>(initial.mode);
+export const mode = (): Mode => app.settings.workspaceKind === "acp" ? "code" : apiMode();
 export const [projectId, setProjectIdSignal] = createSignal<string | null>(initial.projectId);
 // Below 860 px the sidebar is an overlay and the panel docks above the conversation, so both
 // start closed there and close when the window gets that narrow. The choices for wide windows are
@@ -121,7 +124,7 @@ export const [folderPickerOpen, setFolderPickerOpen] = createSignal(false);
 
 function savePrefs(): void {
   const prefs: UiPrefs = {
-    mode: mode(),
+    mode: apiMode(),
     projectId: projectId(),
     sidebarOpen: narrow.matches ? wideSidebar : sidebarOpen(),
     sidebarWidth: sidebarWidth(),
@@ -150,7 +153,7 @@ export function setMode(next: Mode): void {
     closeSkills();
     closeArtifacts();
     closeProfile();
-    setModeSignal(next);
+    if (!isAcpWorkspace()) setModeSignal(next);
   });
   savePrefs();
 }
@@ -244,18 +247,21 @@ export function setShowProjects(next: boolean): void {
 // Kode without a project: Denne datamaskinen (round 9). Its threads have no folder and no tools.
 export const LOCAL_SCOPE = "local";
 
-// The grid a thread lives in: its project, Denne datamaskinen for Kode without one, or Chat.
-export function scopeOf(thread: Pick<Thread, "projectId" | "mode">): string {
-  return thread.projectId ?? (thread.mode === "code" ? LOCAL_SCOPE : "chat");
+// Keep each workspace's saved pane layouts and empty composers independent.
+export function codeScope(project: string | null, kind: WorkspaceKind = app.settings.workspaceKind ?? "api"): string {
+  return (kind === "acp" ? ACP_LAYOUT_PREFIX : "") + (project ?? LOCAL_SCOPE);
 }
 
-// The project id behind a scope, null for Chat and Denne datamaskinen.
+export function scopeOf(thread: Pick<Thread, "projectId" | "mode" | "engineId">): string {
+  return thread.mode === "code" ? codeScope(thread.projectId, threadWorkspaceKind(thread)) : "chat";
+}
+
 export function projectOfScope(key: string): string | null {
-  return key === "chat" || key === LOCAL_SCOPE ? null : key;
+  const project = key.startsWith(ACP_LAYOUT_PREFIX) ? key.slice(ACP_LAYOUT_PREFIX.length) : key;
+  return project === "chat" || project === LOCAL_SCOPE ? null : project;
 }
 
-// The scope is what the grid shows: "chat", "local" (Kode without a project) or a project id.
-export const scope = createMemo(() => (mode() === "code" ? (projectId() ?? LOCAL_SCOPE) : "chat"));
+export const scope = createMemo(() => mode() === "code" ? codeScope(projectId()) : "chat");
 export const currentProject = createMemo(() => {
   const id = projectId();
   return id ? app.projects[id] : undefined;
@@ -401,6 +407,7 @@ export function wireServerEvents(): void {
   on("keyring.changed", ({ keyring }) => setApp("keyring", keyring));
   on("error", ({ message }) => toast(lookupMessage(message)));
   wireArtifactEvents();
+  wireDrivers();
   startSocket();
 }
 

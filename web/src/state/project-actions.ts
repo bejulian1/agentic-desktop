@@ -2,7 +2,7 @@ import { createSignal } from "solid-js";
 import { plural, t } from "../lib/i18n";
 import type { PlaytestState, ProjectAction } from "../../../shared/protocol";
 import { ApiError, post } from "../lib/api";
-import { app, LOCAL_SCOPE, mode, report, scope, setApp, setSettingsOpen, settingsOpen, toast } from "./app";
+import { app, codeScope, LOCAL_SCOPE, mode, report, scope, setApp, setSettingsOpen, settingsOpen, toast } from "./app";
 import { showPanel } from "./panel";
 import { comboOf } from "./shortcuts";
 import { peekModel } from "./thread-model";
@@ -93,7 +93,7 @@ export function actionsFor(scopeId: string | null | undefined): ProjectAction[] 
 export async function runProjectAction(scopeId: string, action: Pick<ProjectAction, "id" | "name">): Promise<boolean> {
   try {
     await post(`/api/projects/${encodeURIComponent(scopeId)}/actions/${encodeURIComponent(action.id)}/run`);
-    if (mode() === "code" && scope() === scopeId && !settingsOpen()) showPanel("terminal");
+    if (mode() === "code" && scope() === codeScope(scopeId === LOCAL_SCOPE ? null : scopeId) && !settingsOpen()) showPanel("terminal");
     toast(t("Kjører «{name}» i terminalen.", { name: action.name }), "info");
     return true;
   } catch (err) {

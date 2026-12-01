@@ -1,3 +1,4 @@
+import { isAcpWorkspace, threadInWorkspace } from "../state/workspace-kind";
 import { createMemo, createSignal, createUniqueId, For, onMount, Show, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
 import type { ChatProject, Project } from "../../../shared/protocol";
@@ -17,7 +18,7 @@ type Entry = { id: string; label: string; detail?: string; icon: () => JSX.Eleme
 async function openProject(project: Project, create: boolean): Promise<void> {
   if (create) return newThreadIn(project.id, true);
   const latest = Object.values(app.threads)
-    .filter((thread) => listed(thread) && !thread.archived && thread.projectId === project.id)
+    .filter((thread) => listed(thread) && threadInWorkspace(thread) && !thread.archived && thread.projectId === project.id)
     .sort((a, b) => b.updatedAt - a.updatedAt)[0];
   if (latest) await openThread(latest);
   else switchProject(project.id);
@@ -47,7 +48,7 @@ function ProjectChoices(props: { create: boolean; title: string; onPick: () => v
       icon: () => <ProjectGlyph project={project} size={19} />,
       run: () => openProject(project, props.create),
     }));
-    const chats = sortedChatProjects().map((project): Entry => ({
+    const chats = (isAcpWorkspace() ? [] : sortedChatProjects()).map((project): Entry => ({
       id: `chat:${project.id}`, label: project.name, detail: t("Chat-prosjekt"),
       icon: () => <ChatProjectGlyph project={project} size={19} />,
       run: () => openChat(project, props.create),
@@ -56,7 +57,7 @@ function ProjectChoices(props: { create: boolean; title: string; onPick: () => v
     const projects = (code ? [...folders, ...chats] : [...chats, ...folders]).filter(
       (entry) => words.every((word) => `${entry.label} ${entry.detail}`.toLowerCase().includes(word)),
     );
-    if (props.create && !words.length) {
+    if (props.create && !isAcpWorkspace() && !words.length) {
       const chatEntry: Entry = { id: "chat", label: t("Ny chat uten prosjekt"), icon: () => <IconChat size={19} />, run: () => newThreadIn(null) };
       if (code) {
         const localEntry: Entry = { id: "local", label: t("Denne datamaskinen"), icon: () => <IconMonitor size={19} />, run: () => newThreadIn(null, true) };

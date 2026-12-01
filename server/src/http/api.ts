@@ -39,7 +39,7 @@ import type {
   ThemeSetting,
   Thread,
 } from "../../../shared/protocol.ts";
-import { AUTO_SETTLE_HOURS, cleanProjectActions, CODE_FONTS, UI_FONTS, WORKSPACE_MODES, type ProjectAction } from "../../../shared/protocol.ts";
+import { ACP_LAYOUT_PREFIX, AUTO_SETTLE_HOURS, cleanProjectActions, CODE_FONTS, UI_FONTS, WORKSPACE_MODES, type ProjectAction } from "../../../shared/protocol.ts";
 import { CHAT_WIDTHS, UI_CONTRASTS, BROWSER_ZOOMS, modelContextOf, chatToolsOf, DEFAULT_CHAT_TOOLS, ARTIFACT_LANGS, MAX_ARTIFACT_HTML, chatPersonalityId, PERSONALITIES, PROJECT_COLORS, THEME_PRESETS, TOPBAR_LAYOUTS, COMPOSER_STYLES, isAppIcon, isProjectIcon, isMaxStepsPerTurn, MIN_STEPS_PER_TURN, MAX_STEPS_PER_TURN, threadNotificationsOf, type ProjectConfig } from "../../../shared/protocol.ts";
 import { DEFAULT_LOCAL_CONTEXT_WINDOW, LOCAL_MODEL_CONTEXT_OPTIONS, type AllowRule } from "../../../shared/protocol.ts";
 import { parseLocalRule, readLocalRules, ruleLabel, writeLocalRules } from "../agent/permissions.ts";
@@ -742,7 +742,9 @@ export class Api {
     this.route("GET", "/api/projects/:id/mentions", ({ params, query }) => this.mentions(this.project(params.id), query.get("q") ?? "", query.get("kind")));
 
     const layoutKey = (id: string) => {
-      if (id !== "chat" && id !== "local") this.project(id);
+      const acp = id.startsWith(ACP_LAYOUT_PREFIX);
+      const projectId = acp ? id.slice(ACP_LAYOUT_PREFIX.length) : id;
+      if (projectId !== "local" && (acp || projectId !== "chat")) this.project(projectId);
       return id;
     };
     this.route("GET", "/api/projects/:id/layout", ({ params }) => ({ layout: store.layout(layoutKey(params.id)) }));
@@ -974,6 +976,11 @@ export class Api {
       } else if (typeof body.projectId === "string") {
         if (!store.project(body.projectId)) throw new HttpError(404, "Fant ikke prosjektet");
         list = store.projectThreads(body.projectId);
+        const kind = body.workspaceKind;
+        if (kind !== undefined) {
+          if (kind !== "api" && kind !== "acp") throw new HttpError(400, "Ugyldig modus");
+          list = list.filter((thread) => (thread.engineId && thread.engineId !== "direct" ? "acp" : "api") === kind);
+        }
       } else if (typeof body.chatProjectId === "string") {
         if (!store.chatProject(body.chatProjectId)) throw new HttpError(404, "Fant ikke prosjektet");
         list = store.threads().filter((t) => t.chatProjectId === body.chatProjectId && !t.projectId);

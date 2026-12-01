@@ -1,3 +1,4 @@
+import { isAcpWorkspace } from "../state/workspace-kind";
 import { language, plural, t } from "../lib/i18n.ts";
 import {setModsOpen} from '../state/ui-mods';
 import {useTokenTooltip} from "./TokenTooltip";
@@ -223,7 +224,7 @@ export function Home(props: { projectId: string | null; code?: boolean; paneKey:
 // Kode, with or without a project. The question is the same in all three starts; with Token-historikk
 // and Prosjektboks it is a size down, so the card or the box is what the eye lands on.
 function CodeHome(props: { project?: Project; paneKey: string; onPick: (text: string) => void }) {
-  const choice = () => app.settings.codeStart ?? "text";
+  const choice = () => isAcpWorkspace() ? "text" : app.settings.codeStart ?? "text";
   return (
     <div
       class="pane-empty home-code home-start"

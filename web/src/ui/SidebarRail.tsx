@@ -1,3 +1,4 @@
+import { isAcpWorkspace, threadInWorkspace } from "../state/workspace-kind";
 import { NewThreadProjectButton } from "./SidebarProjectPicker";
 import { GitHubNavigation } from "./GitHubNavigation";
 import { t } from "../lib/i18n";
@@ -28,7 +29,7 @@ const tip = (name: string, keys?: string) => (keys && keysFor(keys) ? `${name} (
 
 export function SidebarRail() {
   const code = () => mode() === "code";
-  const pinned = createMemo(() => Object.values(app.threads).filter((t): t is Thread => listed(t) && !!t.pinned && !t.archived && (code() ? t.mode === "code" : t.mode !== "code")).slice(0, 6));
+  const pinned = createMemo(() => Object.values(app.threads).filter((t): t is Thread => listed(t) && threadInWorkspace(t) && !!t.pinned && !t.archived && (code() ? t.mode === "code" : t.mode !== "code")).slice(0, 6));
   // Pinned projects first, the way the sidebar shows them under Festet.
   const projects = createMemo(() => {
     const list = sortedProjects();
@@ -43,15 +44,15 @@ export function SidebarRail() {
     <nav class="sidebar-rail" aria-label={t("Snarveier")} data-testid="sidebar-rail">
       <div class="rail-group">
         <button type="button" class="icon-button rail-button" aria-label={t("Vis sidefanen")} title={tip(t("Vis sidefanen"), "view.sidebar")} onClick={() => setSidebarOpen(true)}><IconSidebar size={16} /></button>
-        <div class="rail-modes" role="group" aria-label={t("Modus")}>
+        <Show when={!isAcpWorkspace()}><div class="rail-modes" role="group" aria-label={t("Modus")}>
           <button type="button" class="icon-button rail-button" aria-label={t("Chat")} title={tip(t("Chat"), "view.mode")} aria-pressed={!code()} onClick={() => enterMode("chat")}><IconChat size={16} /></button>
           <button type="button" class="icon-button rail-button" aria-label={t("Kode")} title={tip(t("Kode"), "view.mode")} aria-pressed={code() && !studioOpen()} onClick={() => enterMode("code")}><IconCode size={16} /></button>
           <button type="button" class="icon-button rail-button" aria-label={t("Studio")} title={tip(t("Kode Studio"), "view.mode")} aria-pressed={code() && studioOpen()} onClick={enterStudio}><IconStudio size={16} /></button>
-        </div>
+        </div></Show>
         <NewThreadProjectButton class="icon-button rail-button" />
         <button type="button" class="icon-button rail-button" aria-label={t("Søk i tråder")} title={tip(t("Søk i tråder"), "thread.search")} onClick={() => actions.searchThreads()}><IconSearch size={16} /></button>
-        <button type="button" class="icon-button rail-button" aria-label={t("Artifacts")} title={t("Artifacts")} aria-current={room() ? "page" : undefined} onClick={() => { closeProfile(); openArtifacts(); }}><IconArtifact size={16} /></button>
-        <button type="button" class="icon-button rail-button" aria-label={t("Skills")} title={t("Skills")} aria-current={skillsOpen() ? "page" : undefined} onClick={() => actions.skills()}><IconSpark size={16} /></button>
+        <Show when={!isAcpWorkspace()}><button type="button" class="icon-button rail-button" aria-label={t("Artifacts")} title={t("Artifacts")} aria-current={room() ? "page" : undefined} onClick={() => { closeProfile(); openArtifacts(); }}><IconArtifact size={16} /></button>
+        <button type="button" class="icon-button rail-button" aria-label={t("Skills")} title={t("Skills")} aria-current={skillsOpen() ? "page" : undefined} onClick={() => actions.skills()}><IconSpark size={16} /></button></Show>
       </div>
       <div class="rail-scroll">
         <Show when={pinned().length}>
@@ -108,9 +109,9 @@ export function SidebarRail() {
       </div>
       <div class="rail-group rail-foot">
         <Notifications rail />
-        <button type="button" class="icon-button rail-button" aria-label={t("Innstillinger")} title={tip(t("Innstillinger for {mode}", { mode: code() ? t("Kode") : t("Chat") }), "settings.open")} onClick={() => setSettingsOpen(code() ? "code" : "chat")} onPointerEnter={preloadSettings} onFocus={preloadSettings}><IconSettings size={16} /></button>
+        <button type="button" class="icon-button rail-button" aria-label={t("Innstillinger")} title={tip(t("Innstillinger for {mode}", { mode: code() ? t("Kode") : t("Chat") }), "settings.open")} onClick={() => setSettingsOpen(isAcpWorkspace() ? "drivers" : code() ? "code" : "chat")} onPointerEnter={preloadSettings} onFocus={preloadSettings}><IconSettings size={16} /></button>
         <GitHubNavigation rail />
-        <ProfileMenu rail />
+        <Show when={!isAcpWorkspace()}><ProfileMenu rail /></Show>
       </div>
     </nav>
   );

@@ -2,6 +2,7 @@
 // thread or Chat project page counts, and moving through the history does not add to it.
 import { createSignal, untrack } from "solid-js";
 import { app } from "./app";
+import { isAcpWorkspace, threadInWorkspace } from "./workspace-kind";
 
 const MAX = 100;
 const [entries, setEntries] = createSignal<string[]>([]);
@@ -27,7 +28,9 @@ export const chatProjectVisit = (id: string): string => `chat-project:${id}`;
 export const projectIdFromVisit = (entry: string): string | null => entry.startsWith("chat-project:") ? entry.slice("chat-project:".length) : null;
 const exists = (entry: string): boolean => {
   const projectId = projectIdFromVisit(entry);
-  return projectId ? !!app.chatProjects[projectId] : !!app.threads[entry];
+  if (projectId) return !isAcpWorkspace() && !!app.chatProjects[projectId];
+  const thread = app.threads[entry];
+  return !!thread && threadInWorkspace(thread);
 };
 
 function step(delta: number): string | null {

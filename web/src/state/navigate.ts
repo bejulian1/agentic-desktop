@@ -3,13 +3,15 @@
 import { batch, createSignal } from "solid-js";
 import type { Thread } from "../../../shared/protocol";
 import { post } from "../lib/api";
-import { app, LOCAL_SCOPE, projectOfScope, refreshProject, report, scopeOf, setMode, setProjectId } from "./app";
+import { app, codeScope, projectOfScope, refreshProject, report, scopeOf, setMode, setProjectId } from "./app";
 import { gridFor } from "./grid";
 import { openGitWorkspace } from "../ui/dialog-state";
 import { loadModel, peekModel } from "./thread-model";
 import { markSeen } from "./home";
 import { beginNavigation, currentNavigationGeneration, showChatProjectPage } from "./nav";
 import { focusDetachedWindow } from "./windows";
+import { chooseWorkspace, isAcpWorkspace, preferredExternal, threadInWorkspace, threadWorkspaceKind } from "./workspace-kind";
+import { t } from "../lib/i18n";
 
 export function preloadThread(id: string): void {
   if (!peekModel(id)) void loadModel(id).catch(() => undefined);
@@ -20,6 +22,14 @@ export function preloadThread(id: string): void {
 export function cancelPendingThreadOpen(): void { beginNavigation(); }
 
 export async function openThread(thread: Thread): Promise<void> {
+  if (!threadInWorkspace(thread)) {
+    try {
+      if (!(await chooseWorkspace(threadWorkspaceKind(thread)))) return;
+    } catch (error) {
+      report(error);
+      return;
+    }
+  }
   const seq = beginNavigation();
   try {
     await loadModel(thread.id);
@@ -43,7 +53,7 @@ export async function openThread(thread: Thread): Promise<void> {
 
 // Opening a project is navigation, without selecting an empty pane or making a blank thread.
 export function openChatProject(id: string): void {
-  if (!app.chatProjects[id]) return;
+  if (isAcpWorkspace() || !app.chatProjects[id]) return;
   cancelPendingThreadOpen();
   batch(() => {
     setMode("chat");
@@ -73,7 +83,7 @@ export async function newThreadIn(projectId: string | null, code = false, chatPr
     return;
   }
   const seq = beginNavigation(); // A thread still loading must not take the pane back afterwards.
-  const key = projectId ?? (code ? LOCAL_SCOPE : "chat");
+  const key = projectId || code || isAcpWorkspace() ? codeScope(projectId) : "chat";
   const grid = gridFor(key);
   await grid.loaded;
   if (seq !== currentNavigationGeneration()) return;
@@ -87,11 +97,17 @@ export async function newThreadIn(projectId: string | null, code = false, chatPr
   });
 }
 
-export async function createThreadFor(projectId: string | null, modelId: string | null, options: { code?: boolean; planMode?: boolean; chatProjectId?: string | null; sideOf?: string; chatTools?: Thread["chatTools"]; title?: string } = {}): Promise<Thread> {
+export async function createThreadFor(projectId: string | null, modelId: string | null, options: { code?: boolean; engineId?: string; planMode?: boolean; chatProjectId?: string | null; sideOf?: string; chatTools?: Thread["chatTools"]; title?: string } = {}): Promise<Thread> {
+  const acp = options.engineId ? options.engineId !== "direct" : isAcpWorkspace();
+  const selected = acp && !options.engineId ? preferredExternal() : undefined;
+  const engineId = options.engineId ?? selected?.engineId;
+  if (acp && !projectId) throw new Error(t("Velg et prosjekt for å starte en agenttråd."));
+  if (acp && !engineId) throw new Error(t("Sett opp agenter i Innstillinger"));
   const thread = await post<Thread>("/api/threads", {
     projectId,
-    mode: projectId || options.code ? "code" : "chat",
-    modelId: modelId ?? undefined,
+    mode: projectId || options.code || acp ? "code" : "chat",
+    engineId,
+    modelId: modelId ?? selected?.modelId ?? undefined,
     title: options.title,
     ...(options.planMode ? { planMode: true } : {}),
     sideOf: options.sideOf,

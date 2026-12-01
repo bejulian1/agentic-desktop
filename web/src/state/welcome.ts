@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 
-type WelcomeView = "welcome" | "import";
+type WelcomeView = "welcome" | "import" | "workspace" | "onboarding";
 const [welcomeView, setWelcomeView] = createSignal<WelcomeView>();
 let opener: HTMLButtonElement | undefined;
 

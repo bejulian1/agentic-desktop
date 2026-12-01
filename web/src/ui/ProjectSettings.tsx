@@ -6,6 +6,7 @@ import { t } from "../lib/i18n";
 import { For, Show } from "solid-js";
 import type { PermissionMode, ProjectConfig } from "../../../shared/protocol";
 import { app } from "../state/app";
+import { isAcpWorkspace } from "../state/workspace-kind";
 import { Select } from "./Select";
 
 export { openProjectSettings } from "./dialog-state";
@@ -40,7 +41,7 @@ export function AgentTab(props: {
   const browserValue = () => (props.browserAccess === null ? "inherit" : props.browserAccess ? "allow" : "block");
   return (
     <div class="project-agent">
-      <div class="project-agent-row">
+      <Show when={!isAcpWorkspace()}><div class="project-agent-row">
         <div class="setting-text"><strong>{t("Standardmodell")}</strong><span class="muted">{t("Nye tråder i prosjektet bruker denne.")}</span></div>
         <Select<string | null>
           label={t("Standardmodell")}
@@ -48,11 +49,12 @@ export function AgentTab(props: {
           options={[{ value: null, label: t("Appens standard") }, ...app.models.map((m) => ({ value: m.id as string | null, label: m.name }))]}
           onChange={props.onModel}
         />
-      </div>
+      </div></Show>
       <div class="project-agent-row">
         <div class="setting-text"><strong>{t("Tillatelser")}</strong><span class="muted">{PERMISSION_TEXT[props.permission]}</span></div>
         <Select<PermissionMode> label={t("Tillatelser")} value={props.permission} options={PERMISSIONS} onChange={props.onPermission} />
       </div>
+      <Show when={!isAcpWorkspace()}>
       <div class="project-agent-row">
         <div class="setting-text"><strong>{t("Agenttilgang til nettleseren")}</strong><span class="muted">{t("Overstyrer den globale innstillingen for dette prosjektet.")}</span></div>
         <Select<string>
@@ -73,6 +75,7 @@ export function AgentTab(props: {
           placeholder={t("Gjelder bare dette prosjektet, og går foran de globale instruksjonene.")}
         />
       </label>
+      </Show>
     </div>
   );
 }

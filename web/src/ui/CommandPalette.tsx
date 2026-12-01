@@ -1,3 +1,4 @@
+import { isAcpWorkspace, openWorkspaceStart, threadInWorkspace } from "../state/workspace-kind";
 import { IconPullRequest } from "./GitHubShared";
 import { openGitHubRoom } from "../state/github";
 // The command palette (Ctrl+K): one field for actions, chats, files in the project and the text of
@@ -63,11 +64,12 @@ interface ActionDef {
 
 const ACTIONS = (): ActionDef[] => [
   { label: t("Ny tråd"), icon: IconCompose, keys: "thread.new", quick: true, run: actions.newThread },
-  { label: t("Ny tråd i Chat"), words: t("chat uten prosjekt"), icon: IconChat, run: actions.newChat },
+  { label: t("Startskjerm"), icon: IconCode, run: () => openWorkspaceStart() },
+  { label: t("Ny tråd i Chat"), when: () => !isAcpWorkspace(), words: t("chat uten prosjekt"), icon: IconChat, run: actions.newChat },
   { label: t("Åpne mappe"), words: "prosjekt", icon: IconFolder, keys: "folder.open", quick: true, run: actions.openFolder },
   { label: t("Innstillinger"), icon: IconSettings, keys: "settings.open", quick: true, run: () => actions.settings() },
-  { label: mode() === "chat" ? t("Bytt til Kode") : studioOpen() ? t("Bytt til Chat") : t("Bytt til Kode Studio"), words: t("modus chat kode studio"), icon: mode() === "chat" ? IconCode : studioOpen() ? IconChat : IconStudio, keys: "view.mode", quick: true, run: actions.toggleMode },
-  { label: t("Åpne Kode Studio"), words: t("studio editor arbeidsflate filer"), icon: IconStudio, when: () => !(mode() === "code" && studioOpen()), run: enterStudio },
+  { label: mode() === "chat" ? t("Bytt til Kode") : studioOpen() ? t("Bytt til Chat") : t("Bytt til Kode Studio"), words: t("modus chat kode studio"), icon: mode() === "chat" ? IconCode : studioOpen() ? IconChat : IconStudio, keys: "view.mode", quick: true, when: () => !isAcpWorkspace(), run: actions.toggleMode },
+  { label: t("Åpne Kode Studio"), words: t("studio editor arbeidsflate filer"), icon: IconStudio, when: () => !isAcpWorkspace() && !(mode() === "code" && studioOpen()), run: enterStudio },
   { label: t("Bytt til vanlig Kode"), words: t("kode samtale panel"), icon: IconCode, when: () => mode() === "code" && studioOpen(), run: () => enterMode("code") },
   { label: t("Ny rute"), icon: IconSplitRight, keys: "pane.new", run: actions.newPane },
   { label: t("Søk i tråder"), icon: IconSearch, keys: "thread.search", run: actions.searchThreads },
@@ -80,13 +82,13 @@ const ACTIONS = (): ActionDef[] => [
   { label: t("Importer informasjonskapsler"), words: t("nettleser cookies innlogget logg inn chrome chromium firefox import"), icon: IconCookie, run: openCookieImport }, // round 12
   { label: t("Gi tråden nytt navn"), icon: IconPencil, keys: "thread.rename", when: () => !!focusedThread(), run: actions.rename },
   { label: t("Lag gaffel av tråden"), words: t("gaffel forgrening forgren fork kopier"), icon: IconBranch, when: () => !!focusedThread(), run: actions.fork },
-  { label: t("Profil"), words: t("statistikk tokens"), icon: IconUser, run: () => { closeArtifacts(); openProfile(); } },
+  { label: t("Profil"), when: () => !isAcpWorkspace(), words: t("statistikk tokens"), icon: IconUser, run: () => { closeArtifacts(); openProfile(); } },
   { label: t("Pull requests"), icon: IconPullRequest, run: () => openGitHubRoom("pull") },
   { label: t("Issues"), icon: IconIssue, run: () => openGitHubRoom("issues") },
-  { label: t("Artifacts"), icon: IconArtifact, run: () => openArtifacts() },
-  { label: t("Skills"), icon: IconSpark, run: actions.skills },
-  { label: t("Planlagte oppgaver"), words: "planlagt", icon: IconClock, run: actions.scheduled },
-  { label: t("Arkiverte tråder"), icon: IconArchive, run: () => setSettingsOpen("archived") },
+  { label: t("Artifacts"), when: () => !isAcpWorkspace(), icon: IconArtifact, run: () => openArtifacts() },
+  { label: t("Skills"), when: () => !isAcpWorkspace(), icon: IconSpark, run: actions.skills },
+  { label: t("Planlagte oppgaver"), when: () => !isAcpWorkspace(), words: "planlagt", icon: IconClock, run: actions.scheduled },
+  { label: t("Arkiverte tråder"), when: () => !isAcpWorkspace(), icon: IconArchive, run: () => setSettingsOpen("archived") },
   { label: t("Lyst tema"), words: "tema", icon: IconSun, run: () => actions.theme("light") },
   { label: t("Mørkt tema"), words: "tema", icon: IconSun, run: () => actions.theme("dark") },
   { label: t("Følg systemets tema"), words: "tema", icon: IconSun, run: () => actions.theme("system") },
@@ -197,7 +199,7 @@ function Palette(props: { initial: PaletteTab; initialQuery: string }) {
 
   const recentThreads = createMemo(() =>
     Object.values(app.threads)
-      .filter((t): t is Thread => listed(t) && !t.archived)
+      .filter((t): t is Thread => listed(t) && threadInWorkspace(t) && !t.archived)
       .sort((a, b) => b.updatedAt - a.updatedAt),
   );
 
@@ -214,7 +216,7 @@ function Palette(props: { initial: PaletteTab; initialQuery: string }) {
       .filter((f) => app.projects[f.projectId])
       .slice(0, 5)
       .map((f) => fileItem(app.projects[f.projectId], f.path));
-    const serverThreads = found()?.query === q ? found()!.threads : [];
+    const serverThreads = found()?.query === q ? found()!.threads.filter(threadInWorkspace) : [];
     const fileHits = files()?.query === q && project ? files()!.items.map((i) => fileItem(project, i.path!)) : [];
 
     if (selectedTab === "actions") return [{ title: t("Handlinger"), items: actionItems(matchedActions), note: matchedActions.length ? undefined : t("Ingen handlinger passer") }];

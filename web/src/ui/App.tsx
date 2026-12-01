@@ -36,6 +36,8 @@ import { closeSkills, skillsOpen } from "../state/skills-workspace";
 import { studioOpen } from "../state/studio";
 import StudioWorkspace from "../studio/StudioWorkspace";
 import { openWelcome, welcomeView } from "../state/welcome";
+import { isAcpWorkspace } from "../state/workspace-kind";
+import "../styles/workspace-kind.css";
 
 const UiModsDialogHost=lazy(()=>import("./UiModsDialog"));
 const ArtifactsRoom = lazy(() => import("./ArtifactsRoom"));
@@ -45,6 +47,7 @@ const SkillsRoom = lazy(() => import("./SkillsRoom"));
 const ChatProjectPage = lazy(() => import("./ChatProjectPage"));
 const GitHubRoom = lazy(() => import("./GitHubRoom"));
 const Welcome = lazy(() => import("./Welcome"));
+const WorkspaceWelcome = lazy(() => import("./Welcome").then(({ WorkspaceWelcome }) => ({ default: WorkspaceWelcome })));
 
 export function ExpiredScreen() {
   return (
@@ -135,10 +138,10 @@ export function App() {
     if (room()) closeProfile();
     if (room() || profileOpen()) closeSkills();
   });
-  const away = () => !!room() || profileOpen() || skillsOpen() || !!githubRoom();
+  const away = () => !!githubRoom() || (!isAcpWorkspace() && (!!room() || profileOpen() || skillsOpen()));
   // Round 15 (SPEC 31.1): an open artifact has the right side, in Chat and in Kode. In Kode the tool
   // panel steps aside while it is open and comes back when it closes.
-  const artifactShown = () => !away() && !chatProjectPage() && !!artifactPanel();
+  const artifactShown = () => !isAcpWorkspace() && !away() && !chatProjectPage() && !!artifactPanel();
   // It belongs to its thread: going to another thread closes it.
   createEffect(track(threadId, (id) => {
     const open = untrack(artifactPanel);
@@ -187,9 +190,9 @@ export function App() {
   }));
   createEffect(() => {
     if (away() || mode() !== "code" || studioOpen() || settingsOpen()) return;
-    const projectId = scope();
-    if (!scriptPreviews()[projectId]) return;
-    setScriptPreviews(({ [projectId]: _, ...rest }) => rest);
+    const id = currentProject()?.id;
+    if (!id || !scriptPreviews()[id]) return;
+    setScriptPreviews(({ [id]: _, ...rest }) => rest);
     showPanel("browser");
   });
 
@@ -244,10 +247,10 @@ export function App() {
         <Show when={chatProjectPage() && !away() ? chatProjectPageId() : null} keyed>
           {(id) => <Suspense><ChatProjectPage project={app.chatProjects[id]} /></Suspense>}
         </Show>
-        <Show when={room()}>
+        <Show when={!isAcpWorkspace() && room()}>
           <Suspense><ArtifactsRoom /></Suspense>
         </Show>
-        <Show when={skillsVisited()}>
+        <Show when={!isAcpWorkspace() && skillsVisited()}>
           <div class="skills-room-host" hidden={!skillsOpen()} style={{ height: "100%", "min-height": "0", flex: "1" }}>
             <Suspense><SkillsRoom /></Suspense>
           </div>
@@ -273,8 +276,10 @@ export function App() {
 // Settings replace the whole window, so they sit beside the app rather than inside it. The app
 // stays mounted underneath, inert, so drafts and scroll positions are there when you come back.
 export function Shell() {
-  if (!app.settings.welcomeDone && !app.providers.some((provider) => provider.kind !== "mock") && !Object.keys(app.threads).length) {
-    openWelcome("welcome");
+  if (app.settings.showStartScreenOnLaunch) openWelcome("workspace");
+  else if (!app.settings.welcomeDone && !app.settings.workspaceChosen &&
+    !app.providers.some((provider) => provider.kind !== "mock") && !Object.keys(app.threads).length) {
+    openWelcome("onboarding");
   }
   return (
     <>
@@ -341,7 +346,7 @@ function SettingsAndWelcome() {
       </div>
     </Show>
     <Show when={welcomeView()} keyed>
-      {(view) => <Suspense fallback={<div class="welcome-window" aria-busy="true" />}><Welcome importOnly={view === "import"} /></Suspense>}
+      {(view) => <Suspense fallback={<div class="welcome-window" aria-busy="true" />}>{view === "workspace" ? <WorkspaceWelcome /> : <Welcome importOnly={view === "import"} onboarding={view === "onboarding"} />}</Suspense>}
     </Show>
   </>;
 }

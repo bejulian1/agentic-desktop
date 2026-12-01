@@ -32,6 +32,8 @@ Commits fra dette arbeidet har en `Co-Authored-By`-linje til Claude.
 
 ## Codex – OpenAI
 
+Codex med GPT 6.2 Sol implementerte den todelte startskjermen, arbeidsflaten og innstillingene for ACP og Pi, og tilbakespoling til Git-sjekkpunkter i Endringer-panelet. Bidraget omfatter elleve oversettelser og en isolert grensesnitttest med testdriver og Git-arbeidsmappe.
+
 Codex med GPT 6.2 Sol implementerte drivergrensesnittet for eksterne Kode-agenter, toveis JSON-RPC over stdio og Git-sjekkpunkter per tur, med isolerte integrasjonstester.
 
 Codex med GPT 6.2 Sol implementerte GitHub CLI-innlogging, pull request- og issue-visningene og de isolerte testene (v1.1.0), og i en egen underagent velkomstskjermen og importen av prosjekter og samtaler fra Claude Code, Codex CLI, Gemini CLI og Pi.

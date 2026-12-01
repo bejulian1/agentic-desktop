@@ -3,11 +3,11 @@ import type { Thread } from "../../../shared/protocol";
 import { patch } from "../lib/api";
 import { app, report, setApp } from "./app";
 
-const [selections, setSelections] = createStore<Record<string, { modelId: string; saved: Promise<void> } | undefined>>({});
+const [selections, setSelections] = createStore<Record<string, { modelId: string | null; saved: Promise<void> } | undefined>>({});
 
 export const pendingModelSelection = (threadId: string) => selections[threadId];
 
-export function selectThreadModel(threadId: string, modelId: string): void {
+export function selectThreadModel(threadId: string, modelId: string | null): void {
   const previous = selections[threadId]?.saved;
   const saved = (async () => {
     await previous?.catch(() => undefined);

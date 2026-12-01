@@ -1,3 +1,4 @@
+import { isAcpWorkspace, openWorkspaceStart } from "../state/workspace-kind";
 // The app's menus behind one small icon at the top left: Fil, Rediger, Vis, Gå and Hjelp, each a
 // submenu that opens on hover. Every item runs a real action; there are no dead entries.
 import { t } from "../lib/i18n";
@@ -12,7 +13,7 @@ import { enterMode, enterStudio } from "./ModeSwitch";
 import { studioOpen, studioAgentOpen } from "../state/studio";
 
 type Item =
-  | { label: string; run: () => unknown; keys?: string; checked?: () => boolean; disabled?: () => boolean }
+  | { label: string; run: () => unknown; keys?: string; checked?: () => boolean; apiOnly?: boolean; disabled?: () => boolean }
   | "sep";
 
 const code = () => mode() === "code" && !!currentProject();
@@ -69,13 +70,13 @@ const MENUS: Array<{ id: string; label: string; items: Item[] }> = [
     get label() { return t("Fil"); },
     items: [
       { get label() { return t("Ny tråd"); }, run: actions.newThread, keys: "thread.new" },
-      { get label() { return t("Ny chat uten prosjekt"); }, run: actions.newChat },
+      { apiOnly: true, get label() { return t("Ny chat uten prosjekt"); }, run: actions.newChat },
       { get label() { return t("Ny rute"); }, run: actions.newPane, keys: "pane.new" },
       "sep",
       { get label() { return t("Åpne mappe…"); }, run: actions.openFolder, keys: "folder.open" },
-      { get label() { return t("Lag AGENTS.md"); }, run: actions.init, disabled: () => !code() },
+      { apiOnly: true, get label() { return t("Lag AGENTS.md"); }, run: actions.init, disabled: () => !code() },
       "sep",
-      { get label() { return t("Arkiverte tråder…"); }, run: () => setSettingsOpen("archived") },
+      { apiOnly: true, get label() { return t("Arkiverte tråder…"); }, run: () => setSettingsOpen("archived") },
       { get label() { return t("Innstillinger…"); }, run: () => actions.settings(), keys: "settings.open" },
     ],
   },
@@ -95,7 +96,7 @@ const MENUS: Array<{ id: string; label: string; items: Item[] }> = [
       { get label() { return t("Gi tråden nytt navn…"); }, run: actions.rename, disabled: noThread },
       { get label() { return t("Lag gaffel av tråden"); }, run: actions.fork, disabled: noThread },
       "sep",
-      { get label() { return t("Komprimer konteksten"); }, run: actions.compact, disabled: noThread },
+      { apiOnly: true, get label() { return t("Komprimer konteksten"); }, run: actions.compact, disabled: noThread },
       { get label() { return t("Angre siste tur"); }, run: actions.undo, disabled: () => noThread() || !code() },
       { get label() { return t("Stopp tråden"); }, run: actions.stop, disabled: () => !app.threads[focusedThreadId() ?? ""]?.running },
     ],
@@ -104,9 +105,9 @@ const MENUS: Array<{ id: string; label: string; items: Item[] }> = [
     id: "view",
     get label() { return t("Vis"); },
     items: [
-      { get label() { return t("Chat"); }, run: () => enterMode("chat"), checked: () => mode() === "chat" },
-      { get label() { return t("Kode"); }, run: () => enterMode("code"), checked: () => mode() === "code" && !studioOpen(), keys: "view.mode" },
-      { get label() { return t("Kode Studio"); }, run: enterStudio, checked: () => mode() === "code" && studioOpen() },
+      { apiOnly: true, get label() { return t("Chat"); }, run: () => enterMode("chat"), checked: () => mode() === "chat" },
+      { apiOnly: true, get label() { return t("Kode"); }, run: () => enterMode("code"), checked: () => mode() === "code" && !studioOpen(), keys: "view.mode" },
+      { apiOnly: true, get label() { return t("Kode Studio"); }, run: enterStudio, checked: () => mode() === "code" && studioOpen() },
       "sep",
       { get label() { return t("Sidefane"); }, run: actions.toggleSidebar, checked: sidebarOpen, keys: "view.sidebar" },
       { get label() { return t("Sidepanel"); }, run: actions.togglePanel, checked: () => mode() === "code" && (studioOpen() ? studioAgentOpen() : panelOpen()), keys: "view.panel", disabled: () => mode() !== "code" },
@@ -132,15 +133,16 @@ const MENUS: Array<{ id: string; label: string; items: Item[] }> = [
     id: "go",
     get label() { return t("Gå"); },
     items: [
+      { get label() { return t("Startskjerm"); }, run: () => openWorkspaceStart() },
       { get label() { return t("Kommandopalett…"); }, run: () => openPalette(), keys: "palette.open" },
       "sep",
       { get label() { return t("Forrige tråd"); }, run: actions.back, keys: "thread.back", disabled: () => !actions.canGoBack() },
       { get label() { return t("Neste tråd"); }, run: actions.forward, keys: "thread.forward", disabled: () => !actions.canGoForward() },
       "sep",
-      { get label() { return t("Artifacts"); }, run: () => openArtifacts() },
-      { get label() { return t("Skills"); }, run: actions.skills },
-      { get label() { return t("Planlagt"); }, run: actions.scheduled },
-      { get label() { return t("Profil"); }, run: () => { closeArtifacts(); openProfile(); } },
+      { apiOnly: true, get label() { return t("Artifacts"); }, run: () => openArtifacts() },
+      { apiOnly: true, get label() { return t("Skills"); }, run: actions.skills },
+      { apiOnly: true, get label() { return t("Planlagt"); }, run: actions.scheduled },
+      { apiOnly: true, get label() { return t("Profil"); }, run: () => { closeArtifacts(); openProfile(); } },
     ],
   },
   {
@@ -234,7 +236,7 @@ export function MainMenu() {
                 </button>
                 <Show when={sub() === menu.id}>
                   <div class="popover submenu" role="menu" aria-label={menu.label}>
-                    <For each={menu.items}>
+                    <For each={menu.items.filter((item) => item === "sep" || !item.apiOnly || !isAcpWorkspace())}>
                       {(item) =>
                         item === "sep" ? (
                           <div class="menu-sep" role="separator" />
