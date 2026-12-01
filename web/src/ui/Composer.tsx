@@ -33,7 +33,7 @@ import "../styles/queue.css";
 import { Popover } from "./Popover";
 import { PermissionChoices } from "./PermissionPicker";
 import { AcpModelMenu, AgentIcon, ModelMenu } from "./ModelMenu";
-import { driverEnabled, driverFor, driverReady, externalModelLabel, isAcpWorkspace, preferredExternal, selectExternal, threadWorkspaceKind } from "../state/workspace-kind";
+import { driverFor, driverUsable, externalModelLabel, isAcpWorkspace, openDriverSetup, preferredExternal, selectExternal, setupStep, threadWorkspaceKind } from "../state/workspace-kind";
 import { ProviderIcon, providerBrand } from "./ProviderIcon";
 import "../styles/permissions.css";
 import "../styles/composer-t3.css";
@@ -592,9 +592,15 @@ export function Composer(props: {
   const acp = () => thread() ? threadWorkspaceKind(thread()!) === "acp" : isAcpWorkspace();
   const engineId = () => thread()?.engineId ?? (acp() ? preferredExternal()?.engineId : undefined);
   const agent = () => driverFor(engineId());
-  const manageAgents = () => { setModelOpen(false); setSettingsOpen("drivers"); };
+  const manageAgents = () => {
+    setModelOpen(false);
+    // A known agent that is not set up opens its own setup steps; otherwise the list of agents.
+    const id = engineId();
+    if (id && agent() && setupStep(agent()) !== null) openDriverSetup(id);
+    else setSettingsOpen("drivers");
+  };
   const missingProject = () => acp() && !props.projectId;
-  const agentUnavailable = () => acp() && (!driverReady(agent()) || !driverEnabled(engineId() ?? ""));
+  const agentUnavailable = () => acp() && !driverUsable(agent());
   const canSteer = () => !acp() || agent()?.capabilities.steer === true;
   const running = createMemo(() => thread()?.running ?? false);
   const kode = () => !!(props.projectId || props.code);
@@ -2371,6 +2377,7 @@ export function Composer(props: {
               >{modelControls()}</ModelMenu>
             }>
               <AcpModelMenu engineId={engineId()} modelId={modelId()} fixedEngine={!!thread()} onManage={manageAgents}
+                onSetup={(id, step) => { setModelOpen(false); openDriverSetup(id, step); }}
                 onPick={(engine, model, close) => {
                   const id = props.threadId();
                   if (id) {

@@ -1,4 +1,4 @@
-import type { DriverAvailability, DriverListing } from "../../../shared/protocol.ts";
+import type { DriverAvailability, DriverListing, DriverSetupStatus } from "../../../shared/protocol.ts";
 import type { AgentDriver } from "./types.ts";
 
 const DEFAULT_TTL_MS = 30_000;
@@ -19,6 +19,8 @@ export class DriverRegistry {
   private discovery?: Promise<DriverAvailability[]>;
   private lifetime = new AbortController();
   private closing?: Promise<void>;
+  /** Adds each driver's setup steps (drivers/setup.ts) to what the registry reports. */
+  setupStatus?: (driver: AgentDriver, availability: DriverAvailability | undefined) => DriverSetupStatus | undefined;
 
   register(driver: AgentDriver): void {
     this.lifetime.signal.throwIfAborted();
@@ -43,8 +45,44 @@ export class DriverRegistry {
   listings(): DriverListing[] {
     return [...this.entries.values()].map(({ driver, availability }) => {
       const { id, kind, name, description, capabilities } = driver;
-      return { id, kind, name, description, capabilities: availability?.capabilities ?? capabilities, availability: availability ?? null };
+      const setup = this.setupStatus?.(driver, availability);
+      return {
+        id, kind, name, description, capabilities: availability?.capabilities ?? capabilities,
+        availability: availability ? this.withSetup(availability, setup) : null, ...(setup && { setup }),
+      };
     });
+  }
+
+  /** The last discovery of each driver, with its setup steps. */
+  available(): DriverAvailability[] {
+    return [...this.entries.values()].flatMap(({ driver, availability }) =>
+      availability ? [this.withSetup(availability, this.setupStatus?.(driver, availability))] : []);
+  }
+
+  availability(id: string): DriverAvailability | undefined { return this.entries.get(id)?.availability; }
+
+  private withSetup(availability: DriverAvailability, setup: DriverSetupStatus | undefined): DriverAvailability {
+    return setup ? { ...availability, setup } : availability;
+  }
+
+  /** Probes one driver again now, e.g. after a login or an install. */
+  async refresh(id: string): Promise<DriverAvailability | undefined> {
+    this.lifetime.signal.throwIfAborted();
+    const entry = this.entries.get(id);
+    if (!entry) return undefined;
+    // A discovery in progress may already be probing this entry with older state.
+    await this.discovery?.catch(() => undefined);
+    const found = await this.probe(entry);
+    if (this.entries.get(id) === entry) entry.availability = found;
+    return found;
+  }
+
+  /** After a harness update: stop the driver's idle processes, so the next turn runs the new files. */
+  async closeIdleSessions(id: string): Promise<boolean> {
+    const entry = this.entries.get(id);
+    if (!entry?.driver.closeIdleSessions || entry.active.size) return false;
+    await entry.driver.closeIdleSessions();
+    return true;
   }
 
   discoverAll({ force = false }: { force?: boolean } = {}): Promise<DriverAvailability[]> {
@@ -54,7 +92,7 @@ export class DriverRegistry {
     const collect = () => [...this.entries.values()].filter((entry) => !seen.has(entry) &&
       (force || !entry.availability || Date.now() - entry.availability.checkedAt >= DEFAULT_TTL_MS));
     const pending = collect();
-    const cached = () => [...this.entries.values()].flatMap(({ availability }) => availability ? [availability] : []);
+    const cached = () => this.available();
     if (!pending.length) return Promise.resolve(cached());
     const discover = async () => {
       const worker = async (batch: Entry[]) => {

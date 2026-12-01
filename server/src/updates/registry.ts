@@ -50,12 +50,12 @@ export class UpdateRegistry {
 
   private publish: (items: UpdateItemStatus[]) => void;
   private onLog?: (id: string, line: string, sequence: number) => void;
-  private drivers?: Pick<DriverRegistry, "activeRunsForDriver">;
+  private drivers?: Pick<DriverRegistry, "activeRunsForDriver"> & Partial<Pick<DriverRegistry, "closeIdleSessions">>;
 
   constructor(
     publish: (items: UpdateItemStatus[]) => void,
     onLog?: (id: string, line: string, sequence: number) => void,
-    drivers?: Pick<DriverRegistry, "activeRunsForDriver">,
+    drivers?: Pick<DriverRegistry, "activeRunsForDriver"> & Partial<Pick<DriverRegistry, "closeIdleSessions">>,
   ) {
     this.publish = publish;
     this.onLog = onLog;
@@ -219,6 +219,8 @@ export class UpdateRegistry {
       }, signal);
       signal.throwIfAborted();
       entry.item = { ...entry.item, installedVersion: installedVersion ?? entry.item.installedVersion };
+      // Idle adapter processes still run the old files. A run that started meanwhile keeps its own.
+      if (provider.driverId) await this.drivers?.closeIdleSessions?.(provider.driverId).catch(() => false);
     } catch (error) {
       this.failed(entry, error);
       return;

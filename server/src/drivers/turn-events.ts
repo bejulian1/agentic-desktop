@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ThreadEvent, Usage } from "../../../shared/protocol.ts";
+import type { DriverUsageDelta, ThreadEvent, Usage } from "../../../shared/protocol.ts";
 import type { EventLog } from "../agent/events.ts";
 import type { RunRedaction } from "../agent/redact.ts";
 import type { Store } from "../db.ts";
@@ -129,7 +129,7 @@ export function driverTurnEvents(options: Options) {
       store.updateThread(threadId, { plan: plan === null ? null : redact.text(plan).slice(0, 8000) });
       options.threadChanged();
     },
-    onUsage: (part) => {
+    onUsage: (part, delta) => {
       if (!valid()) return;
       const old = store.usage(threadId);
       const usage: Usage = {
@@ -140,7 +140,8 @@ export function driverTurnEvents(options: Options) {
         costUsd: old.costUsd === null && part.costUsd === null ? null : (old.costUsd ?? 0) + (part.costUsd ?? 0),
       };
       store.setUsage(threadId, usage);
-      append({ type: "usage", runId, usage });
+      const step = delta && usageDelta(delta, redact);
+      append({ type: "usage", runId, usage, ...(step && { delta: step }) });
       options.usageChanged();
     },
     onRequestApproval: async (input) => { check(); return bridges.onRequestApproval(clean(input), localId(input.callId)); },
@@ -157,5 +158,25 @@ export function driverTurnEvents(options: Options) {
       for (const id of tools.keys()) finishTool({ id, status: signal.aborted ? "cancelled" : "error" });
       if (error !== undefined) throw new Error(error);
     },
+  };
+}
+
+const count = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
+const optionalCount = (value: unknown) => value === null || value === undefined ? null : count(value);
+
+/** Bounds a driver's usage split before it is stored. A model name that holds a secret is dropped. */
+export function usageDelta(delta: DriverUsageDelta, redact: Pick<RunRedaction, "text">): DriverUsageDelta {
+  const name = (value: unknown) => typeof value === "string" && value && value.length <= 200 && !value.includes("\0") &&
+    redact.text(value) === value ? value : undefined;
+  const cost = delta.reportedCostUsd;
+  return {
+    modelId: name(delta.modelId) ?? null,
+    ...(name(delta.modelProvider) && { modelProvider: delta.modelProvider }),
+    uncachedInputTokens: count(delta.uncachedInputTokens),
+    outputTokens: count(delta.outputTokens),
+    cacheReadTokens: optionalCount(delta.cacheReadTokens),
+    cacheWriteTokens: optionalCount(delta.cacheWriteTokens),
+    reportedCostUsd: typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? cost : null,
+    ...(delta.reportedCostKind === "provider" || delta.reportedCostKind === "cli-estimate" ? { reportedCostKind: delta.reportedCostKind } : {}),
   };
 }

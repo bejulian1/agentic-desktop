@@ -1,5 +1,5 @@
 import { createMemo, createSignal } from "solid-js";
-import type { DriverAvailability, DriverListing, Settings, Thread, WorkspaceKind } from "../../../shared/protocol";
+import type { DriverAvailability, DriverListing, DriverSetupStage, DriverSetupStep, Settings, Thread, WorkspaceKind } from "../../../shared/protocol";
 import { get, patch, post } from "../lib/api";
 import { t } from "../lib/i18n";
 import { on, onOpen } from "../lib/socket";
@@ -54,7 +54,56 @@ export const driverFor = (id: string | undefined) => drivers().find((driver) => 
 export const driverEnabled = (id: string) => app.settings.enabledExternalDrivers?.includes(id) ?? false;
 export const driverReady = (driver: DriverListing | undefined) =>
   driver?.availability?.installed === true && driver.availability.authState === "ready";
-export const readyDrivers = createMemo(() => drivers().filter((driver) => driverEnabled(driver.id) && driverReady(driver)));
+
+/** The first setup step an agent has not passed (1 Installer CLI, 2 Logg inn, 3 Test og aktiver), or null. */
+export function setupStep(driver: DriverListing | undefined): DriverSetupStep | null {
+  if (!driver) return 1;
+  const setup = driver.setup ?? driver.availability?.setup;
+  if (setup) return setup.nextStep;
+  if (!driver.availability?.installed) return 1;
+  if (driver.availability.authState === "needs-auth") return 2;
+  return driverEnabled(driver.id) ? null : 3;
+}
+
+/** Set up, activated and ready: the only agents a new turn may start on. */
+export const driverUsable = (driver: DriverListing | undefined) =>
+  !!driver && driverEnabled(driver.id) && driverReady(driver) && setupStep(driver) === null;
+export const readyDrivers = createMemo(() => drivers().filter(driverUsable));
+
+// Innstillinger → Agenter & motorer opens this agent's setup at the step it needs.
+const [setupRequest, setSetupRequest] = createSignal<{ id: string; step: DriverSetupStep | null; at: number }>();
+export { setupRequest };
+/** The settings page took the request; a later visit opens the page as it was. */
+export const clearSetupRequest = () => setSetupRequest(undefined);
+
+export function openDriverSetup(id: string, step?: DriverSetupStep | null): void {
+  setSetupRequest({ id, step: step === undefined ? setupStep(driverFor(id)) : step, at: Date.now() });
+  setSettingsOpen("drivers");
+}
+
+const driverUrl = (id: string, action: string) => `/api/drivers/${encodeURIComponent(id)}/${action}`;
+
+function applyListing(listing: DriverListing): DriverListing {
+  revision++;
+  setListings((list) => list.some((driver) => driver.id === listing.id)
+    ? list.map((driver) => driver.id === listing.id ? listing : driver)
+    : [...list, listing]);
+  return listing;
+}
+
+export const probeDriver = async (id: string, stage: DriverSetupStage) =>
+  applyListing(await post<DriverListing>(driverUrl(id, "probe"), { stage }));
+
+export const activateDriver = async (id: string) => applyListing(await post<DriverListing>(driverUrl(id, "activate")));
+
+export async function installDriver(id: string): Promise<{ ok: boolean; logs: string[]; error?: string }> {
+  const { driver, ...result } = await post<{ ok: boolean; logs: string[]; error?: string; driver: DriverListing }>(driverUrl(id, "install"));
+  applyListing(driver);
+  return result;
+}
+
+export const openSetupTerminal = (id: string, action: "login" | "install") =>
+  post<{ terminalId: string; projectId: string }>(driverUrl(id, "setup-terminal"), { action });
 
 const [externalSelection, selectExternal] = createSignal<{ engineId: string; modelId: string | null }>();
 export { selectExternal };

@@ -9,6 +9,8 @@ const REPLAY_CHARS = 256 * 1024;
 const FLUSH_MS = 4;
 const MAX_BUFFERED = 4 * 1024 * 1024;
 const MAX_TERMINALS = 16;
+/** Scope of the private setup terminals (drivers/setup.ts). Project ids are UUIDs, so this never clashes. */
+export const SETUP_TERMINALS = "driver-setup";
 
 export interface TerminalClient {
   send(message: ServerMessage): void;
@@ -33,9 +35,12 @@ interface Terminal {
   startedAt: number;
   exitedAt: number | null;
   closing?: Promise<void>;
+  /** Kept from watchers: the server list and other observers never see its output. */
+  private?: boolean;
 }
 
 export class Terminals {
+  private setupTerminals = new Map<string, string>();
   private terminals = new Map<string, Terminal>();
   private env: () => Record<string, string>;
   // Read-only observers of every terminal's output, for the list of servers (servers.ts).
@@ -72,6 +77,19 @@ export class Terminals {
       return;
     }
     this.attach(client, terminal, options.cols, options.rows);
+  }
+
+  /** One login or install terminal per agent; opening another closes the previous one. */
+  openSetup(options: { key: string; title: string; file: string; args: string[]; cwd: string; extraEnv?: Record<string, string> }): { terminalId: string; projectId: string } {
+    const previous = this.setupTerminals.get(options.key);
+    if (previous) void this.close(previous);
+    const scope: Project = { id: SETUP_TERMINALS, name: options.title, path: options.cwd, permissionMode: "ask", createdAt: 0, lastUsedAt: 0, color: null, icon: null, defaultModelId: null, pinned: false };
+    const terminal = this.spawn(scope, {
+      title: options.title, file: options.file, args: options.args, cols: 100, rows: 30, extraEnv: options.extraEnv,
+      drawer: { shell: options.title, cwd: options.cwd }, private: true,
+    });
+    this.setupTerminals.set(options.key, terminal.id);
+    return { terminalId: terminal.id, projectId: SETUP_TERMINALS };
   }
 
   closeDrawer(projectId: string, terminalId: string): Promise<void> | undefined {
@@ -138,7 +156,7 @@ export class Terminals {
     return this.terminals.get(terminalId)?.exited ?? true;
   }
 
-  private spawn(project: Project, options: { title: string; file: string; args: string[]; cols: number; rows: number; extraEnv?: Record<string, string>; drawer?: Terminal["drawer"] }): Terminal {
+  private spawn(project: Project, options: { title: string; file: string; args: string[]; cols: number; rows: number; extraEnv?: Record<string, string>; drawer?: Terminal["drawer"]; private?: boolean }): Terminal {
     if (this.terminals.size >= MAX_TERMINALS) throw new Error("For mange åpne terminaler");
     const child = pty.spawn(options.file, options.args, {
       name: "xterm-256color",
@@ -162,12 +180,13 @@ export class Terminals {
       outputListeners: new Set(),
       startedAt: Date.now(),
       exitedAt: null,
+      private: options.private,
     };
     this.terminals.set(terminal.id, terminal);
     child.onData((data) => {
       terminal.pending += data;
       for (const listener of terminal.outputListeners) listener(data);
-      for (const watcher of this.watchers) watcher({ terminalId: terminal.id, projectId: terminal.projectId, title: terminal.title, pid: child.pid }, data);
+      if (!terminal.private) for (const watcher of this.watchers) watcher({ terminalId: terminal.id, projectId: terminal.projectId, title: terminal.title, pid: child.pid }, data);
       terminal.flushTimer ??= setTimeout(() => this.flush(terminal), FLUSH_MS);
     });
     child.onExit(({ exitCode }) => {
@@ -229,6 +248,7 @@ export class Terminals {
     await stopProcess(terminal);
     this.flush(terminal);
     this.terminals.delete(terminal.id);
+    for (const [key, id] of this.setupTerminals) if (id === terminal.id) this.setupTerminals.delete(key);
     if (terminal.drawer) {
       for (const client of terminal.clients) client.send({ type: "terminal.closed", terminalId: terminal.id });
     }

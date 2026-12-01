@@ -9,7 +9,7 @@ import { renderTranscript } from "../../agent/context.ts";
 import type { EnvScrub } from "../../env.ts";
 import { sanitizedChildEnv } from "../../rpc/jsonrpc-stdio.ts";
 import { managedHarnessFile } from "../../updates/npm-harness.ts";
-import type { AgentDriver, DriverEventSink, DriverPrompt, DriverTurnRequest, DriverTurnResult } from "../types.ts";
+import type { AgentDriver, DriverEventSink, DriverPrompt, DriverTurnRequest, DriverTurnResult, DriverVerification } from "../types.ts";
 import { PiRpcClient, model, record, type PiRecord } from "./client.ts";
 import { dialogId } from "./extension-ui.ts";
 import { PiTurn } from "./turn.ts";
@@ -239,6 +239,44 @@ export class PiAgentDriver implements AgentDriver {
       await session.closing;
     } finally {
       if (this.sessions.get(threadId) === session) this.sessions.delete(threadId);
+    }
+  }
+
+  /** Closes the Pi processes between turns, so the next turn runs an updated Pi. */
+  async closeIdleSessions(): Promise<void> {
+    await Promise.all([...this.sessions].filter(([threadId, session]) => !session.turn && !this.running.has(threadId))
+      .map(([threadId]) => this.closeSession(threadId)));
+  }
+
+  /**
+   * Step 3 of setup: the offline model listing, then Pi's RPC mode in a neutral folder without a
+   * saved session, asked only for its models. No prompt is sent.
+   */
+  async verify(signal: AbortSignal): Promise<DriverVerification> {
+    const found = await this.probe(signal);
+    if (!found.installed || found.authState !== "ready") {
+      return { ok: false, modelCount: found.models.length, version: found.version ?? null, needsAuth: found.authState === "needs-auth", error: found.error };
+    }
+    const options = this.processOptions();
+    const cwd = await mkdtemp(path.join(tmpdir(), "ad-pi-verify-"));
+    const client = new PiRpcClient({
+      ...options, args: [...options.args, "--mode", "rpc", "--no-session"], cwd, timeoutMs: PROBE_TIMEOUT_MS * 4,
+      onEvent: (event) => {
+        const id = dialogId(event);
+        if (id) void client.respondToExtension(id, { cancelled: true }).catch(() => undefined);
+      },
+    });
+    try {
+      await client.start();
+      const models = await client.getAvailableModels(signal);
+      return { ok: models.length > 0, modelCount: models.length, version: found.version ?? null, needsAuth: !models.length,
+        ...(!models.length && { error: "Pi has no models. Sign in with /login." }) };
+    } catch (error) {
+      signal.throwIfAborted();
+      return { ok: false, modelCount: found.models.length, version: found.version ?? null, error: (error as Error).message.slice(0, 500) };
+    } finally {
+      await client.close().catch(() => undefined);
+      await rm(cwd, { recursive: true, force: true });
     }
   }
 

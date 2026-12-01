@@ -48,6 +48,8 @@ import type {
   WorkspaceMode,
 } from "../../shared/protocol.ts";
 import type { Message } from "./providers/types.ts";
+import type { DriverUsageDelta, ExternalUsageGroup, ExternalUsageRange, ExternalUsageReport, ExternalUsageTotals } from "../../shared/protocol.ts";
+import { apiEquivalent, PRICING_VERSION } from "./pricing.ts";
 import { agentSettingsOf, cleanProjectActions, EFFORT_STEPS, modelContextOf, searchEngineOf, threadNotificationsOf } from "../../shared/protocol.ts";
 
 function parseLinkedPr(raw: unknown): LinkedPr | null {
@@ -144,6 +146,7 @@ CREATE INDEX IF NOT EXISTS events_turn ON events(thread_id, seq) WHERE event LIK
 CREATE INDEX IF NOT EXISTS events_usage ON events(thread_id, seq) WHERE event LIKE '{"type":"usage"%';
 CREATE INDEX IF NOT EXISTS events_user_message ON events(thread_id, seq) WHERE event LIKE '{"type":"user.message"%';
 CREATE INDEX IF NOT EXISTS events_run_finished ON events(thread_id, seq) WHERE event LIKE '{"type":"run.finished"%';
+CREATE INDEX IF NOT EXISTS events_user_received ON events(thread_id, seq) WHERE event LIKE '{"type":"user.received"%';
 `;
 
 // Dates for statistics are YYYY-MM-DD in local time.
@@ -1647,6 +1650,121 @@ export class Store {
       byModel,
       heat: grid,
     };
+  }
+
+  // Bruk (ACP / Pi): tokens, sessions and API-equivalent value of the external agents. A fork
+  // copies its source's events with the source's run IDs, so only events whose run belongs to the
+  // same thread count. Each usage event holds the thread's running total; older events without the
+  // agent's own split count as the difference to the previous event of the thread, also one before
+  // the period, with the model taken from the run and the cache split left unknown.
+  externalUsage(range: ExternalUsageRange, now = Date.now()): ExternalUsageReport {
+    const dayAt = dayLookup();
+    const today = dayOf(now);
+    const first = range === "all" ? "" : range === "today" ? today : minusDays(today, range === "30d" ? 29 : 6);
+    const inRange = (at: number) => dayAt(at) >= first;
+    const external = `JOIN threads t ON t.id = e.thread_id WHERE t.engine_id IS NOT NULL AND t.engine_id != 'direct'`;
+    const runs = new Map<string, { threadId: string; engine: string; modelId: string | null; startedAt: number }>();
+    for (const row of this.q(`SELECT r.id, r.thread_id, r.model_id, r.started_at, t.engine_id FROM runs r JOIN threads t ON t.id = r.thread_id
+      WHERE t.engine_id IS NOT NULL AND t.engine_id != 'direct'`).all() as Array<{ id: string; thread_id: string; model_id: string; started_at: number; engine_id: string }>) {
+      // A run without a chosen model records the driver's id instead.
+      runs.set(row.id, { threadId: row.thread_id, engine: row.engine_id, modelId: row.model_id === row.engine_id ? null : row.model_id, startedAt: row.started_at });
+    }
+    interface Acc { totals: ExternalUsageTotals; sessions: Set<string>; messages: Set<string>; kinds: Set<string>; priced: number }
+    const acc = (): Acc => ({
+      totals: {
+        totalTokens: 0, uncachedInputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, sessions: 0, turns: 0, messages: 0,
+        apiEquivalentUsd: null, pricedTokenShare: 1, unpricedTokens: 0, reportedCostUsd: null, reportedCostKind: null,
+      },
+      sessions: new Set(), messages: new Set(), kinds: new Set(), priced: 0,
+    });
+    const summary = acc();
+    const drivers = new Map<string, Acc>();
+    const models = new Map<string, Acc>();
+    const groups = (engine: string, model: string | null) => [summary,
+      drivers.get(engine) ?? drivers.set(engine, acc()).get(engine)!,
+      models.get(model ?? "") ?? models.set(model ?? "", acc()).get(model ?? "")!];
+
+    for (const run of runs.values()) {
+      if (!inRange(run.startedAt)) continue;
+      for (const group of groups(run.engine, run.modelId)) {
+        group.totals.turns += 1;
+        group.sessions.add(run.threadId);
+      }
+    }
+
+    let thread = "";
+    let previous: Usage = emptyUsage();
+    const rows = this.q(`SELECT e.thread_id, e.at, e.event FROM events e ${external} AND e.event LIKE '{"type":"usage"%' ORDER BY e.thread_id, e.seq`)
+      .all() as Array<{ thread_id: string; at: number; event: string }>;
+    for (const row of rows) {
+      if (row.thread_id !== thread) {
+        thread = row.thread_id;
+        previous = emptyUsage();
+      }
+      const event = JSON.parse(row.event) as Extract<ThreadEvent, { type: "usage" }>;
+      const usage = event.usage;
+      const before = previous;
+      previous = usage;
+      const run = runs.get(event.runId);
+      if (!run || run.threadId !== row.thread_id || !inRange(row.at)) continue;
+      const step: DriverUsageDelta = event.delta ?? (() => {
+        const input = Math.max(0, usage.inputTokens - before.inputTokens);
+        const cached = Math.max(0, usage.cachedInputTokens - before.cachedInputTokens);
+        const cost = usage.costUsd === null ? null : Math.max(0, usage.costUsd - (before.costUsd ?? 0));
+        return {
+          // Pi counted its cache inside inputTokens; ACP adapters did not say.
+          modelId: null, uncachedInputTokens: run.engine === "pi" ? Math.max(0, input - cached) : input,
+          outputTokens: Math.max(0, usage.outputTokens - before.outputTokens), cacheReadTokens: cached, cacheWriteTokens: null,
+          reportedCostUsd: cost, ...(cost !== null && run.engine === "pi" && { reportedCostKind: "cli-estimate" as const }),
+        };
+      })();
+      const modelId = step.modelId ?? run.modelId;
+      const tokens = step.uncachedInputTokens + step.outputTokens + (step.cacheReadTokens ?? 0) + (step.cacheWriteTokens ?? 0);
+      const price = apiEquivalent({ ...step, modelId });
+      for (const group of groups(run.engine, modelId)) {
+        const totals = group.totals;
+        totals.totalTokens += tokens;
+        totals.uncachedInputTokens += step.uncachedInputTokens;
+        totals.outputTokens += step.outputTokens;
+        totals.cacheReadTokens += step.cacheReadTokens ?? 0;
+        totals.cacheWriteTokens += step.cacheWriteTokens ?? 0;
+        totals.unpricedTokens += price.unpricedTokens;
+        group.priced += price.pricedTokens;
+        if (price.pricedTokens) totals.apiEquivalentUsd = (totals.apiEquivalentUsd ?? 0) + price.usd;
+        if (step.reportedCostUsd !== null) {
+          totals.reportedCostUsd = (totals.reportedCostUsd ?? 0) + step.reportedCostUsd;
+          if (step.reportedCostKind) group.kinds.add(step.reportedCostKind);
+        }
+        group.sessions.add(row.thread_id);
+      }
+    }
+
+    const received = this.q(`SELECT e.thread_id, e.at, e.event FROM events e ${external} AND e.event LIKE '{"type":"user.received"%'`)
+      .all() as Array<{ thread_id: string; at: number; event: string }>;
+    for (const row of received) {
+      if (!inRange(row.at)) continue;
+      const event = JSON.parse(row.event) as Extract<ThreadEvent, { type: "user.received" }>;
+      const run = runs.get(event.runId);
+      if (!run || run.threadId !== row.thread_id) continue;
+      for (const group of groups(run.engine, run.modelId)) {
+        group.messages.add(event.messageId);
+        group.sessions.add(row.thread_id);
+      }
+    }
+
+    const finish = (group: Acc): ExternalUsageTotals => {
+      const { totals } = group;
+      const counted = group.priced + totals.unpricedTokens;
+      return {
+        ...totals, sessions: group.sessions.size, messages: group.messages.size,
+        pricedTokenShare: counted ? group.priced / counted : 1,
+        reportedCostKind: group.kinds.size > 1 ? "mixed" : (group.kinds.values().next().value as ExternalUsageTotals["reportedCostKind"]) ?? null,
+      };
+    };
+    const list = (map: Map<string, Acc>): ExternalUsageGroup[] => [...map]
+      .map(([key, group]) => ({ key, name: key, ...finish(group) }))
+      .sort((a, b) => b.totalTokens - a.totalTokens || b.turns - a.turns || a.key.localeCompare(b.key));
+    return { range, pricingVersion: PRICING_VERSION, summary: finish(summary), byDriver: list(drivers), byModel: list(models) };
   }
 
   // Cost is only known where a price was set, so threads without one are left out, not counted as 0.

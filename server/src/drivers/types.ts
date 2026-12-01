@@ -1,6 +1,6 @@
 import type {
   ApprovalDecision, Attachment, DriverAvailability, DriverCapabilities, EngineKind, PermissionMode,
-  ReasoningEffort, SecretFieldSpec, ToolStatus, Usage,
+  DriverSetupStatus, DriverUsageDelta, ReasoningEffort, SecretFieldSpec, ToolStatus, Usage,
 } from "../../../shared/protocol.ts";
 import type { UserInputResult, UserQuestion } from "../../../shared/user-input.ts";
 import type { ImageData, Message } from "../providers/types.ts";
@@ -64,8 +64,12 @@ export interface DriverEventSink {
   /** Run-scoped status shown as a standalone notice. */
   onNotice?(text: string): void;
   onPlanUpdate(plan: string | null): void;
-  /** Incremental tokens/cost for this turn segment, with the current context size. */
-  onUsage(usage: Usage): void;
+  /**
+   * Incremental tokens/cost for this turn segment, with the current context size. delta is the
+   * agent's own split of the same step (cache, model, reported cost) for the Bruk tab; a context-only
+   * update has none.
+   */
+  onUsage(usage: Usage, delta?: DriverUsageDelta): void;
   /** An approval is scoped to the current invocation. Drivers own any persistent permission policy. */
   onRequestApproval(input: { callId: string; title: string; detail: string }): Promise<ApprovalDecision | "cancelled">;
   onRequestUserInput(input: { callId: string; questions: UserQuestion[] }): Promise<UserInputResult>;
@@ -93,5 +97,22 @@ export interface AgentDriver {
   steer?(threadId: string, prompt: DriverPrompt, signal: AbortSignal): Promise<void>;
   /** Optional protocol-level cancellation in addition to the startTurn abort signal. */
   cancel?(threadId: string): Promise<void>;
+  /** Stops processes no turn is using, so a harness update takes effect on the next turn. */
+  closeIdleSessions?(): Promise<void>;
+  /** Step 3 of setup: start the agent without a conversation and list its models. */
+  verify?(signal: AbortSignal): Promise<DriverVerification>;
+  /** Forget an auth failure a turn reported, after the user signed in again. */
+  clearAuthState?(): void;
   close(): void | Promise<void>;
 }
+
+export interface DriverVerification {
+  ok: boolean;
+  modelCount: number;
+  version?: string | null;
+  /** The agent asked for a login. Setup goes back to step 2. */
+  needsAuth?: boolean;
+  error?: string;
+}
+
+export type { DriverSetupStatus };

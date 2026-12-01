@@ -12,8 +12,14 @@ export const BUILT_IN_ACP_ADAPTERS: readonly AcpAdapter[] = [
     id: "acp:claude-code", name: "Claude Code", command: "claude-agent-acp", fallbackCommands: ["claude-code-acp"],
     authHint: "Sign in with Claude Code on this machine.",
   },
-  { id: "acp:codex", name: "Codex", command: "codex-acp", authHint: "Sign in with Codex on this machine." },
-  { id: "acp:gemini", name: "Gemini CLI", command: "gemini", args: ["--acp"], authHint: "Sign in with Gemini CLI on this machine." },
+  {
+    id: "acp:codex", name: "Codex", command: "codex-acp", authHint: "Sign in with Codex on this machine.",
+    inputIncludesCache: true, cliPath: { binary: "codex", env: "CODEX_PATH" },
+  },
+  {
+    id: "acp:gemini", name: "Gemini CLI", command: "gemini", args: ["--acp"], legacyArgs: ["--experimental-acp"], authHint: "Sign in with Gemini CLI on this machine.",
+    inputIncludesCache: true, verifySession: false,
+  },
   { id: "acp:opencode", name: "OpenCode", command: "opencode", args: ["acp"], authHint: "Configure a provider in OpenCode on this machine." },
 ];
 

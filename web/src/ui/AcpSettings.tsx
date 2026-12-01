@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, onCleanup, onMount, Show, Suspense, type JSX } from "solid-js";
+import { createEffect, createSignal, For, on, onCleanup, onMount, Show, Suspense, type JSX } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import type { CustomAcpAgentConfig } from "../../../shared/protocol";
 import { rememberFocus } from "../lib/focus";
@@ -7,14 +7,17 @@ import { app, report, setSettingsOpen, settingsOpen } from "../state/app";
 import { welcomeView } from "../state/welcome";
 import {
   chooseWorkspace, discoverDrivers, discovering, driverEnabled, driverError, driverFor, drivers, driverStatus,
-  refreshDrivers, saveWorkspaceSettings, switchingWorkspace,
+  clearSetupRequest, refreshDrivers, saveWorkspaceSettings, setupRequest, setupStep, switchingWorkspace,
 } from "../state/workspace-kind";
 import { confirmDialog } from "./dialogs";
 import { GitHubSettings } from "./GitHubSettings";
-import { IconBack, IconCode, IconCpu, IconGitHub, IconKeyboard, IconPalette, IconSettings } from "./icons";
+import { IconBack, IconCode, IconCpu, IconGauge, IconGitHub, IconKeyboard, IconPalette, IconSettings } from "./icons";
 import { AgentIcon } from "./ModelMenu";
+import { AcpUsage } from "./settings/acp-usage";
 import { Appearance, LanguageRow, StartScreenPreference } from "./settings/general";
 import { Group, Page, Row } from "./settings/parts";
+import { ProviderSetupStepper, stepTitles } from "./settings/provider-setup";
+import "../styles/acp-setup.css";
 import { Shortcuts } from "./settings/shortcuts";
 import { UpdatesSection } from "./settings/UpdatesSection";
 
@@ -31,6 +34,7 @@ function AcpGeneral() {
 
 const tabs = () => [
   { id: "drivers", label: driversTitle(), icon: IconCpu, view: AgentSettings },
+  { id: "usage", label: t("Bruk"), icon: IconGauge, view: AcpUsage },
   { id: "appearance", label: t("Utseende"), icon: IconPalette, view: Appearance },
   { id: "general", label: generalTitle(), icon: IconSettings, view: AcpGeneral },
   { id: "github", label: t("GitHub"), icon: IconGitHub, view: GitHubSettings },
@@ -158,6 +162,16 @@ function AgentSettings() {
       checked={driverEnabled(id)} disabled={saving()} onChange={(event) => void toggle(id, event.currentTarget.checked, event.currentTarget)} />
   );
   const builtIns = () => drivers().filter((driver) => !custom().some((agent) => agent.id === driver.id));
+  // One agent's setup steps are open at a time; a link from the model picker or the composer opens them.
+  const [setupOpen, setSetupOpen] = createSignal<{ id: string; focus?: { step: 1 | 2 | 3 | null; at: number } }>();
+  createEffect(on(setupRequest, (request) => {
+    if (!request) return;
+    setSetupOpen({ id: request.id, focus: { step: request.step, at: request.at } });
+    clearSetupRequest();
+    queueMicrotask(() => document.querySelector(`[data-testid="provider-setup"][data-driver="${CSS.escape(request.id)}"]`)
+      ?.scrollIntoView({ block: "nearest" }));
+  }));
+  const toggleSetup = (id: string) => setSetupOpen((open) => open?.id === id ? undefined : { id });
   return (
     <Page title={driversTitle()}>
       <Group title={t("Installerte og tilgjengelige agenter")} action={
@@ -166,17 +180,31 @@ function AgentSettings() {
         </button>
       }>
         <Show when={driverError()}><p class="setting" role="alert">{driverError()}</p></Show>
-        <For each={builtIns()} fallback={<p class="setting muted">{t("Ingen eksterne agenter funnet.")}</p>}>{(driver) =>
-          <Row label={driver.name} icon={(icon) => <AgentIcon driver={driver} size={icon.size} />} class="acp-driver-row"
-            badge={<span class="pill" data-state={driver.availability?.authState}>{driverStatus(driver)}</span>}
-            text={<>
-              <Show when={driver.availability?.command}><code dir="ltr">{driver.availability!.command}</code></Show>
-              <Show when={driver.availability?.authHint}><span>{driver.availability!.authHint}</span></Show>
-              <Show when={driver.availability?.error}><span>{driver.availability!.error}</span></Show>
-            </>}>
-            {renderToggle(driver.id, driver.name)}
-          </Row>
-        }</For>
+        {/* Keyed by id: a new snapshot of an agent keeps its row and its open setup steps. */}
+        <For each={builtIns().map(({ id }) => id)} fallback={<p class="setting muted">{t("Ingen eksterne agenter funnet.")}</p>}>{(id) => {
+          const driver = () => driverFor(id)!;
+          const step = () => setupStep(driver());
+          const open = () => setupOpen()?.id === id;
+          return <div class="acp-driver-item" data-open={open()}>
+            <Row label={driver().name} icon={(icon) => <AgentIcon driver={driver()} size={icon.size} />} class="acp-driver-row"
+              badge={<span class="pill" data-state={driver().availability?.authState}>{driverStatus(driver())}</span>}
+              text={<>
+                <Show when={step()}>{(next) => <span class="acp-setup-next">{t("Steg {step} av 3: {title}", { step: next(), title: stepTitles()[next()] })}</span>}</Show>
+                <Show when={driver().availability?.command}>{(command) => <code dir="ltr">{command()}</code>}</Show>
+                <Show when={driver().availability?.authHint}>{(hint) => <span>{hint()}</span>}</Show>
+                <Show when={driver().availability?.error}>{(message) => <span>{message()}</span>}</Show>
+              </>}>
+              {/* Activation is the last setup step; the switch only turns an activated agent off and on. */}
+              <Show when={step() === null}>{renderToggle(id, driver().name)}</Show>
+              <button type="button" class="btn btn-small" classList={{ "btn-primary": step() !== null && !open() }} aria-expanded={open()}
+                aria-label={step() === null ? t("Konfigurer {name}", { name: driver().name }) : t("Sett opp {name}", { name: driver().name })}
+                onClick={() => toggleSetup(id)}>
+                {step() === null ? t("Konfigurer") : t("Sett opp")}
+              </button>
+            </Row>
+            <Show when={open()}><ProviderSetupStepper driver={driver()} focus={setupOpen()?.focus} /></Show>
+          </div>;
+        }}</For>
       </Group>
       <Group title={t("Egendefinerte ACP-agenter")} action={
         <button type="button" class="btn btn-small" disabled={saving() || !!draft()} onClick={() => begin()}>{t("Legg til ACP-agent")}</button>

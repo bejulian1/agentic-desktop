@@ -30,6 +30,8 @@ Fra v0.24.1 er Claude Code brukt igjen, med **Claude Fable 5.2** som koordineren
 
 - **Todelt arbeidsflate (Direkte API og ACP & Pi):** Fable 5.2 gikk gjennom og pusset Codex' implementering: startskjermvalget lagres med en gang, arbeidsflatebytteren viser gjeldende valg og finnes i den smale ikonraden, tilkoblingsstatus vises også i ACP & Pi, modellvelgeren har en tom-tilstand med vei til agentinnstillingene, tomme argumentlinjer sendes ikke til egendefinerte agenter, og agentstatus har fargede prikker. Kontrasten ble målt i lyst og mørkt tema.
 
+- **Oppsett av agenter og Bruk (ACP & Pi):** En **Claude Opus 5.5**-underagent i Claude Code bygde oppsettet i tre steg for de innebygde agentene (katalog, trinnvise kontroller, administrert installasjon, innlogging i en privat terminal, test og aktivering, sperre for turer som mangler oppsett) og fanen Bruk med normalisert tokenbruk, prisliste for API-ekvivalent verdi og SQLite-sammenstilling som ikke teller forgreninger to ganger. Underagenten skrev også isolerte server- og grensesnitttester og oversettelser til alle elleve språk, etter en plan fra GPT 6.2 Sol.
+
 Commits fra dette arbeidet har en `Co-Authored-By`-linje til Claude.
 
 ## Codex – OpenAI
