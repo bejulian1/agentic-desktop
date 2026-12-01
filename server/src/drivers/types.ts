@@ -61,6 +61,8 @@ export interface DriverEventSink {
   onToolStart(tool: DriverToolStart): void;
   onToolOutput(id: string, text: string): void;
   onToolFinish(tool: DriverToolFinish): void;
+  /** Run-scoped status shown as a standalone notice. */
+  onNotice?(text: string): void;
   onPlanUpdate(plan: string | null): void;
   /** Incremental tokens/cost for this turn segment, with the current context size. */
   onUsage(usage: Usage): void;

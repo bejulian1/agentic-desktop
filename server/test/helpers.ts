@@ -125,6 +125,8 @@ export async function startHarness(t: TestContext, options: AppOptions = {}): Pr
     configDir: path.join(dataDir, "no-config"), // never the user's ~/.config/agentic-desktop
     seedDefaults: false, // round 9b: no default global AGENTS.md unless a test asks for it
     localWorkspace: false, // the agent never works in the real home folder: a test opts in with a temporary homeDir
+    // Startup discovery never runs the machine's own Pi or reads its auth: a test opts in with a mock.
+    piDriver: { command: path.join(dataDir, "no-pi") },
     ...options,
     keyring,
     dataDir,
