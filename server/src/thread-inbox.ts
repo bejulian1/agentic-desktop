@@ -107,11 +107,26 @@ export class ThreadInbox {
     if (activity && settings.snoozeWakeOnActivity !== false) this.clearSnooze(id);
   }
 
+  onPrWatchActivity(id: string, pull: PullWatchStatus): void {
+    if (this.closed) return;
+    const settings = this.store.settings();
+    if (settings.snoozeWakeOnActivity !== false) this.clearSnooze(id);
+    if (settings.autoSettleOnPrClose && pull.state === "MERGED") this.settlePull(id, pull);
+  }
+
+  private hasServerWatch(thread: Thread, pull: LinkedPr): boolean {
+    const watch = this.store.prWatches(thread.id).find(watch => pullKey(watch) === pullKey(pull));
+    if (!watch || watch.status === "paused") return false;
+    if (watch.status === "settled") this.settlePull(thread.id, { ...watch, state: watch.lastState });
+    return true;
+  }
+
   async checkThreadPull(id: string, now = Date.now()): Promise<void> {
     if (this.closed || now < this.retryPullsAt || !this.store.settings().autoSettleOnPrClose) return;
     const thread = this.store.thread(id);
     if (!thread?.linkedPr || !canSettle(thread, now)) return;
     const pull = thread.linkedPr;
+    if (this.hasServerWatch(thread, pull)) return;
     const key = pullKey(pull);
     this.deadPulls.delete(key);
     try {
@@ -131,6 +146,7 @@ export class ThreadInbox {
     const groups = new Map<string, { pull: LinkedPr; ids: string[] }>();
     for (const thread of this.store.inboxCandidates(now, { linkedPr: true })) {
       if (!thread.linkedPr || !canSettle(thread, now)) continue;
+      if (this.hasServerWatch(thread, thread.linkedPr)) continue;
       const key = pullKey(thread.linkedPr);
       if (this.deadPulls.has(key)) continue;
       const group = groups.get(key);
@@ -161,7 +177,7 @@ export class ThreadInbox {
     }
   }
 
-  private settlePull(id: string, pull: PullWatchStatus): void {
+  private settlePull(id: string, pull: LinkedPr & { state?: string | null }): void {
     if (pull.state !== "CLOSED" && pull.state !== "MERGED") return;
     // The thread can move, be pinned or get new work while the GitHub request is in flight.
     const thread = this.store.thread(id);

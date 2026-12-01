@@ -13,3 +13,13 @@ Listen viser prosjekter som har en remote på `github.com`. Velg **Alle prosjekt
 Åpne en rad for å lese beskrivelsen og kommentarene. For pull requests kan du også se grener, gjennomgangsstatus, sjekker og diff for endrede filer. **Start en Kode-tråd** oppretter en tråd i et lokalt prosjekt som peker til repoet og fyller ut meldingsfeltet med tittelen, nummeret og lenken. Du velger selv om og når meldingen sendes. **Åpne på GitHub** åpner saken i nettleseren, der du kan kommentere eller gjøre endringer.
 
 GitHub-lenker til pull requests og issues i Chat og Kode åpnes i appen som standard. Du kan slå av dette under **Innstillinger → GitHub**. GitHub-fanen i panelet til høyre viser fortsatt åpne pull requests og issues for prosjektet du jobber i.
+
+## Overvåk en pull request
+
+Velg **Overvåk** i PR-detaljene eller i **Tilknyttede pull requests**. Med **Varsle** sjekker appserveren PR-en og viser endringer i tråden, også når nettleservinduet er lukket. **Auto-vekk** kan i tillegg starte en kjøring i en ledig tråd ved CI-feil, nye tilbakemeldinger eller flettekonflikt. **Av** fjerner overvåkingen. Appserveren avslutter overvåkingen når PR-en er flettet eller lukket. Ved fletting kan innboksinnstillingen for automatisk ferdigstilling også arkivere den tilknyttede tråden.
+
+I en åpen tråd kan du bruke `/babysit pr #42` i et GitHub-prosjekt eller oppgi hele PR-lenken. Legg til `--auto-wake` for Auto-vekk. `/babysit status` viser overvåkingene for tråden, og `/babysit stop` fjerner en overvåking. Oppgi PR-nummer eller lenke ved stopp når tråden har flere overvåkinger.
+
+## Lag en gjennomgangsguide
+
+Åpne **Gjennomgangsguide** i PR-detaljene eller i **Tilknyttede pull requests**. **Lag gjennomgangsguide** sender PR-beskrivelsen og et avgrenset utdrag av endringene til standardmodellen i innstillingene. Guiden viser et sammendrag, risikonivå, grupperte filer med linjer å se på og en sjekkliste. Appen lagrer guiden per commit, og **Lag på nytt** erstatter den lagrede guiden for samme commit.

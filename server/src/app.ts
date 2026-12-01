@@ -12,7 +12,7 @@ import type { ServerMessage } from "../../shared/protocol.ts";
 import { localFolder, LOCAL_PANEL } from "./paths.ts";
 import { localBrowserAddress } from "./browser-address.ts";
 import { EventLog } from "./agent/events.ts";
-import { Runner } from "./agent/runner.ts";
+import { Runner, type RunnerDeps } from "./agent/runner.ts";
 import { TaskBoard } from "./agent/tasks.ts";
 import { Turns } from "./agent/turns.ts";
 import { BrowserManager } from "./browser.ts";
@@ -42,6 +42,8 @@ import { fetchModelList } from "./providers/presets.ts";
 import { Secrets } from "./secrets.ts";
 import { defaultKeyring, type Keyring } from "./keyring.ts";
 import { GitHub, GITHUB_SECRET } from "./github.ts";
+import { PrReviewGuides } from "./pr-guide.ts";
+import { PrWatches } from "./pr-watch.ts";
 import { ThreadInbox } from "./thread-inbox.ts";
 import { ConfigDirs, defaultGlobalConfigDir } from "./config-dirs.ts";
 import { seedGlobalAgents, upgradeGlobalAgents } from "./agent/harness.ts";
@@ -70,6 +72,7 @@ export interface AppOptions extends Partial<Config> {
   // a MemoryKeyring, so they never reach the user's real keyring.
   keyring?: Keyring;
   modelContextLookup?: ModelContextLookup; // dependency injection for isolated tests
+  prWatchIntervalMs?: number;
 }
 
 export interface App {
@@ -146,6 +149,7 @@ async function startAppWithClaim(
   const publish = (message: ServerMessage) => {
     if (message.type === "thread.reset" || message.type === "thread.deleted") sideQuestions?.invalidateThread(message.threadId);
     hub.broadcast(message);
+    if (message.type === "thread.deleted") hub.broadcast({ type: "pr-watch.changed", watches: store.prWatches() });
   };
   const threadChanged = (threadId: string) => {
     const thread = store.thread(threadId);
@@ -270,8 +274,28 @@ async function startAppWithClaim(
   onFail(() => mcp.close());
   const hooks: Hooks = new Hooks({ dataDir: config.dataDir, env, homeDir: options.homeDir, changed: () => publish({ type: "hooks.changed", state: hooks.state() }) });
   onFail(() => hooks.close());
+  const prWatches = new PrWatches({
+    store, web: github.web, intervalMs: options.prWatchIntervalMs,
+    read: ({ repo, number }, signal) => github.pullWatch(repo, number, signal),
+    linked: threadChanged,
+    changed: (watches, activity) => publish({ type: "pr-watch.changed", watches, activity }),
+    activity: (activity, pull) => {
+      log.append(activity.threadId, { type: "pr-watch.activity", activity });
+      threadInbox.onPrWatchActivity(activity.threadId, pull);
+    },
+    wake: (id, text): void => { runner.wakeForPull(id, text); },
+  });
+  onFail(() => prWatches.close());
+  const modelProvider: RunnerDeps["provider"] = (model) => {
+    const provider = store.provider(model.providerId);
+    if (!provider) throw new HttpError(400, "Fant ikke leverandøren");
+    return createProvider(provider, { secrets, mockDelayMs: config.mockDelayMs, stallMs: options.stallMs });
+  };
+  const prGuides = new PrReviewGuides({ store, github, provider: modelProvider, knownSecrets });
+  onFail(() => prGuides.close());
   const runner = new Runner({
     github,
+    prWatches,
     pullLinked: (threadId) => {
       threadChanged(threadId);
       if (store.settings().autoSettleOnPrClose) void threadInbox.checkThreadPull(threadId);
@@ -294,11 +318,7 @@ async function startAppWithClaim(
     commandTimeoutMs: config.commandTimeoutMs,
     retryBaseMs: options.retryBaseMs ?? 1000,
     env,
-    provider: (model) => {
-      const provider = store.provider(model.providerId);
-      if (!provider) throw new HttpError(400, "Fant ikke leverandøren");
-      return createProvider(provider, { secrets, mockDelayMs: config.mockDelayMs, stallMs: options.stallMs });
-    },
+    provider: modelProvider,
     listModels: (providerId, signal) => {
       const provider = store.provider(providerId);
       if (!provider) return Promise.reject(new Error("Fant ikke leverandøren"));
@@ -354,6 +374,8 @@ async function startAppWithClaim(
   updates.register(new AppReleaseProvider(config.webDist));
   api = new Api({
     github,
+    prWatches,
+    prGuides,
     threadInbox,
     uiMods,
     hooks,
@@ -444,6 +466,7 @@ async function startAppWithClaim(
 
   // After listen, so a second server on a busy port cannot touch the first one's runs.
   runner.recover();
+  prWatches.start();
   threadInbox.start();
   if (store.settings().checkUpdatesOnStartup === true) void updates.checkAll();
   api.schedules.tick();
@@ -471,6 +494,8 @@ async function startAppWithClaim(
         }
       };
       clearTimeout(sweepAgain);
+      prWatches.close();
+      prGuides.close();
       threadInbox.close();
       projectScripts.close();
       updates.close();

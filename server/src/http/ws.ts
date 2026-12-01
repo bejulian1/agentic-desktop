@@ -94,6 +94,7 @@ export class Hub {
     ws.on("error", () => ws.terminate());
     ws.on("close", () => this.remove(client));
     if (this.deps.secretRequests) client.send({ type: "secret.requests", requests: this.deps.secretRequests() });
+    client.send({ type: "pr-watch.changed", watches: this.deps.store.prWatches() });
   }
 
   private beat(): void {

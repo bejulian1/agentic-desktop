@@ -22,7 +22,7 @@ const memory = new Map<string, "pulls" | "issues">();
 // the same view as in the full GitHub room, loaded when the first one is opened.
 const GitHubDetailView = lazy(() => import("./GitHubRoom").then((m) => ({ default: m.GitHubDetailView })));
 
-export default function GitHubPanel(props: { projectId: string }) {
+export default function GitHubPanel(props: { projectId: string; threadId: () => string | null }) {
   const [refreshing, setRefreshing] = createSignal(false);
   const [list, setList] = createSignal<"pulls" | "issues">(memory.get(props.projectId) ?? "pulls");
   // The pull request or issue open in the panel, or none (the list).
@@ -153,7 +153,7 @@ export default function GitHubPanel(props: { projectId: string }) {
                   <button type="button" class="btn btn-small" title={t("Åpne i hele vinduet")} onClick={() => openGitHubRoom(open.reference.kind, props.projectId, open.reference)}><IconExpand size={13} />{t("Åpne i fullvisning")}</button>
                 </div>
                 <Suspense fallback={<div class="github-skeleton" role="status" aria-label={t("Henter fra GitHub")}><div class="github-skeleton-row"><span class="skeleton skeleton-line" /><span class="skeleton skeleton-line short" /></div></div>}>
-                  <GitHubDetailView reference={open.reference} />
+                  <GitHubDetailView reference={open.reference} threadId={props.threadId()} />
                 </Suspense>
               </div>
             )}

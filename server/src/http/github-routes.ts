@@ -30,7 +30,7 @@ interface Ctx {
 type Route = (method: string, spec: string, handler: (ctx: Ctx) => unknown) => void;
 
 export function githubRoutes(route: Route, deps: ApiDeps, h: { project: (id: string) => Project; filesChanged: (projectId: string, paths: string[]) => void; settingsChanged: () => void }): void {
-  const { github, store } = deps;
+  const { github, store, prWatches, prGuides } = deps;
   const scopes = () => githubScopes(store.projects(), github.web);
   const run = async <T>(work: () => T | Promise<T>): Promise<T> => {
     try {
@@ -61,6 +61,23 @@ export function githubRoutes(route: Route, deps: ApiDeps, h: { project: (id: str
   route("GET", "/api/github/detail/:kind", ({ params, query }) => run(() => githubDetail(github, reference(params, query), scopes(), query.get("refresh") === "1")));
   route("GET", "/api/github/comments/:kind", ({ params, query }) => run(() => githubComments(github, reference(params, query), query.get("cursor"), query.get("refresh") === "1")));
   route("GET", "/api/github/files/:kind", ({ params, query }) => run(() => githubFiles(github, reference(params, query), query.get("cursor"), query.get("refresh") === "1")));
+
+  route("GET", "/api/github/watches", ({ query }) => prWatches.list(query.get("threadId") ?? undefined));
+  route("POST", "/api/github/watches", ({ body }) => prWatches.create(body?.threadId, body?.repo, body?.number, body?.mode));
+  route("PATCH", "/api/github/watches/:id", ({ params, body }) => prWatches.update(params.id, body?.mode, body?.status));
+  route("DELETE", "/api/github/watches/:id", ({ params }) => ({ removed: prWatches.remove(params.id) }));
+
+  route("GET", "/api/github/pr-guide", ({ query }) => run(() =>
+    prGuides.cached(githubReference("pull", query.get("repo")?.toLowerCase() ?? null, query.get("number")))));
+  route("POST", "/api/github/pr-guide", ({ body }) => run(() => {
+    if ((body?.force !== undefined && typeof body.force !== "boolean") ||
+      (body?.modelId !== undefined && (typeof body.modelId !== "string" || !body.modelId || body.modelId.length > 100))) {
+      throw new HttpError(400, sourceText("Ugyldige valg for gjennomgangsguiden."));
+    }
+    const ref = githubReference("pull", typeof body?.repo === "string" ? body.repo.toLowerCase() : null,
+      Number.isInteger(body?.number) ? String(body.number) : null);
+    return prGuides.generate(ref, body?.force === true, body?.modelId);
+  }));
 
   route("POST", "/api/github/views", ({ body }) => run(() => {
     const settings = store.settings();

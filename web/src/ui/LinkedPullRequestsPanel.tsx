@@ -6,6 +6,8 @@ import { lookupMessage, t } from "../lib/i18n";
 import { openExternalUrl } from "../lib/links";
 import { app } from "../state/app";
 import { githubReferenceUrl, githubStateTitle, IconPullRequest } from "./GitHubShared";
+import GitHubPrReviewGuide from "./GitHubPrReviewGuide";
+import GitHubPrWatch from "./GitHubPrWatch";
 import { IconGlobe, IconReload } from "./icons";
 import { editThreadPull, updateThreadPull } from "./thread-pull";
 import "../styles/thread-panels.css";
@@ -13,6 +15,7 @@ import "../styles/thread-panels.css";
 function PullCard(props: { pull: LinkedPr; thread: Thread }) {
   const [request, setRequest] = createSignal(0);
   const [saving, setSaving] = createSignal(false);
+  const [showGuide, setShowGuide] = createSignal(false);
   const [detail] = createResource(
     () => request(),
     async (revision) => {
@@ -48,12 +51,17 @@ function PullCard(props: { pull: LinkedPr; thread: Thread }) {
       </>}</Show>
       <Show when={detail.loading && !item()}><span class="thread-panel-meta" role="status">{t("Henter fra GitHub")}</span></Show>
       <Show when={detail.latest?.error}>{(error) => <span class="thread-panel-meta" role="status">{error()}</span>}</Show>
+      <GitHubPrWatch threadId={props.thread.id} pull={props.pull} />
       <div class="thread-panel-actions">
+        <button type="button" class="btn btn-small" aria-expanded={showGuide()} onClick={() => setShowGuide(!showGuide())}>{t("Gjennomgangsguide")}</button>
         <button type="button" class="btn btn-small" onClick={() => openExternalUrl(props.pull.url ?? pullUrl(props.pull))}><IconGlobe size={14} />{t("Åpne på GitHub")}</button>
         <button type="button" class="btn btn-small" disabled={detail.loading} onClick={() => setRequest((value) => value + 1)}><IconReload size={14} />{t("Hent på nytt")}</button>
         <button type="button" class="btn btn-small btn-ghost" disabled={saving()} onClick={() => void save(true)}>{t("Endre GitHub-PR…")}</button>
         <button type="button" class="btn btn-small btn-ghost" disabled={saving()} onClick={() => void save(false)}>{t("Fjern PR-tilknytning")}</button>
       </div>
+      <Show when={showGuide()}>
+        <GitHubPrReviewGuide pull={props.pull} />
+      </Show>
     </div>
   </article>;
 }

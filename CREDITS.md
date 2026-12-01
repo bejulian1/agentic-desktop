@@ -38,6 +38,8 @@ Codex med GPT 6.2 Sol implementerte modell- og prosjektvelgerne, vertsnavn i Kod
 
 Codex med GPT 6.2 Sol implementerte Git-diff for arbeidsmappe og gren, linjeforankrede gjennomgangskommentarer og isolerte server- og grensesnittester for Endringer-panelet.
 
+Codex med GPT 6.2 Sol implementerte vedvarende PR-overvåking med Auto-vekk og PR-gjennomgangsguider lagret per commit, med oversettelser og isolerte server- og grensesnittester.
+
 **Claude Fable 5.2** (Claude Code) gjennomgikk PR #22 og rettet plasseringen av kommentarer i side ved side-visningen, pluss-knappen som la seg over linjenumrene, rullefeltene under lange linjer og kommentartekst som gikk tapt når redigeringsfeltet ble åpnet på en annen linje. Hver fil i diffen leses nå med én Git-prosess i stedet for to.
 
 GPT 6.2 Astra implementerte diktering med valgt taleleverandør og planlagte Chat- og Kode-tråder, og fjernet uvirksomme betjeningselementer.
