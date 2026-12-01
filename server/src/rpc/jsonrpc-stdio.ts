@@ -177,8 +177,9 @@ export class JsonLinesStdio {
     this.lifetime.signal.throwIfAborted();
     const stdin = this.child?.stdin;
     if (!stdin?.writable) throw new Error("Stdio child is not running");
-    // JSON.stringify escapes LF, so a message can never split into two frames.
-    const line = JSON.stringify(message);
+    // JSON.stringify escapes LF, so a message can never split into two frames. U+2028/U+2029 are
+    // legal raw in JSON strings, but readline-based peers split lines on them; escape them as well.
+    const line = JSON.stringify(message).replace(/[\u2028\u2029]/g, (char) => char === "\u2028" ? "\\u2028" : "\\u2029");
     if (Buffer.byteLength(line) > MAX_LINE) throw new Error("JSON line exceeds the size limit");
     await new Promise<void>((resolve, reject) => {
       stdin.write(line + "\n", (error) => error ? reject(error) : resolve());

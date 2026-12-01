@@ -10,6 +10,7 @@ import type { EnvScrub } from "../../env.ts";
 import { sanitizedChildEnv } from "../../rpc/jsonrpc-stdio.ts";
 import type { AgentDriver, DriverEventSink, DriverPrompt, DriverTurnRequest, DriverTurnResult } from "../types.ts";
 import { PiRpcClient, model, record, type PiRecord } from "./client.ts";
+import { dialogId } from "./extension-ui.ts";
 import { PiTurn } from "./turn.ts";
 
 const exec = promisify(execFile);
@@ -36,9 +37,13 @@ interface Session {
   closing?: Promise<void>;
 }
 
-/** Pi resumes a session file in its recorded working directory. Check that scope before opening it. */
+/**
+ * Resume only a Pi session file recorded for this working directory. Pi resolves any other
+ * `--session` value itself: relative paths against cwd, bare IDs by prefix across every project,
+ * where a match elsewhere asks y/N on stdin, the RPC channel. Those start fresh with replayed history.
+ */
 function resumable(id: string | null, cwd: string): string | null {
-  if (!id || !path.isAbsolute(id)) return id;
+  if (!id || !path.isAbsolute(id) || path.extname(id) !== ".jsonl") return null;
   let file: number | undefined;
   try {
     file = openSync(id, constants.O_RDONLY | constants.O_NONBLOCK);
@@ -191,6 +196,8 @@ export class PiAgentDriver implements AgentDriver {
       }
       keepSession = !client.signal.aborted && !session.closing;
       return { externalSessionId: session.externalId };
+    } catch (error) {
+      throw signal.aborted ? error : session?.turn?.explain(error) ?? error;
     } finally {
       signal.removeEventListener("abort", stop);
       try {
@@ -246,10 +253,18 @@ export class PiAgentDriver implements AgentDriver {
     const client = new PiRpcClient({
       ...options, args, cwd: request.cwd, timeoutMs: this.options.commandTimeoutMs,
       onEvent: (event) => {
+        const { turn } = session;
+        if (!turn) {
+          // Nobody can answer a dialog between turns (e.g. from an agent_settled handler), and Pi
+          // would wait on it forever.
+          const id = dialogId(event);
+          if (id) void client.respondToExtension(id, { cancelled: true }).catch(() => undefined);
+          return;
+        }
         try {
-          session.turn?.handle(event);
+          turn.handle(event);
         } catch (error) {
-          session.turn?.fail(error);
+          turn.fail(error);
         }
       },
     });

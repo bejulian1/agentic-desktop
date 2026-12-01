@@ -7,9 +7,17 @@ const cancelled = { cancelled: true } as const;
 const questionId = "pi";
 const yes = "Yes";
 const no = "No";
+const dialogs = new Set<unknown>(["select", "confirm", "input", "editor"]);
+
+/** The request ID of a Pi dialog that blocks until it gets an extension_ui_response. */
+export function dialogId(event: PiRecord): string | undefined {
+  return event.type === "extension_ui_request" && dialogs.has(event.method) && typeof event.id === "string" && event.id
+    ? event.id : undefined;
+}
 
 export class PiExtensionUi {
   private readonly pending = new Set<string>();
+  private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private closed = false;
   private readonly sink: DriverEventSink;
   private readonly send: (id: string, response: Response) => Promise<void>;
@@ -22,32 +30,28 @@ export class PiExtensionUi {
   }
 
   handle(event: PiRecord): void {
-    switch (event.method) {
-      case "notify":
-        if (!this.closed && typeof event.message === "string") this.sink.onNotice?.(event.message);
-        return;
-      case "setStatus":
-        if (!this.closed && typeof event.statusText === "string") this.sink.onNotice?.(event.statusText);
-        return;
-      case "setWidget":
-        if (!this.closed && Array.isArray(event.widgetLines)) {
-          this.sink.onNotice?.(event.widgetLines.filter((line) => typeof line === "string").join("\n"));
-        }
-        return;
-      case "select":
-      case "confirm":
-      case "input":
-      case "editor": {
-        const { id } = event;
-        if (typeof id !== "string" || !id || this.pending.has(id)) return;
-        this.pending.add(id);
-        if (this.closed) this.reply(id, cancelled);
-        else {
-          this.setWaiting(true);
-          void this.ask(id, event).then((result) => this.reply(id, result), () => this.reply(id, cancelled));
-        }
-      }
+    const id = dialogId(event);
+    if (id === undefined) {
+      // Fire-and-forget updates (notify, setStatus, setWidget, setTitle, ...) never block Pi.
+      if (!this.closed) this.notice(event);
+      return;
     }
+    if (this.pending.has(id)) return;
+    this.pending.add(id);
+    if (this.closed) {
+      this.reply(id, cancelled);
+      return;
+    }
+    // Pi resolves a dialog with its default after `timeout` ms and ignores a later response. Stop
+    // waiting then too, so command timeouts resume.
+    const timeout = event.timeout;
+    if (typeof timeout === "number" && Number.isFinite(timeout) && timeout > 0) {
+      const timer = setTimeout(() => this.reply(id, cancelled), Math.min(timeout, 2 ** 31 - 1));
+      timer.unref();
+      this.timers.set(id, timer);
+    }
+    this.setWaiting(true);
+    void this.ask(id, event).then((result) => this.reply(id, result), () => this.reply(id, cancelled));
   }
 
   cancelAll(): void {
@@ -55,8 +59,25 @@ export class PiExtensionUi {
     for (const id of this.pending) this.reply(id, cancelled);
   }
 
+  private notice(event: PiRecord): void {
+    let text: unknown;
+    if (event.method === "notify") text = event.message;
+    else if (event.method === "setStatus") text = event.statusText;
+    else if (event.method === "setWidget" && Array.isArray(event.widgetLines)) {
+      text = event.widgetLines.filter((line) => typeof line === "string").join("\n");
+    }
+    if (typeof text !== "string" || !text) return;
+    try {
+      this.sink.onNotice?.(text);
+    } catch {
+      // A status line is not worth failing the turn over.
+    }
+  }
+
   private reply(id: string, response: Response): void {
     if (!this.pending.delete(id)) return;
+    clearTimeout(this.timers.get(id));
+    this.timers.delete(id);
     void this.send(id, response).catch(() => undefined);
     if (!this.pending.size) this.setWaiting(false);
   }

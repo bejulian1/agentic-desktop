@@ -247,3 +247,72 @@ test("Pi client correlates concurrent commands and rejects calls independently o
   assert.doesNotMatch(client.stderrTail(), /fixture-private/);
   assert.equal(client.signal.aborted, true);
 });
+
+test("Pi resumes only a session file for this project; other saved IDs start fresh instead of reaching Pi's lookup", async (t) => {
+  const { h, thread, endpoint, workspace, trace } = await setup(t);
+  const elsewhere = path.join(tempDir(t), "other.jsonl");
+  writeFileSync(elsewhere, JSON.stringify({ type: "session", id: "other", cwd: path.dirname(elsewhere) }) + "\n");
+  const unsafe = ["../escape.jsonl", "0195", path.join(workspace, "session.txt"), elsewhere];
+  for (const [index, externalSessionId] of unsafe.entries()) {
+    h.app.store.updateThread(thread.id, { externalSessionId });
+    await h.api("POST", endpoint + "/messages", { text: "Fresh " + index });
+    const finished = ofType(await h.finished(thread.id, index + 1), "run.finished").at(-1);
+    assert.equal(finished?.status, "done", String(finished?.error));
+    const spawns = trace().filter(({ type }) => type === "spawn");
+    assert.equal(spawns.length, index + 1);
+    assert.equal(spawns.at(-1)?.resumed, undefined);
+    const saved = h.app.store.thread(thread.id)?.externalSessionId;
+    assert.ok(saved && path.isAbsolute(saved) && saved !== externalSessionId);
+    // A fresh process gets the earlier conversation as context, U+2028 included, on one stdin line.
+    if (index) {
+      const replayed = String(trace().filter(({ type }) => type === "prompt").at(-1)?.message);
+      assert.match(replayed, /^Previous conversation:/);
+      assert.ok(replayed.includes("alpha\u2028beta\u2029gamma"));
+    }
+    await (h.app.drivers.get("pi") as PiAgentDriver).closeSession(thread.id);
+  }
+});
+
+test("Pi gets a cancellation for dialogs that time out or open between turns, so it never waits on them", async (t) => {
+  const { h, thread, endpoint, socket, trace } = await setup(t);
+  await h.api("POST", endpoint + "/messages", { text: "timed dialog" });
+  await event(socket, "question.requested");
+  const timed = await h.finished(thread.id);
+  assert.equal(ofType(timed, "run.finished")[0].status, "done");
+  assert.deepEqual(trace().filter(({ type }) => type === "extension_ui_response").map(({ id, cancelled }) => ({ id, cancelled })),
+    [{ id: "timed", cancelled: true }]);
+
+  await h.api("POST", endpoint + "/messages", { text: "orphan dialog" });
+  assert.equal(ofType(await h.finished(thread.id, 2), "run.finished").at(-1)?.status, "done");
+  await until(() => trace().some(({ type, id, cancelled }) => type === "extension_ui_response" && id === "orphan" && cancelled === true),
+    "orphan dialog cancellation");
+  assert.equal(ofType(await h.events(thread.id).then((items) => items.map(({ event }) => event)), "question.requested").length, 1);
+});
+
+test("Pi steering that arrives after the turn settles is taken back from Pi and runs as the next message", async (t) => {
+  const { h, thread, endpoint, socket, trace } = await setup(t);
+  await h.api("POST", endpoint + "/messages", { text: "steer late" });
+  assert.equal((await event(socket, "text.delta")).text, "ready for late steering");
+  await h.api("POST", endpoint + "/messages", { text: "late", steer: true });
+  const events = await h.finished(thread.id, 2);
+  assert.deepEqual(ofType(events, "run.finished").map(({ status }) => status), ["done", "done"]);
+  const commands = trace().map(({ type }) => type);
+  assert.ok(commands.indexOf("clear_queue") > commands.indexOf("steer"));
+  assert.equal(trace().filter(({ type }) => type === "prompt").at(-1)?.message, "late");
+});
+
+test("A Pi process that exits on its own fails the turn with its stderr, and the next message resumes the session", async (t) => {
+  const { h, thread, endpoint, trace } = await setup(t);
+  await h.api("POST", endpoint + "/messages", { text: "crash" });
+  const result = ofType(await h.finished(thread.id), "run.finished")[0];
+  assert.equal(result.status, "error");
+  assert.match(String(result.error), /Pi stopped unexpectedly \(Stdio child exited \(3\)\)/);
+  assert.match(String(result.error), /fatal: fixture crash/);
+  assert.doesNotMatch(String(result.error), /fixture-private/);
+  const session = h.app.store.thread(thread.id)?.externalSessionId;
+  await h.api("POST", endpoint + "/messages", { text: "Resume" });
+  assert.equal(ofType(await h.finished(thread.id, 2), "run.finished").at(-1)?.status, "done");
+  const spawns = trace().filter(({ type }) => type === "spawn");
+  assert.equal(spawns.length, 2);
+  assert.equal(spawns[1].resumed, session);
+});

@@ -46,7 +46,7 @@ export class PiTurn {
       if (!end.aborted) await new Promise<void>((resolve) => end.addEventListener("abort", () => resolve(), { once: true }));
     }
     signal.throwIfAborted();
-    this.client.signal.throwIfAborted();
+    if (this.client.signal.aborted) throw this.explain(this.client.signal.reason);
     if (this.failure) {
       this.sink.onError(this.failure);
       throw this.failure;
@@ -54,8 +54,33 @@ export class PiTurn {
   }
 
   async steer(prompt: DriverPrompt, signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted();
     if (!this.prompted || this.ended.signal.aborted || this.cancellation) throw new Error("Pi has no active prompt");
-    await this.client.steer(prompt, signal);
+    // Not bound to signal: Runner aborts it as soon as the turn settles, and Pi may already hold the
+    // message by then. Resolve or reject from what Pi did with it instead.
+    await this.client.steer(prompt);
+    if (this.ended.signal.aborted) await this.reclaimLateSteer();
+  }
+
+  /**
+   * Pi delivers messages queued before it settles, but one that arrives after stays queued until the
+   * next prompt. Take it back and reject, so Runner keeps it as a queued message instead of losing it
+   * or sending it twice.
+   */
+  private async reclaimLateSteer(): Promise<void> {
+    const timeout = AbortSignal.timeout(ABORT_TIMEOUT_MS);
+    const state = await this.client.getState(timeout);
+    if (state.isStreaming !== false || !finite(state.pendingMessageCount)) return;
+    await this.client.clearQueue(timeout);
+    throw new Error("Pi finished before it received the steering message");
+  }
+
+  /** When Pi exited on its own, report its exit and stderr instead of the bare transport error. */
+  explain(error: unknown): unknown {
+    if (!this.client.signal.aborted || this.cancellation) return error;
+    const reason = this.client.signal.reason instanceof Error ? this.client.signal.reason.message : "Pi stopped";
+    const detail = this.client.stderrTail().trim().split("\n").slice(-12).join("\n").slice(-1200);
+    return new Error(`Pi stopped unexpectedly (${reason})${detail ? `:\n${detail}` : ""}`);
   }
 
   cancel(): Promise<void> {

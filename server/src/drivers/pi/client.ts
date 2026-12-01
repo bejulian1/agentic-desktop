@@ -91,7 +91,8 @@ export class PiRpcClient {
         timer = waiting ? undefined : setTimeout(() => settle(new Error(`Pi ${type} timed out`)), timeoutMs);
       };
       // An extension can ask the user a question before these commands send their response.
-      const canWait = type === "prompt" || type === "set_model" || type === "compact";
+      // steer and follow_up run Pi's input handlers, which may open a dialog too.
+      const canWait = type === "prompt" || type === "steer" || type === "follow_up" || type === "set_model" || type === "compact";
       this.pending.set(id, { command: type, settle, setWaiting: canWait ? setWaiting : undefined });
       setWaiting(canWait && this.waitingForExtension);
       signal?.addEventListener("abort", onAbort, { once: true });
@@ -137,6 +138,11 @@ export class PiRpcClient {
 
   abort(signal?: AbortSignal) {
     return this.command("abort", {}, signal);
+  }
+
+  /** Removes steering and follow-up messages Pi has queued but not delivered. */
+  clearQueue(signal?: AbortSignal) {
+    return this.command("clear_queue", {}, signal);
   }
 
   compact(customInstructions?: string, signal?: AbortSignal) {

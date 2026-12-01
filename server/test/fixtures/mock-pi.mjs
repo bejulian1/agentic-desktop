@@ -41,6 +41,8 @@ let sequence = 0;
 let dialogIndex = 0;
 let preflight;
 let descendant;
+let lateSteer = false;
+let queued = 0;
 const send = (event) => process.stdout.write(JSON.stringify(event) + "\n");
 const respond = ({ id, type: command }, data) => send({ id, command, type: "response", success: true, data });
 const delta = (type, text) => send({ type: "message_update", assistantMessageEvent: { type, delta: text } });
@@ -61,12 +63,20 @@ const dialogs = [
   ["confirm", { title: "Delete?", message: "Delete the fixture file?", destructive: true }],
 ];
 
+// readline, like older Pi releases, also splits on U+2028/U+2029: the driver must escape them.
 const lines = createInterface({ input: process.stdin });
 lines.on("line", (line) => {
   const command = JSON.parse(line);
   trace(command);
   if (command.type === "extension_ui_response") {
-    if (command.cancelled) return;
+    if (command.cancelled) {
+      if (command.id === "timed" && preflight) {
+        respond(preflight, { disposition: "started" });
+        preflight = undefined;
+        finish();
+      }
+      return;
+    }
     const nextDialog = dialogs[dialogIndex];
     if (nextDialog && preflight) request(...nextDialog);
     else if (preflight) {
@@ -81,7 +91,7 @@ lines.on("line", (line) => {
   switch (command.type) {
     case "get_state":
       send({ type: "response", id: command.id, command: "wrong_command", success: true });
-      respond(command, { sessionId, sessionFile, model, thinkingLevel, isStreaming: false, contextUsage: { tokens: 7 } });
+      respond(command, { sessionId, sessionFile, model, thinkingLevel, isStreaming: false, pendingMessageCount: queued, contextUsage: { tokens: 7 } });
       break;
     case "get_available_models":
       respond(command, { models });
@@ -108,12 +118,31 @@ lines.on("line", (line) => {
         send({ type: "extension_ui_request", id: "widget", method: "setWidget", widgetKey: "widget", widgetLines: ["widget event", "second line"] });
         break;
       }
+      if (command.message === "timed dialog") {
+        preflight = command;
+        send({ type: "extension_ui_request", id: "timed", method: "input", title: "Timed", timeout: 50 });
+        break;
+      }
       if (command.message === "abort dialog") {
         dialogIndex = 9;
         request("input", { title: "Waiting to be cancelled" });
         break;
       }
       respond(command, { disposition: "started" });
+      if (command.message === "orphan dialog") {
+        finish();
+        setTimeout(() => send({ type: "extension_ui_request", id: "orphan", method: "confirm", title: "After settle" }), 20);
+        break;
+      }
+      if (command.message === "crash") {
+        process.stderr.write("fatal: fixture crash\n", () => setTimeout(() => process.exit(3), 50));
+        break;
+      }
+      if (command.message === "steer late") {
+        lateSteer = true;
+        delta("text_delta", "ready for late steering");
+        break;
+      }
       if (command.message === "steer me") {
         delta("text_delta", "ready for steering");
         break;
@@ -152,6 +181,14 @@ lines.on("line", (line) => {
       break;
     }
     case "steer":
+      if (lateSteer) {
+        // Settle first, so the message waits in Pi's queue for the next prompt.
+        lateSteer = false;
+        finish();
+        queued++;
+        respond(command, { disposition: "queued" });
+        break;
+      }
       respond(command, { disposition: "queued" });
       setTimeout(() => { delta("text_delta", command.message); finish(); }, 20);
       break;
@@ -162,6 +199,10 @@ lines.on("line", (line) => {
       break;
     case "follow_up":
       if (command.message !== "hold") respond(command, { disposition: "queued" });
+      break;
+    case "clear_queue":
+      queued = 0;
+      respond(command, { steering: [], followUp: [] });
       break;
     case "compact":
       respond(command, { summary: "fixture summary" });
