@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { startHarness, tempDir, until } from "./helpers.ts";
+
+test("worktree handoff preserves the session, staged and unstaged changes, and refuses unsafe moves", async t => {
+  const root = tempDir(t), repo = path.join(root, "repo");
+  mkdirSync(repo);
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-C", cwd, "-c", "core.hooksPath=/dev/null", ...args], {
+    encoding: "utf8", env: { PATH: process.env.PATH, HOME: root, XDG_CONFIG_HOME: root, GIT_CONFIG_NOSYSTEM: "1" },
+  }).trimEnd();
+  git(repo, "init", "-b", "main");
+  const sub = path.join(repo, "app");
+  mkdirSync(sub);
+  const file = path.join(sub, "demo.txt");
+  writeFileSync(file, "original\n");
+  git(repo, "add", ".");
+  git(repo, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "fixture");
+  git(repo, "switch", "-c", "other-base");
+  writeFileSync(file, "conflicting base\n");
+  git(repo, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-am", "other base");
+  git(repo, "tag", "conflict-base");
+  git(repo, "switch", "main");
+  const h = await startHarness(t);
+  const project = await h.project(sub);
+  const thread = await h.thread(project.id);
+  const url = `/api/threads/${thread.id}`;
+  await h.api("POST", url + "/messages", { text: "Keep this history" });
+  await h.finished(thread.id);
+  await h.api("POST", url + "/messages", { text: "", shell: "true" });
+  await until(() => !!h.app.store.thread(thread.id)?.pendingApprovals, "approval pending");
+  const handoff = (branch: string, extra = {}) => h.api("POST", url + "/handoff-worktree", { branch, ...extra });
+  await assert.rejects(handoff("busy"), /409/);
+  await h.api("POST", url + "/stop");
+  await until(() => !h.app.store.thread(thread.id)?.running, "stopped");
+  for (const name of ["-invalid", "bad..branch", "@{-1}"]) await assert.rejects(handoff(name), /400/);
+  h.app.store.updateThread(thread.id, { externalSessionId: "fixture-session" });
+  const history = await h.events(thread.id);
+  writeFileSync(file, "staged edit\n");
+  git(repo, "add", ".");
+  writeFileSync(file, "unstaged edit\n");
+  const bytes = Buffer.from([0, 250, 3]);
+  writeFileSync(path.join(sub, "new file.bin"), bytes);
+  writeFileSync(path.join(repo, "outside.txt"), "outside project\n");
+  const status = git(repo, "status", "--porcelain");
+  await assert.rejects(handoff("conflict", { baseRef: "conflict-base", carryChanges: true }), /409/);
+  assert.equal(git(repo, "branch", "--list", "conflict"), "");
+  assert.equal(h.app.store.thread(thread.id)?.projectId, project.id);
+  assert.equal(git(repo, "status", "--porcelain"), status);
+  await h.api("PUT", `/api/projects/${project.id}/scripts`, { scripts: [
+    { id: "setup", name: "Setup", icon: "configure", command: "touch setup-ran", runOnWorktreeCreate: true },
+  ] });
+  const moved = await handoff("feature/handoff", { carryChanges: true, runSetupScripts: true });
+  await until(() => existsSync(path.join(moved.project.path, "setup-ran")), "setup script in the new project");
+  assert.equal(existsSync(path.join(sub, "setup-ran")), false);
+  assert.equal(moved.thread.id, thread.id);
+  assert.equal(moved.thread.projectId, moved.project.id);
+  assert.equal(moved.thread.externalSessionId, "fixture-session");
+  assert.deepEqual(await h.events(thread.id), history);
+  assert.equal(git(moved.project.path, "branch", "--show-current"), "feature/handoff");
+  assert.equal(git(moved.project.path, "show", ":app/demo.txt"), "staged edit");
+  assert.equal(readFileSync(path.join(moved.project.path, "demo.txt"), "utf8"), "unstaged edit\n");
+  assert.deepEqual(readFileSync(path.join(moved.project.path, "new file.bin")), bytes);
+  assert.equal(existsSync(path.join(moved.project.path, "../outside.txt")), false);
+  assert.equal(git(repo, "branch", "--show-current"), "main");
+  assert.equal(git(repo, "status", "--porcelain"), status);
+  await assert.rejects(handoff("nested"), /409/);
+  const another = await h.thread(project.id);
+  const clean = await h.api("POST", `/api/threads/${another.id}/handoff-worktree`, { branch: "clean" });
+  assert.equal(readFileSync(path.join(clean.project.path, "demo.txt"), "utf8"), "original\n");
+});

@@ -6,6 +6,7 @@ import { t } from "../lib/i18n";
 // a turn ends, fails or needs input/approval, and asking before the tab closes while a thread runs.
 import { setMathRendering } from "../markdown/options";
 import { threadNotificationsOf, type Settings, type Thread } from "../../../shared/protocol";
+import { playChime, prepareSound } from "../lib/sound";
 import { on } from "../lib/socket";
 import { app, mode, scope, setMode, setSettingsOpen, settingsOpen, toast } from "./app";
 import { gridFor } from "./grid";
@@ -83,31 +84,6 @@ export function applyStartMode(settings: Partial<Settings>): void {
   if ((start === "chat" || start === "code") && mode() !== start) setMode(start);
 }
 
-// A short two-note chime made with Web Audio, so there is no sound file to load.
-let audio: AudioContext | undefined;
-export function chime(): void {
-  try {
-    audio ??= new AudioContext();
-    void audio.resume();
-    const start = audio.currentTime + 0.02;
-    [660, 880].forEach((freq, i) => {
-      const at = start + i * 0.12;
-      const osc = audio!.createOscillator();
-      const gain = audio!.createGain();
-      osc.type = "sine";
-      osc.frequency.value = freq;
-      gain.gain.setValueAtTime(0.0001, at);
-      gain.gain.exponentialRampToValueAtTime(0.12, at + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.28);
-      osc.connect(gain).connect(audio!.destination);
-      osc.start(at);
-      osc.stop(at + 0.3);
-    });
-  } catch {
-    // No audio in this browser. Nothing else depends on the sound.
-  }
-}
-
 // Asks for permission from a click in Innstillinger. Returns whether notifications may be shown.
 export async function allowNotifications(): Promise<boolean> {
   if (typeof Notification === "undefined") return false;
@@ -144,7 +120,7 @@ function notify(thread: Thread, kind: ThreadNoticeKind): void {
     void openThread(live);
   };
 
-  if (modeChoice === "sound") chime();
+  if (modeChoice === "sound" && !current.soundChime) playChime(kind === "approval" || kind === "question" ? "waiting" : "done", "clear");
 
   if (modeChoice !== "off" && typeof Notification !== "undefined" && Notification.permission === "granted") {
     const legacyUnfocusedOnly = current.notifyOnDone === "unfocused" && current.threadNotifications === undefined;
@@ -179,8 +155,15 @@ const prevQuestions = new Map<string, number>();
 function wire(): void {
   if (wired) return;
   wired = true;
+  const startedAt = new Map<string, number>();
+  const unlock = () => {
+    if (current.soundChime && current.soundChime !== "off" || threadNotificationsOf(current) === "sound") prepareSound();
+  };
+  addEventListener("pointerdown", unlock, { passive: true });
+  addEventListener("keydown", unlock);
   for (const thread of Object.values(app.threads)) {
     if (!thread) continue;
+    if (thread.running) startedAt.set(thread.id, performance.now());
     wasRunning.set(thread.id, thread.running);
     prevApprovals.set(thread.id, thread.pendingApprovals ?? 0);
     prevQuestions.set(thread.id, thread.pendingQuestions ?? 0);
@@ -194,6 +177,14 @@ function wire(): void {
     wasRunning.set(thread.id, thread.running);
     prevApprovals.set(thread.id, nextApprovals);
     prevQuestions.set(thread.id, nextQuestions);
+
+    if (!beforeRun && thread.running) startedAt.set(thread.id, performance.now());
+    const since = startedAt.get(thread.id);
+    if (!thread.running) startedAt.delete(thread.id);
+    const level = current.soundChime ?? "off";
+    if (nextApprovals + nextQuestions > 0 && beforeApprovals + beforeQuestions === 0) playChime("waiting", level);
+    else if (beforeRun && !thread.running && thread.lastStatus === "done" && since !== undefined && performance.now() - since >= 8000)
+      playChime("done", level);
 
     if (nextApprovals > beforeApprovals) {
       notify(thread, "approval");

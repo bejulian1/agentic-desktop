@@ -14,6 +14,7 @@ import { cleanContextText, lookupModelContextLocation, modelContextPatch, type M
 import { GitWorkspace } from "../git-workspace.ts";
 import { driverRoutes, workspaceSettings } from "./driver-routes.ts";
 import type { DriverRegistry } from "../drivers/registry.ts";
+import { handoffWorktreeRoute } from "./worktree-handoff-routes.ts";
 import { gitWorkspaceRoutes } from "./git-workspace-routes.ts";
 import { cleanName } from "../names.ts";
 import { NativeFolderPicker } from "../native-folder.ts";
@@ -388,7 +389,7 @@ export class Api {
     const scored: Array<{ score: number; item: MentionItem }> = [];
     const files = await this.cachedFiles(project);
     const dirs = new Set<string>();
-    for (const file of files) {
+    for (const file of only === "file" ? [] : files) {
       for (let dir = path.dirname(file); dir !== "."; dir = path.dirname(dir)) {
         if (dirs.has(dir)) break;
         dirs.add(dir);
@@ -402,8 +403,8 @@ export class Api {
       const score = fuzzyScore(query, dir);
       if (score !== null) scored.push({ score, item: { kind: "dir", label: `${dir}/`, path: dir } });
     }
-    for (const thread of this.deps.store.projectThreads(project.id)) {
-      if (thread.archived || only === "dir") continue;
+    for (const thread of only === "file" || only === "dir" ? [] : this.deps.store.projectThreads(project.id)) {
+      if (thread.archived) continue;
       const score = fuzzyScore(query, thread.title);
       if (score !== null) scored.push({ score, item: { kind: "thread", label: thread.title, threadId: thread.id, running: thread.running } });
     }
@@ -512,6 +513,7 @@ export class Api {
 
     this.route("POST", "/api/ws-ticket", () => ({ ticket: security.issueTicket() }));
 
+    handoffWorktreeRoute(this.route.bind(this), this.deps, this.gitWorkspaces);
     gitWorkspaceRoutes((method, spec, handler) => this.route(method, spec, handler), this.deps, this.gitWorkspaces, (id) => this.project(id), (id) => this.invalidateFiles(id));
 
     // Projects
@@ -1640,6 +1642,7 @@ const ROUND5_CHOICES: Record<string, readonly string[]> = {
   openLinksIn: ["app", "system"],
   browserAppearance: ["system", "light", "dark"],
   threadNotifications: ["off", "notify", "sound"],
+  soundChime: ["off", "subtle", "clear"],
   chatWidth: CHAT_WIDTHS, // v1.2.0
   projectOrder: ["recent", "created", "name"],
   topbarLayout: TOPBAR_LAYOUTS, // v1.4.0

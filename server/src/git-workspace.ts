@@ -7,6 +7,7 @@ import { open } from "node:fs/promises";
 import path from "node:path";
 import { lineChangeCounts } from "../../shared/line-diff.ts";
 import type { GitDiffFile, GitDiffResponse, GitWorkspaceState, Project } from "../../shared/protocol.ts";
+import { withProjectChanges } from "./worktree-handoff.ts";
 import { HttpError } from "./errors.ts";
 import { MAX_TEXT_FILE } from "./files.ts";
 import { guardPath, guardProjectRoot, isInside, PathError } from "./paths.ts";
@@ -100,12 +101,13 @@ export class GitWorkspace {
   }
   private clearStop(child: ChildProcess): void { clearTimeout(this.hardStops.get(child)); this.hardStops.delete(child); }
   private git(root: string, args: string[], optional?: boolean): Promise<string | null>;
-  private git(root: string, args: string[], optional: boolean, raw: true, limit?: OutputLimit): Promise<Buffer | null>;
-  private git(root: string, args: string[], optional = false, raw = false, limit?: OutputLimit): Promise<string | Buffer | null> {
+  private git(root: string, args: string[], optional: boolean, raw: true, limit?: OutputLimit, indexFile?: string): Promise<Buffer | null>;
+  private git(root: string, args: string[], optional = false, raw = false, limit?: OutputLimit, indexFile?: string): Promise<string | Buffer | null> {
     if (this.closed) return Promise.reject(new HttpError(503, "Git-arbeidsområdet avsluttes"));
     const env = { ...this.options.env() };
     for (const name of Object.keys(env)) if (/^GIT_/i.test(name)) delete env[name];
     Object.assign(env, { GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", GIT_CONFIG_NOSYSTEM: "1", GIT_NO_LAZY_FETCH: "1", LC_ALL: "C" });
+    if (indexFile) env.GIT_INDEX_FILE = indexFile;
     return new Promise((resolve, reject) => {
       const child = spawn("git", ["--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-C", root, ...args], { env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
       this.children.add(child);
@@ -325,7 +327,7 @@ export class GitWorkspace {
       return this.status(project);
     });
   }
-  private async addWorktree(state: GitWorkspaceState, input: { branch: unknown; path?: unknown; base?: unknown; existing?: boolean }): Promise<string> {
+  private async addWorktree(state: GitWorkspaceState, input: { branch: unknown; path?: unknown; base?: unknown; existing?: boolean }, resolvedBase?: string): Promise<string> {
     const branch = await this.name(state.root, input.branch);
     if (input.existing ? !state.branches.includes(branch) : state.branches.includes(branch)) throw new HttpError(409, input.existing ? "Grenen finnes ikke" : "Grenen finnes allerede. Velg en ny gren eller bruk en eksisterende.");
     if (state.worktrees.some((tree) => tree.branch === branch)) throw new HttpError(409, "Grenen er allerede åpen i et arbeidstre");
@@ -333,13 +335,40 @@ export class GitWorkspace {
     if (input.path !== undefined && typeof input.path !== "string") throw new HttpError(400, "Ugyldig sti for arbeidstreet");
     const target = guardProjectRoot(typeof input.path === "string" && input.path.trim() ? input.path.trim() : fallback, this.options.dataDir);
     if (isInside(state.root, target) || isInside(target, state.root) || existsSync(target)) throw new HttpError(409, "Velg en ny mappe utenfor repoet. Eksisterende mapper blir ikke overskrevet.");
-    const base = input.base === undefined || input.base === "HEAD" ? "HEAD" : typeof input.base === "string" && state.branches.includes(input.base) ? input.base : null;
+    const base = resolvedBase ?? (input.base === undefined || input.base === "HEAD" ? "HEAD" : typeof input.base === "string" && state.branches.includes(input.base) ? input.base : null);
     if (!base) throw new HttpError(400, "Startgrenen finnes ikke. Oppfrisk grenlisten.");
     await this.git(state.root, ["worktree", "add", ...(input.existing ? [] : ["--no-track", "-b", branch]), "--", target, input.existing ? branch : base]);
     return realpathSync(target);
   }
   createWorktree(project: Project, input: { branch: unknown; path?: unknown; base?: unknown; existing?: boolean }): Promise<{ path: string; state: GitWorkspaceState }> {
     return this.mutation(project, async (state) => ({ path: await this.addWorktree(state, input), state: await this.status(project) }));
+  }
+  handoffWorktree<T>(project: Project, branch: string, base: unknown, carry: boolean, bind: (folder: string) => T): Promise<T> {
+    return this.mutation(project, async (state) => {
+      if (state.worktrees[0]?.path !== state.root) throw new HttpError(409, "Tråden ligger allerede i et arbeidstre");
+      const ref = base === undefined ? "HEAD" : base;
+      if (typeof ref !== "string" || !BASE_REF.test(ref)) throw new HttpError(400, "Ugyldig Git-grennavn");
+      const commit = (await this.git(state.root, ["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`], true))?.trim();
+      if (!commit) throw new HttpError(400, "Startgrenen finnes ikke. Oppfrisk grenlisten.");
+      const create = async (apply?: (tree: string) => Promise<void>) => {
+        const tree = await this.addWorktree(state, { branch }, commit);
+        try {
+          await apply?.(tree);
+          const folder = guardPath(tree, path.relative(state.root, project.path), this.options.dataDir).abs;
+          if (!statSync(folder, { throwIfNoEntry: false })?.isDirectory()) throw new HttpError(409, "Prosjektmappen mangler i arbeidstreet");
+          return bind(folder);
+        } catch (error) {
+          // An external process may have edited the new tree. Never force removal.
+          if (await this.git(state.root, ["worktree", "remove", "--", tree], true) === null)
+            throw new HttpError(409, `Tråden ble ikke flyttet. Kontroller arbeidstreet i ${tree}. ${error instanceof Error ? error.message : ""}`);
+          await this.git(state.root, ["branch", "-d", "--", branch], true);
+          throw error;
+        }
+      };
+      if (!carry || !state.dirty) return create();
+      return withProjectChanges(project.path, state.root, commit, this.options.dataDir,
+        async (cwd, args, index) => (await this.git(cwd, args, false, true, undefined, index))!, create);
+    });
   }
   createAgentWorktree<T>(project: Project, branch: string, start: (worktreePath: string) => T, signal: AbortSignal): Promise<T> {
     // Adding a new worktree at HEAD leaves active checkouts and their branches alone.

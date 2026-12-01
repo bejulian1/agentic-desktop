@@ -593,6 +593,7 @@ export interface Settings {
   panelTabLayout?: "unified" | "grouped"; // default unified: sessions share the tool tab row
   panelNewTab?: "tools" | "browser"; // + creates a tool start-page tab or a browser tab; default tools
   notifyOnDone?: TurnNotify; // a system notification when a turn ends, default "off"
+  soundChime?: "off" | "subtle" | "clear";
   soundOnDone?: boolean; // a short sound when a turn ends, default false
   confirmQuit?: boolean; // ask before the tab closes while a thread runs, default false
   accent?: AccentColor; // default "blue"
