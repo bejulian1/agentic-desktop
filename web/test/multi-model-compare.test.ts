@@ -22,6 +22,8 @@ flow("Shift+klikk sammenligner to demomodeller side ved side fra et Chat-prosjek
   await favorite.click({ modifiers: ["Shift"] });
   assert.equal(await favorite.getAttribute("aria-pressed"), "true");
   assert.equal(await bar.count(), 0);
+  await favorite.click({ modifiers: ["Shift"] });
+  assert.equal(await favorite.getAttribute("aria-pressed"), "false");
   const search = menu.getByRole("combobox");
   await search.fill(second.name);
   await search.press("Shift+Enter");
