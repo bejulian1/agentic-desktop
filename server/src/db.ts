@@ -39,6 +39,7 @@ import type {
   Thread,
   ThreadEvent,
   ThreadEventEnvelope,
+  TurnCheckpoint,
   Usage,
   ArtifactLang,
   ProjectAction,
@@ -106,6 +107,11 @@ CREATE TABLE IF NOT EXISTS turn_files (
   after_captured INTEGER NOT NULL DEFAULT 0,
   interleaved INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (turn_id, path)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS turn_checkpoints (
+  turn_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+  project_id TEXT, workspace_path TEXT NOT NULL, ref TEXT NOT NULL, file_count INTEGER NOT NULL DEFAULT 0, summary TEXT,
+  created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS turn_checkpoints_thread ON turn_checkpoints(thread_id, created_at);
 CREATE TABLE IF NOT EXISTS providers (
   id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, base_url TEXT, api_key_env TEXT, preset_id TEXT);
 CREATE TABLE IF NOT EXISTS models (
@@ -208,7 +214,14 @@ export function migrateSettings(raw: Settings): Settings {
   if (!settings.searchEngine && settings.webSearchUrl) {
     settings = { ...settings, searchEngine: searchEngineOf(settings) };
   }
-  return settings;
+  return {
+    ...settings,
+    workspaceKind: settings.workspaceKind === "acp" ? "acp" : "api",
+    workspaceChosen: settings.workspaceChosen === true,
+    showStartScreenOnLaunch: settings.showStartScreenOnLaunch === true,
+    enabledExternalDrivers: Array.isArray(settings.enabledExternalDrivers) ? settings.enabledExternalDrivers : [],
+    customAcpAgents: Array.isArray(settings.customAcpAgents) ? settings.customAcpAgents : [],
+  };
 }
 
 export interface StoredProvider {
@@ -225,6 +238,7 @@ export interface ThreadPatch {
   title?: string;
   archived?: boolean;
   modelId?: string | null;
+  externalSessionId?: string | null;
   goal?: string | null;
   goalPaused?: boolean; // stops or starts the goal's clock
   chapter?: { messageId: string; title: string | null }; // sets or removes one chapter
@@ -329,6 +343,8 @@ export class Store {
     };
     add("turn_files", "after_captured", "INTEGER NOT NULL DEFAULT 0");
     add("turn_files", "interleaved", "INTEGER NOT NULL DEFAULT 0");
+    add("threads", "engine_id", "TEXT");
+    add("threads", "external_session_id", "TEXT");
     add("threads", "goal", "TEXT");
     add('threads', 'schedule_notice', 'INTEGER NOT NULL DEFAULT 0');
     add("threads", "goal_set_at", "INTEGER");
@@ -523,7 +539,10 @@ export class Store {
   }
 
   deleteProject(id: string): void {
-    for (const thread of this.threads().filter((t) => t.projectId === id)) this.seqs.delete(thread.id);
+    for (const thread of this.projectThreads(id)) {
+      this.pruneCheckpoints(thread.id);
+      this.seqs.delete(thread.id);
+    }
     this.q("DELETE FROM projects WHERE id = ?").run(id);
   }
 
@@ -721,6 +740,8 @@ export class Store {
     mode: row.mode,
     title: row.title,
     modelId: row.model_id,
+    engineId: row.engine_id ?? "direct",
+    externalSessionId: row.external_session_id ?? null,
     archived: row.archived === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -780,17 +801,19 @@ export class Store {
     mode: Mode,
     modelId: string | null,
     options: { title?: string; parentThreadId?: string; permissionCap?: PermissionMode; origin?: "user" | "agent";
-      planMode?: boolean; worktreePath?: string | null; worktreeBranch?: string | null } = {},
+      planMode?: boolean; worktreePath?: string | null; worktreeBranch?: string | null;
+      engineId?: string; externalSessionId?: string | null } = {},
   ): Thread {
     const id = randomUUID();
     const now = Date.now();
     this.q(
       `INSERT INTO threads (id, project_id, mode, title, model_id, created_at, updated_at, parent_thread_id, origin, permission_cap,
-          plan_mode, worktree_path, worktree_branch)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          plan_mode, worktree_path, worktree_branch, engine_id, external_session_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(id, projectId, mode, options.title ?? "Ny tråd", modelId, now, now, options.parentThreadId ?? null,
       options.origin ?? (options.parentThreadId ? "agent" : "user"), options.permissionCap ?? null,
-      options.planMode ? 1 : 0, options.worktreePath ?? null, options.worktreeBranch ?? null);
+      options.planMode ? 1 : 0, options.worktreePath ?? null, options.worktreeBranch ?? null,
+      options.engineId === "direct" ? null : options.engineId ?? null, options.externalSessionId ?? null);
     return this.thread(id)!;
   }
 
@@ -833,6 +856,7 @@ export class Store {
       } else this.q("UPDATE threads SET archived = 0, updated_at = CASE WHEN archived = 1 THEN ? ELSE updated_at END WHERE id = ?").run(Date.now(), id);
     }
     if (patch.modelId !== undefined) this.q("UPDATE threads SET model_id = ? WHERE id = ?").run(patch.modelId, id);
+    if (patch.externalSessionId !== undefined) this.q("UPDATE threads SET external_session_id = ? WHERE id = ?").run(patch.externalSessionId, id);
     if (patch.goal !== undefined) this.setGoal(id, patch.goal);
     if (patch.goalPaused !== undefined) this.pauseGoal(id, patch.goalPaused);
     if (patch.chapter) this.setChapter(id, patch.chapter.messageId, patch.chapter.title);
@@ -881,7 +905,7 @@ export class Store {
   // rebuilt from them. close ends a run the cut leaves open.
   forkUpTo(sourceId: string, title: string, seq: number, messages: Message[], close: ThreadEvent | null, options: { parentThreadId?: string; permissionCap?: PermissionMode; origin?: "user" | "agent" } = {}): Thread {
     const source = this.thread(sourceId)!;
-    const copy = this.createThread(source.projectId, source.mode, source.modelId, { title, ...options });
+    const copy = this.createThread(source.projectId, source.mode, source.modelId, { title, engineId: source.engineId, ...options });
     if (source.chatProjectId) this.setThreadChatProject(copy.id, source.chatProjectId); // a copy stays in the Chat project
     if (source.temporary) this.markTemporary(copy.id);
     if (source.sectionId) this.setThreadSection(copy.id, source.sectionId); // and in its section
@@ -914,7 +938,7 @@ export class Store {
   // the copy starts idle, and Angre tur only works in the original.
   forkThread(sourceId: string, title: string): Thread {
     const source = this.thread(sourceId)!;
-    const copy = this.createThread(source.projectId, source.mode, source.modelId, { title });
+    const copy = this.createThread(source.projectId, source.mode, source.modelId, { title, engineId: source.engineId });
     if (source.chatProjectId) this.setThreadChatProject(copy.id, source.chatProjectId); // a copy stays in the Chat project
     if (source.temporary) this.markTemporary(copy.id);
     if (source.sectionId) this.setThreadSection(copy.id, source.sectionId); // and in its section
@@ -935,7 +959,7 @@ export class Store {
   // from 1, so the copy starts small. Usage starts again, since the context is new.
   forkFromLast(sourceId: string, title: string): Thread {
     const source = this.thread(sourceId)!;
-    const copy = this.createThread(source.projectId, source.mode, source.modelId, { title });
+    const copy = this.createThread(source.projectId, source.mode, source.modelId, { title, engineId: source.engineId });
     if (source.chatProjectId) this.setThreadChatProject(copy.id, source.chatProjectId); // a copy stays in the Chat project
     if (source.temporary) this.markTemporary(copy.id);
     if (source.sectionId) this.setThreadSection(copy.id, source.sectionId); // and in its section
@@ -1003,7 +1027,34 @@ export class Store {
     this.q("UPDATE threads SET updated_at = ? WHERE id = ?").run(Date.now(), id);
   }
 
+  listCheckpoints(threadId: string): TurnCheckpoint[] {
+    return this.q(`SELECT turn_id AS turnId, thread_id AS threadId, ref, created_at AS createdAt,
+      file_count AS fileCount, summary FROM turn_checkpoints WHERE thread_id = ?
+      ORDER BY created_at DESC, rowid DESC`).all(threadId).map((row) => {
+      const { summary, ...checkpoint } = row as unknown as Omit<TurnCheckpoint, "summary"> & { summary: string | null };
+      return summary === null ? checkpoint : { ...checkpoint, summary };
+    });
+  }
+
+  insertCheckpoint(checkpoint: TurnCheckpoint, projectId: string | null, workspacePath: string): void {
+    const { turnId, threadId, ref, fileCount, summary, createdAt } = checkpoint;
+    this.q(`INSERT INTO turn_checkpoints (turn_id, thread_id, project_id, workspace_path, ref, file_count, summary, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(turnId, threadId, projectId, workspacePath, ref, fileCount, summary ?? null, createdAt);
+  }
+
+  deleteCheckpoints(threadId: string): void {
+    this.q("DELETE FROM turn_checkpoints WHERE thread_id = ?").run(threadId);
+  }
+
+  checkpointThreadDeleted?: (threadId: string, workspacePaths: string[]) => void;
+
+  private pruneCheckpoints(threadId: string): void {
+    const paths = this.q("SELECT DISTINCT workspace_path FROM turn_checkpoints WHERE thread_id = ?").all(threadId) as { workspace_path: string }[];
+    if (paths.length) this.checkpointThreadDeleted?.(threadId, paths.map((row) => row.workspace_path));
+  }
+
   deleteThread(id: string): void {
+    this.pruneCheckpoints(id);
     this.seqs.delete(id);
     this.q("DELETE FROM threads WHERE id = ?").run(id);
   }

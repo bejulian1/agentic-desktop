@@ -28,14 +28,19 @@ import type {
   SecretRequest,
   Thread,
   ThreadRef,
+  TurnCheckpoint,
   ToolStatus,
   Usage,
 } from "../../../shared/protocol.ts";
+import { captureCheckpoint, listCheckpoints, pruneThreadCheckpoints, rewindToCheckpoint, type CheckpointRewind } from "./checkpoints.ts";
+import type { DriverRegistry } from "../drivers/registry.ts";
+import { driverTurnEvents } from "../drivers/turn-events.ts";
+import type { AgentDriver, DriverPrompt, DriverTurnRequest } from "../drivers/types.ts";
 import type { Store, ThreadPatch } from "../db.ts";
 import { HttpError } from "../errors.ts";
 import type { GitWorkspace } from "../git-workspace.ts";
 import type { Schedules } from "../schedules.ts";
-import { guardProjectRoot, LOCAL_PANEL, PathError } from "../paths.ts";
+import { guardProjectRoot, isInside, LOCAL_PANEL, PathError } from "../paths.ts";
 import { ProviderError, type Block, type ImageData, type Message, type Provider, type StopReason, type ToolDef } from "../providers/types.ts";
 import { MAX_ATTACHMENTS, DEFAULT_MAX_STEPS_PER_TURN, agentSettingsOf, modelContextOf } from "../../../shared/protocol.ts";
 import { discoverSkills, renderSkill, SkillChanges, SkillStore, PROJECT_DIRS, type Skill } from "../skills.ts";
@@ -143,7 +148,11 @@ interface Job {
 
 interface ActiveRun {
   runId: string;
-  model: ModelConfig;
+  model?: ModelConfig;
+  driver?: AgentDriver;
+  checkpointPath?: string;
+  dispatchSteering?: () => void;
+  steeringId?: string;
   threadId: string;
   projectId: string | null;
   workspaceId: string | null;
@@ -188,6 +197,8 @@ interface ToolLoop {
 }
 
 export interface RunnerDeps {
+  drivers?: DriverRegistry;
+  checkpointCreated?: (checkpoint: TurnCheckpoint) => void;
   github?: GitHub;
   pullLinked?: (threadId: string) => void;
   uiMods?:UiMods;
@@ -277,6 +288,8 @@ export class Runner {
   private store: Store;
   private log: EventLog;
   private active = new Map<string, ActiveRun>();
+  private rewinds = new Map<string, Promise<CheckpointRewind>>();
+  private checkpointCleanup = new Set<Promise<void>>();
   private pendingSecretCleanup = new Set<RunSecrets>();
   // Agent messages queued behind user work reserve one of the project's collaboration slots.
   private agentQueueSlots = new Set<string>();
@@ -307,6 +320,9 @@ export class Runner {
     });
     this.store.pendingQuestions = (id) => this.userInputs.count(id) + this.secretInputs.count(id);
     this.store.isRunning = (id) => this.active.has(id);
+    this.store.checkpointThreadDeleted = (threadId, folders) => {
+      for (const folder of folders) this.pruneCheckpoints(folder, threadId);
+    };
     this.store.pendingApprovals = (id) => [...this.approvals.values()].filter((a) => a.threadId === id).length;
     this.memories = new Memories(deps.config.globalDir, deps.dataDir);
     this.chatMemories = new Memories(path.join(deps.config.globalDir, "chat"), deps.dataDir);
@@ -369,18 +385,24 @@ export class Runner {
     if (!thread) throw new HttpError(404, "Fant ikke tråden");
     if (this.closing) throw new HttpError(503, "Serveren stopper");
     const job = this.buildJob(thread, input);
-    this.resolveModel(modelId ? { ...thread, modelId } : thread);
+    this.assertCheckpointIdle(thread);
+    if (this.externalDriver(thread)) {
+      if (job.kind !== "message" || input.review || input.skill) throw new HttpError(400, "Ugyldig modus");
+    } else this.resolveModel(modelId ? { ...thread, modelId } : thread);
     const contextKey = this.contextKey(thread);
     job.contextKey = contextKey;
     return () => {
       const current = this.store.thread(threadId);
       if (!current) throw new HttpError(404, "Fant ikke tråden");
       if (this.closing) throw new HttpError(503, "Serveren stopper");
+      this.assertCheckpointIdle(current);
       if (this.contextKey(current) !== contextKey) throw new HttpError(409, "Chat-konteksten er endret. Send meldingen på nytt.");
       if (this.active.has(threadId) || this.store.queuedJobs<Job>(threadId).length) {
         // Peers wait their turn; children may reply to the active coordinator at its next step.
         const ancestorReply = this.active.has(threadId) && !!input.from && this.isAncestorReply(input.from.threadId, current);
-        const steer = job.kind === "message" && (ancestorReply || (!input.from && (input.steer ?? this.store.settings().busyMessages === "steer")));
+        const driver = this.active.get(threadId)?.driver;
+        const steer = (!driver || !!driver.steer && driver.capabilities.steer) && job.kind === "message" &&
+          (ancestorReply || (!input.from && (input.steer ?? this.store.settings().busyMessages === "steer")));
         if (steer) job.steer = true;
         this.store.enqueue(threadId, job.id, job);
         if (job.from && !ancestorReply) this.agentQueueSlots.add(threadId);
@@ -399,6 +421,9 @@ export class Runner {
   // The toggle on a queued message: into the running turn, or back to waiting for it to end.
   setSteer(threadId: string, messageId: string, steer: boolean): { messageId: string; steer: boolean } {
     if (!this.store.thread(threadId)) throw new HttpError(404, "Fant ikke tråden");
+    this.assertSteeringEditable(threadId, messageId);
+    const driver = this.active.get(threadId)?.driver;
+    if (steer && driver && (!driver.capabilities.steer || !driver.steer)) throw new HttpError(409, "Tråden kjører");
     let updated: Job | undefined;
     const found = this.store.updateQueued<Job>(threadId, messageId, (job) => {
       if (job.kind !== "message" || job.from) throw new HttpError(400, "Bare dine egne meldinger kan sendes inn i turen");
@@ -417,6 +442,7 @@ export class Runner {
       this.secretInputs.cancel(threadId);
     }
     for (const notify of [...(this.incomingWaiters.get(threadId) ?? [])]) notify();
+    this.active.get(threadId)?.dispatchSteering?.();
   }
 
   queuedSnapshot(threadId: string) {
@@ -427,6 +453,7 @@ export class Runner {
   }
 
   queuedSideDraft(threadId: string, messageId: string): { thread: Thread; text: string; attachments?: Attachment[] } {
+    this.assertSteeringEditable(threadId, messageId);
     const source = this.store.thread(threadId);
     if (!source) throw new HttpError(404, "Fant ikke tråden");
     const project = this.projectOf(source);
@@ -436,7 +463,7 @@ export class Runner {
       if (item.from) throw new HttpError(400, "Bare dine egne kømeldinger kan flyttes");
       // Both creation and removal are in the store's transaction: no empty orphan thread
       // and no duplicate draft when the runner already consumed the queued message.
-      side = this.store.createThread(source.projectId, source.mode, source.modelId, { title: `Sidechat: ${source.title}`.slice(0, 80), parentThreadId: source.id, origin: "user", permissionCap: source.permissionCap ?? undefined });
+      side = this.store.createThread(source.projectId, source.mode, source.modelId, { title: `Sidechat: ${source.title}`.slice(0, 80), parentThreadId: source.id, origin: "user", permissionCap: source.permissionCap ?? undefined, engineId: source.engineId });
       if (source.chatProjectId) this.store.setThreadChatProject(side.id, source.chatProjectId);
       if (source.temporary) this.store.markTemporary(side.id);
       this.store.updateThread(side.id, { reasoning: source.reasoning, personality: source.personality, ...(source.chatTools ? { chatTools: source.chatTools } : {}) });
@@ -458,6 +485,7 @@ export class Runner {
   }
 
   editQueued(threadId: string, messageId: string, text: string): { messageId: string; text: string } {
+    this.assertSteeringEditable(threadId, messageId);
     if (!this.store.thread(threadId)) throw new HttpError(404, "Fant ikke tråden");
     if (!text.trim() || text.length > 200_000) throw new HttpError(400, "Meldingen må inneholde tekst og være under 200 000 tegn");
     let updated: Job | undefined;
@@ -474,6 +502,7 @@ export class Runner {
   }
 
   removeQueued(threadId: string, messageId: string): { messageId: string; text: string; attachments?: Attachment[] } {
+    this.assertSteeringEditable(threadId, messageId);
     if (!this.store.thread(threadId)) throw new HttpError(404, "Fant ikke tråden");
     const job = this.store.removeQueued<Job>(threadId, messageId, (item) => {
       if (item.from) throw new HttpError(400, "Bare dine egne kømeldinger kan fjernes");
@@ -515,6 +544,8 @@ export class Runner {
     const thread = this.store.thread(threadId);
     if (!thread) throw new HttpError(404, "Fant ikke tråden");
     if (this.active.has(threadId)) throw new HttpError(409, "Tråden kjører");
+    this.assertCheckpointIdle(thread);
+    if (this.externalDriver(thread)) throw new HttpError(400, "Ugyldig modus");
     this.start(thread, { id: randomUUID(), kind: "compact", text: "", modelText: "", chainId: randomUUID() });
   }
 
@@ -1002,6 +1033,7 @@ export class Runner {
   }
 
   private start(thread: Thread, job: Job): void {
+    const driver = this.externalDriver(thread);
     this.prepareChatHistory(thread);
     let heldPrompt: Block[] | undefined;
     if (job.kind !== "compact") {
@@ -1022,13 +1054,22 @@ export class Runner {
     }
     this.store.touchThread(thread.id);
 
-    const model = this.resolveModel(thread);
+    const model = driver ? undefined : this.resolveModel(thread);
+    const modelId = model?.id ?? thread.modelId ?? driver!.id;
+    const answerModel = model ? this.store.answerModel(model) : {
+      modelId, modelName: this.deps.drivers?.listings().find(({ id }) => id === driver!.id)
+        ?.availability?.models.find(({ id }) => id === modelId)?.name ?? driver!.name,
+      providerId: driver!.id, providerName: driver!.name,
+    };
+    const project = this.projectOf(thread);
     const active: ActiveRun = {
       runId: randomUUID(),
       model,
+      driver,
+      checkpointPath: thread.mode === "code" && thread.projectId ? project?.path : undefined,
       threadId: thread.id,
       projectId: thread.projectId,
-      workspaceId: this.projectOf(thread)?.id ?? null,
+      workspaceId: project?.id ?? null,
       turnId: randomUUID(),
       job,
       pendingReceipts: job.kind === "message" && job.modelText && !heldPrompt ? [job.id] : [],
@@ -1045,10 +1086,11 @@ export class Runner {
       ...(heldPrompt ? { heldPrompt } : {}),
     };
     this.active.set(thread.id, active);
-    this.store.createRun({ id: active.runId, threadId: thread.id, modelId: model.id, turnId: active.turnId, startSeq: this.store.lastSeq(thread.id) + 1 });
-    this.log.append(thread.id, { type: "run.started", runId: active.runId, modelId: model.id, model: this.store.answerModel(model) });
+    this.deps.drivers?.markRunActive(driver?.id ?? "direct", thread.id);
+    this.store.createRun({ id: active.runId, threadId: thread.id, modelId, turnId: active.turnId, startSeq: this.store.lastSeq(thread.id) + 1 });
+    this.log.append(thread.id, { type: "run.started", runId: active.runId, modelId, model: answerModel });
     this.deps.threadChanged(thread.id);
-    void this.execute(active, model);
+    void this.execute(active);
   }
 
   // Round 10 (SPEC 23.8): an empty thread has no title in the UI, so the first message always
@@ -1066,7 +1108,7 @@ export class Runner {
   // Does a user message wait for UserPromptSubmit hooks before it may reach the model? Only one
   // with text for the model (text: what will be appended).
   private promptHeld(thread: Thread, job: Job, text = job.modelText): boolean {
-    return job.kind === "message" && !!text && !(thread.origin === "agent" && thread.planMode) && !!this.deps.hooks?.has("UserPromptSubmit", thread.mode);
+    return (!thread.engineId || thread.engineId === "direct") && job.kind === "message" && !!text && !(thread.origin === "agent" && thread.planMode) && !!this.deps.hooks?.has("UserPromptSubmit", thread.mode);
   }
 
   // UI event only: model choices never add metadata or instructions to model-visible messages.
@@ -1097,10 +1139,178 @@ export class Runner {
     return thread.reasoning ? { ...model, effort: thread.reasoning } : model;
   }
 
-  private async execute(active: ActiveRun, model: ModelConfig): Promise<void> {
+  private externalDriver(thread: Thread): AgentDriver | undefined {
+    if (!thread.engineId || thread.engineId === "direct") return undefined;
+    const driver = this.deps.drivers?.get(thread.engineId);
+    if (!driver || driver.kind === "direct") throw new HttpError(409, "Fant ikke leverandøren");
+    return driver;
+  }
+
+  private assertSteeringEditable(threadId: string, messageId: string): void {
+    if (this.active.get(threadId)?.steeringId === messageId) throw new HttpError(409, "Tråden kjører");
+  }
+
+  private async runExternal(active: ActiveRun, driver: AgentDriver): Promise<void> {
+    const { threadId, turnId, runId, job } = active;
+    const thread = this.store.thread(threadId)!;
+    const project = this.projectOf(thread);
+    if (!project || project.folderMissing) throw new HttpError(409, "Ingen prosjektmappe er valgt");
+    const signal = active.abort.signal;
+    signal.throwIfAborted();
+    const finished = new AbortController();
+    const bridgeSignal = AbortSignal.any([signal, finished.signal]);
+    const scope = { threadId, runId, signal: bridgeSignal, assertCurrent: () => this.assertRunContext(active) };
+    const events = driverTurnEvents({
+      threadId, runId, signal, store: this.store, log: this.log, redact: active.secrets.redact,
+      acknowledge: () => {
+        for (const id of active.pendingReceipts.splice(0)) this.log.append(threadId, { type: "user.received", messageId: id, runId });
+      },
+      outputWriter: (id) => this.outputWriter(active, id),
+      threadChanged: () => this.deps.threadChanged(threadId),
+      usageChanged: () => { if (active.projectId) this.deps.usageChanged(active.projectId); },
+      bridges: {
+        onRequestApproval: ({ title, detail }, id) => this.askApproval(active, id, title, detail, false, undefined, bridgeSignal),
+        onRequestUserInput: (input, callId) => this.userInputs.ask({ ...scope, callId }, input),
+        onRequestSecret: (input) => this.secretInputs.ask({ ...scope, files: active.secrets }, input),
+      },
+    });
+    const request: DriverTurnRequest = {
+      ...this.driverPrompt(job), threadId, runId, turnId, projectId: thread.projectId, cwd: project.path,
+      modelId: thread.modelId, reasoning: thread.reasoning ?? null, planMode: thread.planMode,
+      permissionMode: effectiveMode(project, thread),
+      externalSessionId: thread.externalSessionId ?? null,
+      history: job.modelText ? this.store.messages(threadId).slice(0, -1) : this.store.messages(threadId),
+    };
+    let cancellation: Promise<void> | undefined;
+    const cancel = () => {
+      cancellation ??= Promise.resolve().then(() => driver.cancel?.(threadId)).catch(() => undefined);
+    };
+    let steering: Promise<void> | undefined;
+    signal.addEventListener("abort", cancel, { once: true });
+    try {
+      const turn = driver.startTurn(request, events.sink, signal);
+      if (driver.capabilities.steer && driver.steer) {
+        active.dispatchSteering = () => {
+          steering ??= this.steerExternal(active, driver, bridgeSignal).finally(() => { steering = undefined; });
+        };
+        active.dispatchSteering();
+      }
+      const result = await turn;
+      if (result.externalSessionId !== undefined) events.sink.onExternalSessionId(result.externalSessionId);
+    } finally {
+      active.dispatchSteering = undefined;
+      finished.abort();
+      try { await steering; }
+      finally {
+        await cancellation;
+        signal.removeEventListener("abort", cancel);
+        events.finish();
+      }
+    }
+  }
+
+  private driverPrompt(job: Job): DriverPrompt {
+    return { messageId: job.id, text: job.modelText, attachments: job.attachments, images: job.images };
+  }
+
+  private async steerExternal(active: ActiveRun, driver: AgentDriver, signal: AbortSignal): Promise<void> {
+    const { threadId } = active;
+    while (!signal.aborted) {
+      const job = this.store.queuedJobs<Job>(threadId).find((item) => item.steer);
+      if (!job) return;
+      active.steeringId = job.id;
+      try {
+        await driver.steer!(threadId, this.driverPrompt(job), signal);
+      } catch {
+        if (signal.aborted) return;
+        const waiting = { ...job, steer: false };
+        if (this.store.updateQueued<Job>(threadId, job.id, () => waiting)) this.logQueued(threadId, waiting);
+        continue;
+      } finally {
+        active.steeringId = undefined;
+      }
+      this.store.takeQueued<Job>(threadId, (item) => item.id === job.id);
+      this.log.append(threadId, { type: "user.message", messageId: job.id, text: job.text, ...optional(job), receiptTracked: true });
+      if (job.modelText) this.store.appendMessage(threadId, { role: "user", content: userContent(job.modelText, job) });
+      this.log.append(threadId, { type: "user.received", messageId: job.id, runId: active.runId });
+    }
+  }
+
+  private async checkpoint(active: ActiveRun, phase: "before" | "after"): Promise<boolean> {
+    const { checkpointPath, threadId, turnId } = active;
+    if (!checkpointPath) return false;
+    try {
+      const checkpoint = await captureCheckpoint(checkpointPath, threadId, turnId, undefined, phase);
+      if (!checkpoint) return false;
+      if (!this.store.thread(threadId)) {
+        this.pruneCheckpoints(checkpointPath, threadId);
+        return false;
+      }
+      if (phase === "before") {
+        this.store.insertCheckpoint(checkpoint, active.projectId, checkpointPath);
+        this.deps.checkpointCreated?.(checkpoint);
+      }
+      return true;
+    } catch (error) {
+      console.warn("Git checkpoint failed:", active.secrets.redact.text((error as Error).message));
+      return false;
+    }
+  }
+
+  private pruneCheckpoints(folder: string, threadId: string): void {
+    const cleanup = pruneThreadCheckpoints(folder, threadId).catch((error: Error) => {
+      console.warn("Could not remove Git checkpoints:", error.message);
+    }).finally(() => this.checkpointCleanup.delete(cleanup));
+    this.checkpointCleanup.add(cleanup);
+  }
+
+  get rewindingCheckpoint(): boolean { return this.rewinds.size > 0; }
+
+  private checkpointBusy(thread: Thread): boolean {
+    if (!this.rewinds.size) return false;
+    const folder = this.projectOf(thread)?.path;
+    return !!folder && [...this.rewinds.keys()].some((other) => isInside(folder, other) || isInside(other, folder));
+  }
+
+  assertCheckpointIdle(thread: Thread): void {
+    if (this.checkpointBusy(thread)) throw new HttpError(409, "En Git-handling pågår. Vent til den er ferdig.");
+  }
+
+  async rewindCheckpoint(thread: Thread, turnId: string): Promise<CheckpointRewind> {
+    if (this.closing) throw new HttpError(503, "Serveren stopper");
+    if (this.isRunning(thread.id)) throw new HttpError(409, "Tråden kjører");
+    const checkpoint = listCheckpoints(this.store, thread.id).find((item) => item.turnId === turnId);
+    if (!checkpoint) throw new HttpError(404, "Fant ikke turen");
+    const project = this.projectOf(thread);
+    if (!project || project.folderMissing) throw new HttpError(409, "Prosjektmappen mangler");
+    const folder = project.path;
+    this.assertCheckpointIdle(thread);
+    if (this.deps.gitWorkspace?.().busy) throw new HttpError(409, "En Git-handling pågår. Vent til den er ferdig.");
+    if ([...this.active.values()].some(({ checkpointPath }) =>
+      checkpointPath && (isInside(folder, checkpointPath) || isInside(checkpointPath, folder)))) {
+      throw new HttpError(409, "En tråd kjører i prosjektet");
+    }
+    const rewind = rewindToCheckpoint(folder, checkpoint.ref);
+    this.rewinds.set(folder, rewind);
+    try {
+      const result = await rewind;
+      if (thread.projectId) this.deps.filesChanged(thread.projectId, [...result.restoredFiles, ...result.removedFiles]);
+      return result;
+    } catch (error) {
+      throw new HttpError(409, String(error instanceof Error ? error.message : error));
+    } finally {
+      const waiting = this.store.threads().filter((candidate) =>
+        this.store.hasQueued(candidate.id) && this.checkpointBusy(candidate));
+      this.rewinds.delete(folder);
+      for (const candidate of waiting) this.startNext(candidate);
+    }
+  }
+
+  private async execute(active: ActiveRun): Promise<void> {
     const { threadId, runId } = active;
     let status: RunStatus = "done";
     let error: string | undefined;
+    const checkpoint = active.checkpointPath && await this.checkpoint(active, "before");
     try {
       if (active.heldPrompt && !(await this.submitPrompt(active, this.store.thread(threadId)!, active.job, active.heldPrompt))) {
         active.promptBlocked = true;
@@ -1108,10 +1318,12 @@ export class Runner {
       }
       this.assertRunContext(active);
       if (active.job.contextKey && active.job.contextKey !== active.contextKey) throw new HttpError(409, "Meldingens Chat-kontekst er endret. Send meldingen på nytt.");
+      if (active.checkpointPath) active.abort.signal.throwIfAborted();
       if (active.promptBlocked) active.abort.signal.throwIfAborted();
-      else if (active.job.kind === "message") await this.loop(active, model);
+      else if (active.driver) await this.runExternal(active, active.driver);
+      else if (active.job.kind === "message") await this.loop(active, active.model!);
       else if (active.job.kind === "shell") await this.runShell(active);
-      else await this.compactNow(active, model);
+      else await this.compactNow(active, active.model!);
     } catch (err) {
       if (active.abort.signal.aborted) {
         status = active.shuttingDown ? "interrupted" : "stopped";
@@ -1120,16 +1332,19 @@ export class Runner {
         error = active.secrets.redact.text((err as Error).message || "Ukjent feil");
       }
     }
+    let secretsCleaned = false;
     // Stop hooks, before the run ends, so Stop in the app still reaches them. Not after a stop
     // by the user, a shutdown, or a message a hook kept from the model.
     try {
-      if (active.job.kind === "message" && !active.promptBlocked && (status === "done" || status === "error")) await this.stopHooks(active, status, error);
+      if (!active.driver && active.job.kind === "message" && !active.promptBlocked && (status === "done" || status === "error")) await this.stopHooks(active, status, error);
     } finally {
-      if (!active.secrets.cleanup()) {
+      secretsCleaned = active.secrets.cleanup();
+      if (!secretsCleaned) {
         this.pendingSecretCleanup.add(active.secrets);
         console.error("Kunne ikke slette midlertidige filer for en privat forespørsel.");
       }
     }
+    if (checkpoint && secretsCleaned) await this.checkpoint(active, "after");
     if (active.abort.signal.aborted) {
       status = active.shuttingDown ? "interrupted" : "stopped";
       error = undefined;
@@ -1155,6 +1370,7 @@ export class Runner {
       }
     }
     this.active.delete(threadId);
+    this.deps.drivers?.markRunInactive(active.driver?.id ?? "direct", threadId);
     // Helpers still working after their root finishes share the same message budget.
     if (![...this.active.values()].some((run) => run.job.chainId === active.job.chainId)) this.collab.release(active.job.chainId);
     try {this.deps.uiMods?.finish(threadId,status==="done");}catch(error){console.warn("Kunne ikke laste mod etter tur:",(error as Error).message);}
@@ -1183,7 +1399,7 @@ export class Runner {
   }
 
   private startNext(thread: Thread): void {
-    if (this.closing || this.active.has(thread.id)) return;
+    if (this.closing || this.active.has(thread.id) || this.checkpointBusy(thread)) return;
     if (thread.archived) { this.stop(thread.id); return; }
     const next = this.store.queuedJobs<Job>(thread.id)[0];
     if (!next) {
@@ -1836,7 +2052,7 @@ export class Runner {
     if (!tool || problem) return rejectInvalid(problem!);
 
     const requestedModel = call.name === "thread_create" ? call.input?.model : undefined;
-    const selected = call.name === "thread_create" ? this.collab.modelChoice(requestedModel, active.model.id) : undefined;
+    const selected = call.name === "thread_create" ? this.collab.modelChoice(requestedModel, active.model!.id) : undefined;
     if (selected && "text" in selected) return rejectInvalid(selected.text);
     const destination = (model: ModelConfig | undefined) => {
       const provider = model && this.store.provider(model.providerId);
@@ -1845,8 +2061,8 @@ export class Runner {
     // A model ID that is not configured yet, on the running provider: saved when the helper starts.
     const draft = selected && "draft" in selected ? selected as DraftModel : undefined;
     const target = destination(selected);
-    const crossProvider = selected && selected.providerId !== active.model.providerId ? this.store.provider(selected.providerId) : undefined;
-    if (selected && requestedModel === undefined && (selected.model !== active.model.model || crossProvider)) {
+    const crossProvider = selected && selected.providerId !== active.model!.providerId ? this.store.provider(selected.providerId) : undefined;
+    if (selected && requestedModel === undefined && (selected.model !== active.model!.model || crossProvider)) {
       return rejectInvalid("Modellen i den aktive kjøringen er endret. Velg hvilken modell hjelperen skal bruke.");
     }
     if (selected) call.input = { ...call.input, model: draft ? draft.model : selected.id };
@@ -1886,7 +2102,7 @@ export class Runner {
           ? browserWeb(this.deps.web, undefined)
           : undefined,
       memories: this.memoriesOn() ? this.memories : undefined,
-      modelId: active.model.id,
+      modelId: active.model!.id,
       maxResultChars: resultBudget(active.model),
       github,
       githubAllowed: github && (() => {
@@ -2225,20 +2441,21 @@ export class Runner {
     return id;
   }
 
-  private askApproval(active: ActiveRun, callId: string, title: string, detail: string, canAllowAlways: boolean, allowAlways?: string): Promise<ApprovalDecision | "cancelled"> {
-    const { threadId, runId, abort } = active;
+  private askApproval(active: ActiveRun, callId: string, title: string, detail: string, canAllowAlways: boolean, allowAlways?: string, signal = active.abort.signal): Promise<ApprovalDecision | "cancelled"> {
+    const { threadId, runId } = active;
+    if (signal.aborted) return Promise.resolve("cancelled");
     const approvalId = randomUUID();
     this.log.append(threadId, { type: "approval.requested", runId, approvalId, callId, title, detail, canAllowAlways, ...(allowAlways ? { allowAlways } : {}) });
     return new Promise((resolve) => {
       const settle = (decision: ApprovalDecision | "cancelled") => {
-        abort.signal.removeEventListener("abort", onAbort);
+        signal.removeEventListener("abort", onAbort);
         this.approvals.delete(approvalId);
         this.log.append(threadId, { type: "approval.resolved", runId, approvalId, decision: decision === "cancelled" ? "deny" : decision });
         this.deps.threadChanged(threadId);
         resolve(decision);
       };
       const onAbort = () => settle("cancelled");
-      abort.signal.addEventListener("abort", onAbort, { once: true });
+      signal.addEventListener("abort", onAbort, { once: true });
       this.approvals.set(approvalId, { threadId, settle });
       this.deps.threadChanged(threadId);
     });
@@ -2487,6 +2704,8 @@ export class Runner {
       run.abort.abort(new DOMException("Serveren stopper", "AbortError"));
     }
     while (this.active.size) await new Promise((resolve) => setTimeout(resolve, 10));
+    await Promise.allSettled(this.rewinds.values());
+    await Promise.all(this.checkpointCleanup);
     this.log.flushAll();
     for (const files of this.pendingSecretCleanup) {
       if (files.cleanup()) this.pendingSecretCleanup.delete(files);
