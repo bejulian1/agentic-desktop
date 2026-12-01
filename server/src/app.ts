@@ -491,8 +491,9 @@ async function startAppWithClaim(
       clearTimeout(sweepAgain);
       threadInbox.close();
       projectScripts.close();
-      updates.close();
+      const updatesClosed = updates.close();
       await cleanup(() => api.close());
+      await cleanup(() => updatesClosed);
       await cleanup(() => security.removeTokenFile());
       await cleanup(() => servers.close());
       await cleanup(() => hooks.close());

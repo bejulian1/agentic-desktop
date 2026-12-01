@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { UPDATE_LOG_LIMIT, type UpdateItemStatus } from "../../shared/protocol.ts";
 import { DriverRegistry } from "../src/drivers/registry.ts";
+import { runHarnessCommand } from "../src/updates/harness-process.ts";
 import { managedHarnessPrefix } from "../src/updates/npm-harness.ts";
-import { UpdateRegistry } from "../src/updates/registry.ts";
+import { UpdateRegistry, updateError } from "../src/updates/registry.ts";
 import { startHarness, tempDir, until } from "./helpers.ts";
 
 function stub(file: string, script: string) {
@@ -35,7 +36,12 @@ test("app and installed harnesses check together, apply concurrently and retain 
   const binaryVersion = path.join(home, "opencode-version");
   const opencode = path.join(home, ".opencode", "bin", "opencode");
   writeFileSync(binaryVersion, "1.9.0");
-  stub(path.join(bin, "pi"), 'console.log("Pi v1.9.0")');
+  // Installed under the name Pi was published as before. The manifest gives the version; this CLI prints none.
+  const legacyPi = path.join(home, "lib", "node_modules", "@mariozechner", "pi-coding-agent");
+  stub(path.join(legacyPi, "dist", "cli.js"), "process.exitCode = 1");
+  writeFileSync(path.join(legacyPi, "package.json"), JSON.stringify({ name: "@mariozechner/pi-coding-agent", version: "1.9.0" }));
+  mkdirSync(bin, { recursive: true });
+  symlinkSync(path.join(legacyPi, "dist", "cli.js"), path.join(bin, "pi"));
   stub(opencode, `
     const fs = require("node:fs");
     const args = process.argv.slice(2);
@@ -69,7 +75,7 @@ test("app and installed harnesses check together, apply concurrently and retain 
 
   const releases = new Map([
     ["/app", { tag_name: "v999.0.0" }],
-    ["/npm/@mariozechner/pi-coding-agent/latest", { version: "1.10.0" }],
+    ["/npm/@earendil-works/pi-coding-agent/latest", { version: "1.10.0" }],
     ["/github/repos/anomalyco/opencode/releases/latest", { tag_name: "v1.10.0" }],
   ]);
   const requests: string[] = [];
@@ -144,7 +150,7 @@ test("app and installed harnesses check together, apply concurrently and retain 
   const args: string[] = JSON.parse(readFileSync(upgradeArgs, "utf8"));
   assert.deepEqual(args.slice(0, 4), ["install", "--global", "--prefix", prefix]);
   assert.equal(args[args.indexOf("--registry") + 1], origin + "/npm/");
-  assert.equal(args.at(-1), "@mariozechner/pi-coding-agent@latest");
+  assert.equal(args.at(-1), "@earendil-works/pi-coding-agent@latest");
   assert.equal(updated.get("pi")?.logs?.length, UPDATE_LOG_LIMIT);
   assert.equal(updated.get("pi")?.logs?.[0], "line 17");
   assert.equal(updated.get("pi")?.logs?.at(-1), "Pi updated");
@@ -188,6 +194,7 @@ test("update queue caps concurrency across requests and defers drivers active at
   const batch = registry.updateMany(["a", "b", "c", "busy"]);
   const other = registry.updateMany(["other"]);
   assert.deepEqual([...runningUpdates.keys()], ["a", "b", "c"]);
+  assert.deepEqual(["a", "busy", "other", "unknown"].map((id) => registry.isUpdating(id)), [true, true, true, false]);
   await assert.rejects(registry.updateMany(["busy"]), { status: 409 });
   drivers.markRunActive("busy", "thread");
   runningUpdates.get("a")!();
@@ -197,6 +204,7 @@ test("update queue caps concurrency across requests and defers drivers active at
   assert.equal(busy?.status, "skipped");
   assert.equal(busy?.reason, "Hoppet over fordi agenten har en aktiv kjøring");
   assert.equal(busy?.updateAvailable, true);
+  assert.deepEqual(["a", "busy", "other"].map((id) => registry.isUpdating(id)), [false, false, true]);
   assert.equal(drivers.activeRunsForDriver("busy"), 1);
   for (const finish of runningUpdates.values()) finish();
   await Promise.all([batch, other]);
@@ -210,4 +218,74 @@ test("update queue caps concurrency across requests and defers drivers active at
   const complete = (await retry).find(({ id }) => id === "busy");
   assert.equal(complete?.status, "up-to-date");
   assert.equal(complete?.reason, undefined);
+});
+
+function commandProvider(registry: UpdateRegistry, file: string, cwd: string) {
+  let installed = "1.0.0";
+  registry.register({
+    id: "command", name: "command", kind: "acp",
+    async check() { return { installedVersion: installed, latestVersion: "2.0.0", updateAvailable: installed !== "2.0.0" }; },
+    async update(onLog, signal) {
+      await runHarnessCommand(file, [], { cwd, env: process.env, signal, onLog });
+      installed = "2.0.0";
+    },
+  });
+}
+
+test("an update finishes although its command leaves a process holding the output open", { timeout: 10_000 }, async (t) => {
+  const dir = tempDir(t);
+  const file = path.join(dir, "installer");
+  // Like a lifecycle script that starts a daemon: its own session, the installer's stdout and stderr.
+  stub(file, `
+    const child = require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"],
+      { detached: true, stdio: ["ignore", "inherit", "inherit"] });
+    child.unref();
+    console.log("daemon " + child.pid);
+  `);
+  const lines: string[] = [];
+  const registry = new UpdateRegistry(() => undefined, (_id, line) => lines.push(line));
+  t.after(() => {
+    const pid = Number(lines.find((line) => line.startsWith("daemon "))?.slice(7));
+    if (pid) try { process.kill(pid, "SIGKILL"); } catch { /* Already gone. */ }
+    return registry.close();
+  });
+  commandProvider(registry, file, dir);
+  await registry.checkAll();
+
+  const [item] = await registry.updateMany(["command"]);
+  assert.equal(item.status, "up-to-date");
+  assert.equal(item.installedVersion, "2.0.0");
+  assert.match(item.logs?.[0] ?? "", /^daemon \d+$/);
+});
+
+test("closing the registry stops a running update and waits for its process", { timeout: 10_000 }, async (t) => {
+  const dir = tempDir(t);
+  const file = path.join(dir, "installer");
+  stub(file, `
+    process.on("SIGTERM", () => console.log("still installing"));
+    console.log("pid " + process.pid);
+    setInterval(() => {}, 1000);
+  `);
+  const lines: string[] = [];
+  const registry = new UpdateRegistry(() => undefined, (_id, line) => lines.push(line));
+  t.after(() => registry.close());
+  commandProvider(registry, file, dir);
+  await registry.checkAll();
+
+  const applying = registry.updateMany(["command"]);
+  await until(() => lines.length > 0, "update process started");
+  const pid = Number(lines[0].slice(4));
+  assert.doesNotThrow(() => process.kill(pid, 0));
+  await registry.close();
+  assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+  const [item] = await applying;
+  assert.equal(item.status, "error");
+  assert.equal(item.installedVersion, "1.0.0");
+  await assert.rejects(registry.updateMany(["command"]), { name: "AbortError" });
+});
+
+test("a timed out check or update reports a translatable message", async () => {
+  const error = await new Promise((resolve) => AbortSignal.timeout(1).addEventListener("abort", (event) => resolve((event.target as AbortSignal).reason)));
+  assert.equal(updateError(error), "Tidsavbrudd");
+  assert.equal(updateError(new Error("Harness-kommandoen mislyktes.")), "Harness-kommandoen mislyktes.");
 });

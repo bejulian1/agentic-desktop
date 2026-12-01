@@ -66,6 +66,8 @@ export async function probeVersion(file: string, context: HarnessEnvironment, si
   return versionTag(version);
 }
 
+const EXIT_DRAIN_MS = 1000;
+
 export function runHarnessCommand(file: string, args: string[], options: {
   cwd: string;
   env: NodeJS.ProcessEnv;
@@ -96,15 +98,25 @@ export function runHarnessCommand(file: string, args: string[], options: {
       catch { /* The process can exit just before the signal is delivered. */ }
     };
     let escalation: NodeJS.Timeout | undefined;
+    let drain: NodeJS.Timeout | undefined;
     const abort = () => {
       kill("SIGTERM");
-      escalation = setTimeout(() => kill("SIGKILL"), 1000).unref();
+      escalation = setTimeout(() => kill("SIGKILL"), 1000);
     };
     signal.addEventListener("abort", abort, { once: true });
     child.once("error", reject);
+    // "close" waits for both pipes. A process the command left behind in another session keeps
+    // them open, so the pipes are closed here shortly after the command itself has exited.
+    child.once("exit", () => {
+      drain = setTimeout(() => {
+        child.stdout.destroy();
+        child.stderr.destroy();
+      }, EXIT_DRAIN_MS);
+    });
     child.once("close", (code) => {
       signal.removeEventListener("abort", abort);
       clearTimeout(escalation);
+      clearTimeout(drain);
       if (signal.aborted) {
         kill("SIGKILL");
         reject(signal.reason);

@@ -171,6 +171,26 @@ flow("Oppdateringer viser eksterne agenters status og logg mens de oppdateres", 
     await summary.click();
     socket!.send(JSON.stringify({ type: "updates.log", id: "pi", line: log, sequence: 1 }));
     await piRow.getByText(log, { exact: true }).waitFor();
+
+    // The open log follows new lines, until the reader scrolls up to an earlier one.
+    const output = piRow.locator("pre");
+    const fromEnd = () => output.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+    const lines = (from: number, to: number) => {
+      for (let sequence = from; sequence <= to; sequence++) {
+        socket!.send(JSON.stringify({ type: "updates.log", id: "pi", line: `linje ${sequence}`, sequence }));
+      }
+    };
+    lines(2, 60);
+    await output.getByText("linje 60").waitFor();
+    await waitFor(async () => await fromEnd() < 2, "loggen følger nye linjer");
+    await output.evaluate((el) => new Promise<void>((resolve) => {
+      el.addEventListener("scroll", () => resolve(), { once: true });
+      el.scrollTop = 0;
+    }));
+    assert.ok(await fromEnd() > 24);
+    lines(61, 90);
+    await output.getByText("linje 90").waitFor();
+    assert.equal(await output.evaluate((el) => el.scrollTop), 0);
   } finally {
     finish.resolve();
   }

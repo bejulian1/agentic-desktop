@@ -1,4 +1,4 @@
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { UPDATE_LOG_LIMIT, type ServerMessage, type UpdateItemStatus } from "../../../../shared/protocol";
 import { get, post } from "../../lib/api";
@@ -68,6 +68,17 @@ function AppUpdate(props: { item: UpdateItemStatus }) {
 
 function HarnessUpdate(props: { item: UpdateItemStatus; busy: boolean; update: () => void }) {
   const item = () => props.item;
+  // The log follows new lines until the reader scrolls up to look at earlier ones.
+  let log: HTMLPreElement | undefined;
+  let following = true;
+  const follow = () => {
+    if (log && following) log.scrollTop = log.scrollHeight;
+  };
+  createEffect(() => {
+    void item().logSequence;
+    if (!item().logs?.length) following = true; // A new run starts at the end again.
+    follow();
+  });
   return (
     <div class="update-harness">
       <Row label={item().name} text={
@@ -90,9 +101,13 @@ function HarnessUpdate(props: { item: UpdateItemStatus; busy: boolean; update: (
         {(url) => <div class="update-release"><a href={url()} target="_blank" rel="noopener noreferrer">{t("Åpne utgivelsen")}</a></div>}
       </Show>
       <Show when={item().status === "updating" || item().logs?.length}>
-        <details class="update-release">
+        <details class="update-release" onToggle={follow}>
           <summary>{t("Vis logg")}</summary>
-          <pre class="update-release-notes">{item().logs?.join("\n")}</pre>
+          <pre class="update-release-notes" ref={log}
+            onScroll={(event) => {
+              const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
+              following = scrollHeight - scrollTop - clientHeight < 24;
+            }}>{item().logs?.join("\n")}</pre>
         </details>
       </Show>
     </div>

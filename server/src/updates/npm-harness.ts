@@ -12,6 +12,8 @@ export interface NpmHarness {
   name: string;
   kind: "acp" | "pi";
   packageName: string;
+  /** Names the package was published under before; an install under one of them is updated to packageName. */
+  formerPackageNames?: string[];
   binary: string;
 }
 
@@ -60,7 +62,7 @@ export class NpmHarnessUpdateProvider implements UpdateProvider {
       signal.throwIfAborted();
       try {
         const manifest = JSON.parse(await readFile(path.join(dir, "package.json"), { encoding: "utf8", signal }));
-        if (manifest?.name === this.harness.packageName) return versionTag(manifest.version);
+        if ([this.harness.packageName, ...this.harness.formerPackageNames ?? []].includes(manifest?.name)) return versionTag(manifest.version);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       }

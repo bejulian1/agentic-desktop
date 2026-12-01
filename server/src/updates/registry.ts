@@ -32,8 +32,11 @@ const CHECK_TIMEOUT = 20_000;
 const MAX_CHECKS = 3;
 const MAX_UPDATES = 3;
 const UPDATE_TIMEOUT = 10 * 60_000;
+const CLOSE_TIMEOUT = 5000;
 
-export const updateError = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 500);
+export const updateError = (error: unknown) => (error as Error | undefined)?.name === "TimeoutError"
+  ? sourceText("Tidsavbrudd")
+  : (error instanceof Error ? error.message : String(error)).slice(0, 500);
 
 export class UpdateRegistry {
   private entries = new Map<string, Entry>();
@@ -43,6 +46,7 @@ export class UpdateRegistry {
   private updateQueue: Array<() => void> = [];
   private applying = 0;
   private discovery?: Promise<void>;
+  private pending = new Set<Promise<void>>();
 
   private publish: (items: UpdateItemStatus[]) => void;
   private onLog?: (id: string, line: string, sequence: number) => void;
@@ -90,7 +94,7 @@ export class UpdateRegistry {
   }
 
   async listDiscovered(): Promise<UpdateItemStatus[]> {
-    await (this.discovery ??= this.discoverInstalled());
+    await (this.discovery ??= this.track(this.discoverInstalled()));
     return this.list();
   }
 
@@ -117,7 +121,7 @@ export class UpdateRegistry {
     if (this.shutdown.signal.aborted || entry.updating) return;
     if (entry.check) return entry.check;
     if (!force && entry.item.checkedAt && Date.now() - entry.item.checkedAt < CACHE_TTL) return;
-    entry.check = new Promise<void>((resolve) => {
+    entry.check = this.track(new Promise<void>((resolve) => {
       this.checkQueue.push(() => {
         this.checking++;
         void this.performCheck(entry).finally(() => {
@@ -127,7 +131,7 @@ export class UpdateRegistry {
           this.drainChecks();
         }).catch(() => undefined);
       });
-    });
+    }));
     this.drainChecks();
     return entry.check;
   }
@@ -173,7 +177,7 @@ export class UpdateRegistry {
       if (entry.updating || entry.check || entry.provider.isRunning?.()) throw new HttpError(409, "Oppdateringskilden er i bruk");
     }
     for (const entry of entries) entry.updating = true;
-    const completed = entries.map((entry) => new Promise<void>((resolve) => {
+    const completed = entries.map((entry) => this.track(new Promise<void>((resolve) => {
       this.updateQueue.push(() => {
         this.applying++;
         void this.performUpdate(entry).finally(() => {
@@ -182,7 +186,7 @@ export class UpdateRegistry {
           this.drainUpdates();
         }).catch(() => undefined);
       });
-    }));
+    })));
     this.drainUpdates();
     await Promise.all(completed);
     return this.list();
@@ -224,7 +228,24 @@ export class UpdateRegistry {
     await this.check(entry, true);
   }
 
-  close(): void {
+  /** True while an update of this driver's harness is queued or running. Its files change; do not start a run. */
+  isUpdating(driverId: string): boolean {
+    return [...this.entries.values()].some(({ provider, updating }) => !!updating && provider.driverId === driverId);
+  }
+
+  private track(work: Promise<void>): Promise<void> {
+    this.pending.add(work);
+    void work.finally(() => this.pending.delete(work)).catch(() => undefined);
+    return work;
+  }
+
+  /** Stops checks and updates, and resolves once their processes are gone. */
+  async close(): Promise<void> {
     this.shutdown.abort();
+    // Bounded, so a provider that ignores its signal cannot hold up shutdown.
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<void>((resolve) => { timer = setTimeout(resolve, CLOSE_TIMEOUT); });
+    const settled = async () => { while (this.pending.size) await Promise.allSettled(this.pending); };
+    await Promise.race([settled(), deadline]).finally(() => clearTimeout(timer));
   }
 }
