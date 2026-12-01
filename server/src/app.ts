@@ -36,6 +36,7 @@ import { ProjectWatches } from "./project-watch.ts";
 import { Playtest } from "./playtest.ts";
 import { ProjectScripts } from "./project-scripts.ts";
 import { AppReleaseProvider } from "./updates/app-release.ts";
+import { registerHarnessUpdates } from "./updates/harnesses.ts";
 import { UpdateRegistry } from "./updates/registry.ts";
 import { PreviewServer } from "./preview.ts";
 import { PreviewRuntime } from "./preview-runtime.ts";
@@ -214,9 +215,6 @@ async function startAppWithClaim(
   });
   store.projectThreadSettled = (projectId) => projectScripts.projectSettled(projectId);
   onFail(() => projectScripts.close());
-  const updates = new UpdateRegistry((items) => publish({ type: "updates.changed", items }));
-  onFail(() => updates.close());
-
   // Downloads from the Browser panel, into the folder from Settings or the default one.
   const downloads = new Downloads({
     dir: () => store.settings().downloadDir || defaultDownloadDir(),
@@ -276,6 +274,12 @@ async function startAppWithClaim(
   const drivers = new DriverRegistry();
   drivers.register(new DirectApiDriver(store));
   onFail(() => drivers.closeAll());
+  const updates = new UpdateRegistry(
+    (items) => publish({ type: "updates.changed", items }),
+    (id, line, sequence) => publish({ type: "updates.log", id, line, sequence }),
+    drivers,
+  );
+  onFail(() => updates.close());
   // External probes can take seconds (version checks, auth); never hold up startup for them.
   void drivers.discoverAll().then((available) => publish({ type: "drivers.changed", drivers: available }), () => undefined);
 
@@ -363,6 +367,8 @@ async function startAppWithClaim(
   });
   onFail(() => hub.close());
   updates.register(new AppReleaseProvider(config.webDist));
+  const harnessHome = options.homeDir ?? os.homedir();
+  registerHarnessUpdates(updates, { home: harnessHome, env: () => ({ ...env(), HOME: harnessHome }), secrets: knownSecrets });
   api = new Api({
     drivers,
     github,

@@ -51,12 +51,12 @@ export function parseSha256Sums(text: string): Map<string, string> {
   return sums;
 }
 
-async function boundedText(url: URL, signal: AbortSignal, maxBytes: number, allowed: (url: URL) => boolean): Promise<string> {
+export async function boundedText(url: URL, signal: AbortSignal, maxBytes: number, allowed: (url: URL) => boolean, accept = "application/vnd.github+json, text/plain, application/octet-stream"): Promise<string> {
   for (let redirects = 0; redirects <= 4; redirects++) {
     if (!allowed(url)) throw new Error(sourceText("Ugyldig nedlastingsadresse"));
     const response = await fetch(url, {
       signal, redirect: "manual",
-      headers: { "user-agent": "Agentic-Desktop", accept: "application/vnd.github+json, text/plain, application/octet-stream" },
+      headers: { "user-agent": "Agentic-Desktop", accept },
     });
     if (response.status >= 300 && response.status < 400) {
       const destination = response.headers.get("location");

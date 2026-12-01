@@ -49,15 +49,19 @@ test("release API uses loopback, emits progress, caches checks and opts in to st
     }
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const previous = process.env.AGENTIC_UPDATE_API_URL;
-  process.env.AGENTIC_UPDATE_API_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}/latest`;
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const env = { AGENTIC_UPDATE_API_URL: origin + "/latest", PATH: dataDir, XDG_DATA_HOME: dataDir };
+  const previous = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
+  Object.assign(process.env, env);
   t.after(async () => {
-    if (previous === undefined) delete process.env.AGENTIC_UPDATE_API_URL;
-    else process.env.AGENTIC_UPDATE_API_URL = previous;
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 
-  const h = await startHarness(t, { dataDir });
+  const h = await startHarness(t, { dataDir, homeDir: dataDir });
   const list = (method: string, endpoint: string, body?: object) => h.api<UpdateItemStatus[]>(method, `/api/updates${endpoint}`, body);
   assert.equal((await list("GET", ""))[0].status, "idle");
   assert.equal(indexRequests, 0);
@@ -84,7 +88,7 @@ test("release API uses loopback, emits progress, caches checks and opts in to st
   assert.equal(indexRequests, 2);
   ws.close();
   await h.app.close();
-  const restarted = await startHarness(t, { dataDir });
+  const restarted = await startHarness(t, { dataDir, homeDir: dataDir });
   await until(async () => (await restarted.api<UpdateItemStatus[]>("GET", "/api/updates"))[0].status === "up-to-date", "opt-in startup check", 3000);
   assert.equal(indexRequests, 3);
 });

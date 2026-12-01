@@ -407,6 +407,8 @@ button.setting.search-result:hover { background: var(--hover); }
 .font-pair .select-button { min-width: 140px; }
 @media (max-width: 720px) { .typography-head { flex-direction: column; } .font-pair { justify-content: flex-start; } }
 
+.update-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.update-harness + .update-harness { border-top: 1px solid var(--border); }
 .update-status[data-status="available"] { color: var(--accent-text); }
 .update-status[data-status="error"], .update-error { color: var(--danger); }
 .update-checked { display: block; }

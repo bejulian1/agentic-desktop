@@ -1,15 +1,22 @@
-import type { UpdateItemStatus, UpdateTargetKind } from "../../../shared/protocol.ts";
+import { sourceText } from "../../../shared/i18n.ts";
+import { UPDATE_LOG_LIMIT, type UpdateItemStatus, type UpdateTargetKind } from "../../../shared/protocol.ts";
+import type { DriverRegistry } from "../drivers/registry.ts";
 import { HttpError } from "../errors.ts";
 
-type CheckResult = Pick<UpdateItemStatus, "installedVersion" | "latestVersion" | "updateAvailable" | "releaseUrl" | "releaseNotes" | "assets">;
+export type InstalledHarness = Pick<UpdateItemStatus, "installedVersion" | "canAutoUpdate">;
+type CheckResult = Pick<UpdateItemStatus, "installedVersion" | "latestVersion" | "updateAvailable" | "releaseUrl" | "releaseNotes" | "assets" | "error">
+  & Partial<Pick<UpdateItemStatus, "canAutoUpdate">>;
 
 export interface UpdateProvider {
   id: string;
   kind: UpdateTargetKind;
   name: string;
+  driverId?: string;
   installedVersion?: string | null;
+  canAutoUpdate?: boolean;
+  detectInstalled?(signal: AbortSignal): Promise<InstalledHarness>;
   check(signal: AbortSignal): Promise<CheckResult>;
-  update?(onLog: (text: string) => void, signal: AbortSignal): Promise<void>;
+  update?(onLog: (line: string) => void, signal: AbortSignal): Promise<void | string>;
   isRunning?(): boolean;
 }
 
@@ -23,19 +30,32 @@ interface Entry {
 const CACHE_TTL = 15 * 60_000;
 const CHECK_TIMEOUT = 20_000;
 const MAX_CHECKS = 3;
+const MAX_UPDATES = 3;
+const UPDATE_TIMEOUT = 10 * 60_000;
+
+export const updateError = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 500);
 
 export class UpdateRegistry {
   private entries = new Map<string, Entry>();
   private shutdown = new AbortController();
   private checkQueue: Array<() => void> = [];
   private checking = 0;
+  private updateQueue: Array<() => void> = [];
+  private applying = 0;
+  private discovery?: Promise<void>;
 
   private publish: (items: UpdateItemStatus[]) => void;
-  private onLog?: (id: string, text: string) => void;
+  private onLog?: (id: string, line: string, sequence: number) => void;
+  private drivers?: Pick<DriverRegistry, "activeRunsForDriver">;
 
-  constructor(publish: (items: UpdateItemStatus[]) => void, onLog?: (id: string, text: string) => void) {
+  constructor(
+    publish: (items: UpdateItemStatus[]) => void,
+    onLog?: (id: string, line: string, sequence: number) => void,
+    drivers?: Pick<DriverRegistry, "activeRunsForDriver">,
+  ) {
     this.publish = publish;
     this.onLog = onLog;
+    this.drivers = drivers;
   }
 
   register(provider: UpdateProvider): void {
@@ -47,7 +67,7 @@ export class UpdateRegistry {
   private idle(provider: UpdateProvider, installedVersion = provider.installedVersion ?? null): UpdateItemStatus {
     return {
       id: provider.id, kind: provider.kind, name: provider.name, installedVersion, latestVersion: null,
-      updateAvailable: false, status: "idle", canAutoUpdate: !!provider.update,
+      updateAvailable: false, status: "idle", canAutoUpdate: !!provider.update && (provider.canAutoUpdate ?? true),
     };
   }
 
@@ -67,6 +87,24 @@ export class UpdateRegistry {
   private set(entry: Entry, item: UpdateItemStatus): void {
     entry.item = item;
     this.publish(this.list());
+  }
+
+  async listDiscovered(): Promise<UpdateItemStatus[]> {
+    await (this.discovery ??= this.discoverInstalled());
+    return this.list();
+  }
+
+  private async discoverInstalled(): Promise<void> {
+    await Promise.allSettled([...this.entries.values()].map(async (entry) => {
+      if (!entry.provider.detectInstalled || entry.check || entry.updating || entry.item.checkedAt) return;
+      const initial = entry.item;
+      const signal = AbortSignal.any([this.shutdown.signal, AbortSignal.timeout(CHECK_TIMEOUT)]);
+      const installed = await entry.provider.detectInstalled(signal);
+      // Local discovery must not replace a newer check or update snapshot.
+      if (entry.item === initial && !entry.check && !entry.updating && !signal.aborted && installed.installedVersion) {
+        this.set(entry, { ...initial, ...installed });
+      }
+    }));
   }
 
   async checkAll({ ids, force }: { ids?: string[]; force?: boolean } = {}): Promise<UpdateItemStatus[]> {
@@ -101,14 +139,15 @@ export class UpdateRegistry {
   private async performCheck(entry: Entry): Promise<void> {
     const { provider } = entry;
     if (this.shutdown.signal.aborted) return;
-    this.set(entry, { ...entry.item, status: "checking", error: undefined });
+    this.set(entry, { ...entry.item, status: "checking", error: undefined, reason: undefined });
     try {
       const signal = AbortSignal.any([this.shutdown.signal, AbortSignal.timeout(CHECK_TIMEOUT)]);
       const result = await provider.check(signal);
       signal.throwIfAborted();
       this.set(entry, {
         ...this.idle(provider), ...result, checkedAt: Date.now(),
-        status: result.updateAvailable ? "available" : "up-to-date",
+        logs: entry.item.logs, logSequence: entry.item.logSequence,
+        status: result.error ? "error" : result.updateAvailable ? "available" : result.installedVersion ? "up-to-date" : "idle",
       });
     } catch (error) {
       this.failed(entry, error);
@@ -118,7 +157,7 @@ export class UpdateRegistry {
   private failed(entry: Entry, error: unknown): void {
     this.set(entry, {
       ...entry.item, status: "error", checkedAt: Date.now(),
-      error: (error instanceof Error ? error.message : String(error)).slice(0, 500),
+      error: updateError(error),
     });
   }
 
@@ -126,28 +165,63 @@ export class UpdateRegistry {
     this.shutdown.signal.throwIfAborted();
     const selected = this.select(ids);
     const entries = ids === undefined
-      ? selected.filter(({ item }) => item.canAutoUpdate && item.updateAvailable)
+      ? selected.filter(({ item, updating, check, provider }) => item.kind !== "app" && item.canAutoUpdate && item.updateAvailable &&
+          !updating && !check && !provider.isRunning?.())
       : selected;
     for (const entry of entries) {
-      if (!entry.provider.update) throw new HttpError(409, "Oppdateringskilden krever manuell installasjon");
+      if (!entry.provider.update || !entry.item.canAutoUpdate) throw new HttpError(409, "Oppdateringskilden krever manuell installasjon");
       if (entry.updating || entry.check || entry.provider.isRunning?.()) throw new HttpError(409, "Oppdateringskilden er i bruk");
     }
     for (const entry of entries) entry.updating = true;
-    const completed = await Promise.allSettled(entries.map(async (entry) => {
-      try {
-        this.set(entry, { ...entry.item, status: "updating", error: undefined });
-        await entry.provider.update!((text) => this.onLog?.(entry.provider.id, text), this.shutdown.signal);
-        this.set(entry, this.idle(entry.provider, entry.item.installedVersion));
-        return entry;
-      } catch (error) {
-        this.failed(entry, error);
-        throw error;
-      } finally {
-        entry.updating = undefined;
-      }
+    const completed = entries.map((entry) => new Promise<void>((resolve) => {
+      this.updateQueue.push(() => {
+        this.applying++;
+        void this.performUpdate(entry).finally(() => {
+          this.applying--;
+          resolve();
+          this.drainUpdates();
+        }).catch(() => undefined);
+      });
     }));
-    await Promise.allSettled(completed.map((result) => result.status === "fulfilled" ? this.check(result.value, true) : undefined));
+    this.drainUpdates();
+    await Promise.all(completed);
     return this.list();
+  }
+
+  private drainUpdates(): void {
+    while (this.applying < MAX_UPDATES && this.updateQueue.length) this.updateQueue.shift()!();
+  }
+
+  private async performUpdate(entry: Entry): Promise<void> {
+    const { provider } = entry;
+    try {
+      if (this.shutdown.signal.aborted) return;
+      if (provider.driverId && (this.drivers?.activeRunsForDriver(provider.driverId) ?? 0) > 0) {
+        this.set(entry, {
+          ...entry.item, status: "skipped", error: undefined,
+          reason: sourceText("Hoppet over fordi agenten har en aktiv kjøring"),
+        });
+        return;
+      }
+      this.set(entry, { ...entry.item, status: "updating", error: undefined, reason: undefined, logs: [] });
+      const signal = AbortSignal.any([this.shutdown.signal, AbortSignal.timeout(UPDATE_TIMEOUT)]);
+      const installedVersion = await provider.update!((line) => {
+        if (signal.aborted) return;
+        const sequence = (entry.item.logSequence ?? 0) + 1;
+        line = line.slice(0, 4096);
+        const logs = [...(entry.item.logs ?? []).slice(1 - UPDATE_LOG_LIMIT), line];
+        entry.item = { ...entry.item, logs, logSequence: sequence };
+        this.onLog?.(provider.id, line, sequence);
+      }, signal);
+      signal.throwIfAborted();
+      entry.item = { ...entry.item, installedVersion: installedVersion ?? entry.item.installedVersion };
+    } catch (error) {
+      this.failed(entry, error);
+      return;
+    } finally {
+      entry.updating = undefined;
+    }
+    await this.check(entry, true);
   }
 
   close(): void {

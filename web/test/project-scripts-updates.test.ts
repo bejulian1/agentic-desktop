@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import type { WebSocketRoute } from "playwright-core";
 import type { ProjectScriptsSnapshot, UpdateItemStatus } from "../../shared/protocol.ts";
 import { flow, openProject, waitFor } from "./harness.ts";
 
@@ -89,7 +90,7 @@ flow("Generelt viser sjekkstatus, utgivelsesnotater og SHA-256", async (h) => {
   await page.keyboard.press("Control+,");
   await page.locator(".settings-nav").getByRole("button", { name: "Generelt", exact: true }).click();
   await page.getByText(/v\d+\.\d+\.\d+ \(bygg \d+\)/).first().waitFor();
-  const startup = page.getByRole("switch", { name: "Sjekk etter oppdateringer ved oppstart" });
+  const startup = page.getByRole("switch", { name: "Sjekk for oppdateringer ved oppstart" });
   assert.equal(await startup.isChecked(), false);
   await page.getByRole("button", { name: "Sjekk for oppdateringer" }).click();
   await page.getByText("Ny versjon tilgjengelig", { exact: true }).waitFor();
@@ -101,4 +102,84 @@ flow("Generelt viser sjekkstatus, utgivelsesnotater og SHA-256", async (h) => {
   assert.match(await page.getByRole("link", { name: "Agentic.AppImage" }).getAttribute("href") ?? "", /\.AppImage$/);
   await startup.check();
   await waitFor(async () => (await h.api("GET", "/api/bootstrap")).settings.checkUpdatesOnStartup === true, "oppstartssjekk er lagret");
-}, { env: { AGENTIC_UPDATE_API_URL: "http://127.0.0.1:1/latest" } });
+}, { env: { PATH: "", AGENTIC_UPDATE_API_URL: "http://127.0.0.1:1/latest" } });
+
+flow("Oppdateringer viser eksterne agenters status og logg mens de oppdateres", async (h) => {
+  const { page } = h;
+  let socket: WebSocketRoute | undefined;
+  await page.routeWebSocket(/\/ws\?ticket=/, (route) => {
+    route.connectToServer();
+    socket = route;
+  });
+  const pi: UpdateItemStatus = {
+    id: "pi", kind: "pi", name: "Pi", installedVersion: "1.0.0", latestVersion: "2.0.0",
+    updateAvailable: true, status: "available", canAutoUpdate: true,
+  };
+  const codex: UpdateItemStatus = { ...pi, id: "acp:codex", kind: "acp", name: "Codex" };
+  let items: UpdateItemStatus[] = [pi, codex].map((item) => ({
+    ...item, latestVersion: null, status: "idle", updateAvailable: false,
+  }));
+  await page.route("**/api/updates", (route) => route.fulfill({ json: items }));
+  await page.route("**/api/updates/check", (route) => {
+    assert.equal(route.request().method(), "POST");
+    assert.deepEqual(route.request().postDataJSON(), { force: true });
+    items = [pi, codex];
+    return route.fulfill({ json: items });
+  });
+
+  const finish = Promise.withResolvers<void>();
+  const log = "Installerer Pi 2.0.0";
+  const reason = "Hoppet over fordi agenten har en aktiv kjøring";
+  await page.route("**/api/updates/apply", async (route) => {
+    assert.equal(route.request().method(), "POST");
+    assert.deepEqual(route.request().postDataJSON(), {});
+    items = [{ ...pi, status: "updating", logs: [] }, { ...codex, status: "skipped", reason }];
+    socket!.send(JSON.stringify({ type: "updates.changed", items }));
+    await finish.promise;
+    items = [{ ...pi, installedVersion: "2.0.0", status: "up-to-date", updateAvailable: false, logs: [log], logSequence: 1 }, items[1]];
+    socket!.send(JSON.stringify({ type: "updates.changed", items }));
+    await route.fulfill({ json: items });
+  });
+
+  const openUpdates = async () => {
+    await h.reload();
+    await page.locator('[data-testid="connection"][data-state="online"]').first().waitFor();
+    await page.keyboard.press("Control+,");
+    await page.locator(".settings-nav").getByRole("button", { name: "Generelt", exact: true }).click();
+  };
+
+  await openUpdates();
+  const check = page.getByRole("button", { name: "Sjekk for oppdateringer", exact: true });
+  const apply = page.getByRole("button", { name: "Oppdater alle", exact: true });
+  const piRow = page.locator(".update-harness").filter({ has: page.getByText("Pi", { exact: true }) });
+  const codexRow = page.locator(".update-harness").filter({ has: page.getByText("Codex", { exact: true }) });
+  await piRow.getByText("Ikke sjekket", { exact: true }).waitFor();
+  assert.equal(await apply.count(), 0);
+  await check.click();
+  await piRow.getByRole("status").filter({ hasText: "Ny versjon tilgjengelig" }).waitFor();
+  await codexRow.getByRole("status").filter({ hasText: "Ny versjon tilgjengelig" }).waitFor();
+  await piRow.getByText("1.0.0", { exact: true }).waitFor();
+  await piRow.getByText("2.0.0", { exact: true }).waitFor();
+  assert.ok(await piRow.getByRole("button", { name: "Oppdater", exact: true }).isEnabled());
+  assert.ok(await apply.isEnabled());
+
+  const summary = piRow.getByText("Vis logg", { exact: true });
+  try {
+    await apply.click();
+    await piRow.getByText("Oppdaterer …", { exact: true }).waitFor();
+    await codexRow.getByText(reason, { exact: true }).waitFor();
+    await summary.click();
+    socket!.send(JSON.stringify({ type: "updates.log", id: "pi", line: log, sequence: 1 }));
+    await piRow.getByText(log, { exact: true }).waitFor();
+  } finally {
+    finish.resolve();
+  }
+  await piRow.getByRole("status").filter({ hasText: "Oppdatert" }).waitFor();
+  assert.ok(await piRow.getByText(log, { exact: true }).isVisible());
+  await summary.click();
+  assert.equal(await piRow.getByText(log, { exact: true }).isVisible(), false);
+
+  await openUpdates();
+  await summary.click();
+  await piRow.getByText(log, { exact: true }).waitFor();
+}, { env: { PATH: "", AGENTIC_UPDATE_API_URL: "http://127.0.0.1:1/latest" } });

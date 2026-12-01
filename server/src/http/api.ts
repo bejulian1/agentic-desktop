@@ -817,7 +817,7 @@ export class Api {
     this.route("POST", "/api/projects/:id/scripts/:scriptId/run", ({ params, body }) => projectScripts.run(this.project(params.id), params.scriptId, body.repoHash));
     this.route("POST", "/api/projects/:id/scripts/:scriptId/stop", ({ params }) => projectScripts.stop(this.project(params.id).id, params.scriptId));
 
-    this.route("GET", "/api/updates", () => updates.list());
+    this.route("GET", "/api/updates", () => updates.listDiscovered());
     this.route("POST", "/api/updates/check", ({ body }) => {
       if (body.force !== undefined && typeof body.force !== "boolean") throw new HttpError(400, "Ugyldig force");
       return updates.checkAll({ ids: updateIds(body.ids), force: body.force });
