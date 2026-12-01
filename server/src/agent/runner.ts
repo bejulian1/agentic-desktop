@@ -1,5 +1,6 @@
 import { sourceText } from "../../../shared/i18n.ts";
 import { requestUserInputTool, UserInputs } from "./user-input.ts";
+import { RunSecrets, SecretInputs, SECRET_CANCELLED } from "./secret-input.ts";
 import {uiModTool} from "./ui-mod-tool.ts";
 import type {UiMods} from "../ui-mods.ts";
 import {chatFileTools} from './chat-files.ts';
@@ -24,6 +25,7 @@ import type {
   ModelConfig,
   Project,
   RunStatus,
+  SecretRequest,
   Thread,
   ThreadRef,
   ToolStatus,
@@ -155,6 +157,7 @@ interface ActiveRun {
   chatMemoryTexts: string[] | null; // accepted user messages actually consumed by this Chat turn
   contextKey: string;
   abort: AbortController;
+  secrets: RunSecrets;
   shuttingDown: boolean;
   modDeclined?:boolean;
   heldPrompt?: Block[]; // the first message, kept out of history until UserPromptSubmit hooks have run
@@ -213,6 +216,7 @@ export interface RunnerDeps {
   knownSecrets?: () => string[];
   env: () => Record<string, string>;
   threadChanged: (threadId: string) => void;
+  secretRequestsChanged: (requests: SecretRequest[]) => void;
   filesChanged: (projectId: string, paths: string[]) => void;
   usageChanged: (projectId: string) => void;
   web?: WebReader; // round 13: the app's browser, for web search and reading pages
@@ -268,10 +272,12 @@ const HELD_TITLES = ["Melding stoppet av hook", "Melding ikke sendt"];
 
 export class Runner {
   readonly userInputs: UserInputs;
+  readonly secretInputs: SecretInputs;
   private deps: RunnerDeps;
   private store: Store;
   private log: EventLog;
   private active = new Map<string, ActiveRun>();
+  private pendingSecretCleanup = new Set<RunSecrets>();
   // Agent messages queued behind user work reserve one of the project's collaboration slots.
   private agentQueueSlots = new Set<string>();
   private approvals = new Map<string, PendingApproval>();
@@ -294,7 +300,12 @@ export class Runner {
     this.store = deps.store;
     this.log = deps.log;
     this.userInputs = new UserInputs(this.log, deps.threadChanged);
-    this.store.pendingQuestions = (id) => this.userInputs.count(id);
+    // A private card waits for the user like a question, so the thread reads «Venter på deg».
+    this.secretInputs = new SecretInputs((requests, threadId) => {
+      deps.secretRequestsChanged(requests);
+      deps.threadChanged(threadId);
+    });
+    this.store.pendingQuestions = (id) => this.userInputs.count(id) + this.secretInputs.count(id);
     this.store.isRunning = (id) => this.active.has(id);
     this.store.pendingApprovals = (id) => [...this.approvals.values()].filter((a) => a.threadId === id).length;
     this.memories = new Memories(deps.config.globalDir, deps.dataDir);
@@ -401,7 +412,10 @@ export class Runner {
   }
 
   private notifySteering(threadId: string, fromUser: boolean): void {
-    if (fromUser) this.userInputs.cancelForSteering(threadId);
+    if (fromUser) {
+      this.userInputs.cancelForSteering(threadId);
+      this.secretInputs.cancel(threadId);
+    }
     for (const notify of [...(this.incomingWaiters.get(threadId) ?? [])]) notify();
   }
 
@@ -1023,6 +1037,7 @@ export class Runner {
       chatMemoryTexts: thread.mode === "chat" ? (job.kind === "message" && !job.from && job.modelText ? [job.text] : []) : null,
       contextKey: this.contextKey(thread),
       abort: new AbortController(),
+      secrets: new RunSecrets(),
       shuttingDown: false,
       recentCalls: [],
       toolErrors: 0,
@@ -1102,12 +1117,19 @@ export class Runner {
         status = active.shuttingDown ? "interrupted" : "stopped";
       } else {
         status = "error";
-        error = (err as Error).message || "Ukjent feil";
+        error = active.secrets.redact.text((err as Error).message || "Ukjent feil");
       }
     }
     // Stop hooks, before the run ends, so Stop in the app still reaches them. Not after a stop
     // by the user, a shutdown, or a message a hook kept from the model.
-    if (active.job.kind === "message" && !active.promptBlocked && (status === "done" || status === "error")) await this.stopHooks(active, status, error);
+    try {
+      if (active.job.kind === "message" && !active.promptBlocked && (status === "done" || status === "error")) await this.stopHooks(active, status, error);
+    } finally {
+      if (!active.secrets.cleanup()) {
+        this.pendingSecretCleanup.add(active.secrets);
+        console.error("Kunne ikke slette midlertidige filer for en privat forespørsel.");
+      }
+    }
     if (active.abort.signal.aborted) {
       status = active.shuttingDown ? "interrupted" : "stopped";
       error = undefined;
@@ -1513,7 +1535,7 @@ export class Runner {
           for (const call of calls.slice(j)) this.addToolResult(threadId, call.id, INVALID_CALLS_ERROR, true);
           throw new Error(INVALID_CALLS_ERROR);
         }
-        if (group.some((call) => this.toolName(call.name) === "request_user_input") && this.hasUserSteering(threadId)) {
+        if (group.some((call) => ["request_user_input", "request_secret"].includes(this.toolName(call.name) ?? "")) && this.hasUserSteering(threadId)) {
           for (const call of calls.slice(j)) this.addToolResult(threadId, call.id, "Ikke kjørt: brukeren styrte turen. Vurder meldingen før du prøver igjen.", true);
           break;
         }
@@ -1695,7 +1717,7 @@ export class Runner {
             }
             waited += waitMs;
             // The thread says what it waits for, so a long wait is not silent.
-            this.log.append(threadId, { type: "run.retrying", runId, attempt: ++retries, maxAttempts: MAX_RETRIES, waitMs, reason: err.message });
+            this.log.append(threadId, { type: "run.retrying", runId, attempt: ++retries, maxAttempts: MAX_RETRIES, waitMs, reason: active.secrets.redact.text(err.message) });
             await abortable(waitMs, abort.signal);
             continue;
           }
@@ -1760,6 +1782,8 @@ export class Runner {
     const resolved = mcpTool ? mcpTool.def.name : this.toolName(original.name);
     const call: ToolCall = { ...original, name: resolved ?? original.name };
     const tool = mcpTool ?? (resolved ? TOOLS_BY_NAME.get(resolved) : undefined);
+    const secretPrompt = call.name === "request_secret";
+    const cancelledSecret = { text: JSON.stringify(SECRET_CANCELLED) };
     const github = GITHUB_TOOL_NAMES.has(call.name) ? this.deps.github : undefined;
     const githubRevision = github?.agentCredentialRevision;
     const githubAllowed = (thread: Thread) => {
@@ -1767,12 +1791,13 @@ export class Runner {
       const access = this.githubAccess(thread);
       return access !== "off" && (tool?.kind === "read" || access === "read-write");
     };
-    const safeText = (text: string) => github?.redactForAgent(text) ?? text;
-    const safeInput = () => github && call.input !== undefined ? JSON.parse(safeText(JSON.stringify(call.input))) : call.input;
+    const safeText = (text: string) => active.secrets.redact.text(github?.redactForAgent(text) ?? text);
+    const safeInput = () => call.input === undefined ? undefined : JSON.parse(JSON.stringify(call.input, (_key, value) => typeof value === "string" ? safeText(value) : value));
     if (tool && !tool.prepare && !call.parseError && call.input && typeof call.input === "object" && !Array.isArray(call.input)) {
       call.input = coerceArgs(call.input, tool.def.parameters);
     }
     const finish = (status: ToolStatus, result: ToolResult) => {
+      if (!secretPrompt || result.isError) result = { ...result, text: active.secrets.redact.text(result.text) };
       this.log.append(threadId, {
         type: "tool.finished",
         runId,
@@ -1844,6 +1869,14 @@ export class Runner {
       commandTimeoutMs: this.deps.commandTimeoutMs,
       skills: () => skills,
       output: this.outputWriter(active, call.id),
+      redact: active.secrets.redact,
+      requestSecret: (input) => {
+        if (this.hasUserSteering(threadId)) return Promise.resolve(SECRET_CANCELLED);
+        return this.secretInputs.ask({ threadId, signal: abort.signal, files: active.secrets, assertCurrent: () => {
+          this.assertRunContext(active);
+          if (this.active.get(threadId) !== active || this.store.thread(threadId)?.archived) throw new Error("Kjøringen kan ikke lenger ta imot svar.");
+        } }, input);
+      },
       filesChanged: (paths) => { if (!thread.worktreePath) this.deps.filesChanged(project.id, paths); },
       saveScreenshot: (png) => this.saveScreenshot(png),
       web: call.name === "web_search"
@@ -1884,7 +1917,8 @@ export class Runner {
       }
     }
     active.mistakes = 0;
-    const loop = this.trackToolCall(active, call.name, call.input);
+    // The private card already requires a fresh decision from the user every time.
+    const loop = secretPrompt ? undefined : this.trackToolCall(active, call.name, call.input);
     const summary = safeText(tool.summary(call.input, ctx));
     const local = project.id === LOCAL_PANEL ? this.localRules() : undefined;
     const decision = decide(tool, call.input, project, thread, this.store, this.deps.dataDir, local && { isAllowed: (kind, value) => local.has(`${kind}:${value}`) });
@@ -1927,7 +1961,7 @@ export class Runner {
 
     // The user's PreToolUse hooks, after the app's own approval.
     const blocked = await this.preToolHooks(active, thread, call);
-    if (abort.signal.aborted) return finish("cancelled", { text: "Avbrutt av brukeren.", isError: true });
+    if (abort.signal.aborted) return finish("cancelled", secretPrompt ? cancelledSecret : { text: "Avbrutt av brukeren.", isError: true });
     if (blocked) return finish("denied", blocked);
     const currentThread = this.store.thread(threadId)!;
     if (currentThread.planMode && !READ_ONLY_TOOLS.has(call.name)) {
@@ -1961,17 +1995,24 @@ export class Runner {
       // Local commands and clones stop their process groups and finish cleanup on cancellation.
       // Other tools, such as a page that never loads, must not hold up Stop.
       const running = tool.run(call.input, ctx);
+      // The prompt handles abort itself. Its private file paths are only for the model's
+      // command, so do not pass its result through user-defined PostToolUse hooks.
+      if (secretPrompt) {
+        const result = await running;
+        if (abort.signal.aborted) return finish("cancelled", cancelledSecret);
+        return finish(result.isError ? "error" : "done", result);
+      }
       const raw = call.name === "run_command" || call.name === "github_repo_clone" || call.name === "thread_create"
         ? await running
         : await Promise.race([running, rejectOnAbort(abort.signal)]);
       // No single result may crowd out the conversation in a small context window.
-      let result = { ...raw, text: clip(raw.text, ctx.maxResultChars) };
+      let result = { ...raw, text: clip(active.secrets.redact.text(raw.text), ctx.maxResultChars) };
       if (abort.signal.aborted) return finish("cancelled", result);
       result = await this.postToolHooks(active, thread, call, result);
       if (abort.signal.aborted) return finish("cancelled", result);
       return finish(result.isError ? "error" : "done", result);
     } catch (err) {
-      if (abort.signal.aborted) return finish("cancelled", { text: "Avbrutt av brukeren.", isError: true });
+      if (abort.signal.aborted) return finish("cancelled", secretPrompt ? cancelledSecret : { text: "Avbrutt av brukeren.", isError: true });
       return finish("error", { text: safeText((err as Error).message || "Verktøyet feilet"), isError: true });
     }
   }
@@ -2082,7 +2123,7 @@ export class Runner {
     const hooks = this.deps.hooks;
     if ((thread.origin === "agent" && thread.planMode) || !hooks?.has(event, thread.mode, toolName)) return undefined;
     const project = this.projectOf(thread);
-    const batch = await hooks.run({ event, mode: thread.mode, threadId: thread.id, cwd: project?.path, signal: active.abort.signal, toolName, payload });
+    const batch = await hooks.run({ event, mode: thread.mode, threadId: thread.id, cwd: project?.path, signal: active.abort.signal, toolName, payload, redact: active.secrets.redact });
     for (const result of batch.results) {
       const effect = result.block !== undefined ? "blocked" : result.feedback ? "feedback" : result.context ? "context" : result.message ? "error" : undefined;
       if (!effect) continue;
@@ -2157,7 +2198,7 @@ export class Runner {
       const last = [...this.store.messages(thread.id)].reverse().find((m) => m.role === "assistant");
       await this.runHooks(active, thread, "Stop", { status, ...(error ? { error } : {}), last_assistant_message: last ? clip(blocksText(last.content), 20_000) : "", stop_hook_active: false });
     } catch (err) {
-      console.error("Stop-hooks:", (err as Error).message);
+      console.error("Stop-hooks:", active.secrets.redact.text((err as Error).message));
     }
   }
 
@@ -2446,6 +2487,10 @@ export class Runner {
     }
     while (this.active.size) await new Promise((resolve) => setTimeout(resolve, 10));
     this.log.flushAll();
+    for (const files of this.pendingSecretCleanup) {
+      if (files.cleanup()) this.pendingSecretCleanup.delete(files);
+    }
+    if (this.pendingSecretCleanup.size) throw new Error("Kunne ikke slette alle midlertidige filer for private forespørsler.");
   }
 }
 

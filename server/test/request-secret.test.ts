@@ -1,0 +1,183 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import path from "node:path";
+import { test, type TestContext } from "node:test";
+import { MAX_SECRET_FIELD_LENGTH, type Bootstrap } from "../../shared/protocol.ts";
+import { RunRedaction } from "../src/agent/redact.ts";
+import { hang, httpError, openaiText, openaiToolCall, sse, startFakeLlm } from "./fake-llm.ts";
+import { ofType, rawRequest, startHarness, tempDir, until, type Harness } from "./helpers.ts";
+
+const prompt = { label: "Testnøkkel", reason: "Koble til en lokal testtjeneste" };
+const value = "test_sec" + "_98 +%@/6543210";
+
+test("redaction handles six maximum-length values and encoded output across chunks", () => {
+  const redact = new RunRedaction();
+  const values = Array.from({ length: 6 }, (_, index) => String.fromCharCode(0x2000 + index).repeat(MAX_SECRET_FIELD_LENGTH));
+  for (const item of values) redact.add(item);
+  assert.equal(redact.text(values.join("")), "[skjult]".repeat(values.length));
+  const stream = redact.stream();
+  const encoded = encodeURIComponent(values[0]);
+  assert.equal(stream(encoded.slice(0, 10)), "");
+  assert.equal(stream(encoded.slice(10)) + stream("", true), "[skjult]");
+});
+
+async function setup(t: TestContext, mode: "ask" | "accept-edits" | "full" = "ask") {
+  const dataDir = tempDir(t);
+  const h = await startHarness(t, { dataDir, homeDir: tempDir(t) });
+  const llm = await startFakeLlm(t);
+  const provider = await h.api("POST", "/api/providers", { kind: "openai-compatible", name: "Lokal test", baseUrl: `${llm.url}/v1`, apiKey: "test" });
+  const model = await h.api("POST", "/api/models", { providerId: provider.id, name: "Lokal test", model: "fake", contextWindow: 100_000 });
+  const project = await h.project(undefined, { permissionMode: mode });
+  const thread = await h.thread(project.id, "code", model.id);
+  return { h, llm, thread, dataDir, base: `/api/threads/${thread.id}` };
+}
+
+async function pending(h: Harness, threadId: string) {
+  let request: NonNullable<Bootstrap["secretRequests"]>[number] | undefined;
+  await until(async () => !!(request = (await h.api<Bootstrap>("GET", "/api/bootstrap")).secretRequests?.find((r) => r.threadId === threadId)), "hemmelig forespørsel");
+  return request!;
+}
+
+test("private multi-field delivery and split shell output stay out of SQLite, WebSocket and model input", async (t) => {
+  const { h, llm, thread, dataDir, base } = await setup(t, "full");
+  const ws = await h.socket();
+  ws.send({ type: "thread.subscribe", threadId: thread.id, after: 0 });
+  const fields = [{ name: "login", label: "Brukernavn", secret: false }, { name: "token", label: "Nøkkel" }];
+  llm.reply(sse(openaiToolCall("request_secret", { ...prompt, url: "https://example.test/setup", fields }, "secret")));
+  let files!: Record<string, string>;
+  let toolResult: unknown;
+  llm.reply((req, res) => {
+    const message = req.body.messages.find((m: { tool_call_id?: string }) => m.tool_call_id === "secret");
+    const result = JSON.parse(message.content);
+    toolResult = result;
+    files = result.files;
+    const command = [
+      `file='${files.token}'`,
+      'head -c 10 "$file"; sleep 0.1; tail -c +11 "$file"',
+      'printf "\\n"; cat "$file" >&2',
+      'base64 -w0 "$file"',
+      `node -e 'process.stdout.write(encodeURIComponent(require("fs").readFileSync(process.argv[1], "utf8")))' "$file"`,
+    ].join("; ");
+    return sse(openaiToolCall("run_command", { command }, "command"))(req, res);
+  });
+  llm.reply(hang());
+
+  await h.api("POST", `${base}/messages`, { text: "Koble til testtjenesten" });
+  const request = await pending(h, thread.id);
+  await ws.waitFor((m) => m.type === "secret.requests" && m.requests.some((item) => item.id === request.id));
+  assert.deepEqual(request.fields, fields);
+  assert.equal(request.url, "https://example.test/setup");
+  const endpoint = `${base}/secret/${request.id}`;
+  const values = { login: "test@example.test", token: value };
+  assert.equal((await rawRequest(h.app.port, "POST", endpoint, { headers: { origin: h.origin } })).status, 401);
+  const other = await h.thread(null, "chat");
+  await assert.rejects(h.api("POST", `/api/threads/${other.id}/secret/${request.id}`, { values }), { status: 404 });
+  await assert.rejects(h.api("POST", endpoint, { values: { token: value } }), { status: 400 });
+  await h.api("POST", endpoint, { values });
+  await assert.rejects(h.api("POST", endpoint, { values }), { status: 404 });
+  await until(() => llm.requests.length >= 3, "redigert kommandoutdata hos testmodellen");
+  assert.deepEqual(Object.keys(toolResult as object).sort(), ["files", "hint", "ok"]);
+  assert.notEqual(files.login, files.token);
+  for (const [name, file] of Object.entries(files)) {
+    assert.ok(path.isAbsolute(file));
+    assert.equal(statSync(file).mode & 0o777, 0o600);
+    assert.equal(readFileSync(file, "utf8"), values[name as keyof typeof values]);
+  }
+  const dir = path.dirname(files.token);
+  assert.equal(path.dirname(files.login), dir);
+  assert.equal(statSync(dir).mode & 0o777, 0o700);
+  const commandOutput = llm.requests[2].body.messages.find((m: { tool_call_id?: string }) => m.tool_call_id === "command").content;
+  assert.equal(commandOutput.match(/\[skjult\]/g)?.length, 4);
+  await h.api("POST", `${base}/stop`);
+  const events = await h.finished(thread.id);
+  assert.equal(ofType(events, "run.finished")[0].status, "stopped");
+  assert.equal(existsSync(dir), false);
+  const streamed = ofType(events, "tool.output").map((event) => event.text).join("");
+  assert.equal(streamed.match(/\[skjult\]/g)?.length, 4);
+  await ws.waitFor((m) => m.type === "thread.event" && m.envelope.threadId === thread.id && m.envelope.event.type === "run.finished");
+  for (const hidden of [value, value.slice(0, 10), value.slice(10), encodeURIComponent(value), Buffer.from(value).toString("base64"), values.login]) {
+    for (const surface of [llm.requests, events, h.app.store.messages(thread.id), ws.received]) {
+      assert.ok(!JSON.stringify(surface).includes(hidden), "verdien skal ikke registreres");
+    }
+    for (const entry of readdirSync(dataDir).filter((name) => name.startsWith("agentic-desktop.db"))) {
+      assert.ok(!readFileSync(path.join(dataDir, entry)).includes(hidden), "verdien skal ikke skrives til SQLite");
+    }
+  }
+});
+
+test("rejects unsafe URLs and duplicate field names, then cleans a single-field file after success in Plan mode", async (t) => {
+  const { h, llm, thread, base } = await setup(t);
+  await h.api("PATCH", base, { planMode: true });
+  llm.reply(sse(openaiToolCall("request_secret", { ...prompt, url: "javascript:alert(1)" }, "script")));
+  llm.reply(sse(openaiToolCall("request_secret", { ...prompt, url: "file:///tmp/example" }, "file-url")));
+  llm.reply(sse(openaiToolCall("request_secret", { ...prompt, fields: [{ name: "dup", label: "Én" }, { name: "dup", label: "To" }] }, "duplicate")));
+  llm.reply(sse(openaiToolCall("request_secret", prompt, "valid")));
+  llm.reply(sse(openaiText("Ferdig.")));
+  await h.api("POST", `${base}/messages`, { text: "Test privat forespørsel" });
+  const request = await pending(h, thread.id);
+  assert.equal(request.url, undefined);
+  await h.api("POST", `${base}/secret/${request.id}`, { values: { value } });
+  const events = await h.finished(thread.id);
+  assert.equal(ofType(events, "run.finished")[0].status, "done");
+  assert.equal(ofType(events, "approval.requested").length, 0);
+  const results = ofType(events, "tool.finished");
+  assert.deepEqual(results.map((result) => result.status), ["error", "error", "error", "done"]);
+  assert.match(results[0].result ?? "", /http-/);
+  assert.match(results[1].result ?? "", /http-/);
+  assert.match(results[2].result ?? "", /unikt feltnavn/);
+  const result = JSON.parse(results[3].result!);
+  assert.deepEqual(Object.keys(result).sort(), ["file", "hint", "ok"]);
+  assert.ok(path.isAbsolute(result.file));
+  assert.equal(existsSync(path.dirname(result.file)), false);
+});
+
+test("a pending request marks the thread as waiting, and declining produces a clean cancellation in Accept edits", async (t) => {
+  const { h, llm, thread, base } = await setup(t, "accept-edits");
+  llm.reply(sse(openaiToolCall("request_secret", prompt, "secret")));
+  llm.reply(sse(openaiText("Avbrutt.")));
+  await h.api("POST", `${base}/messages`, { text: "Be om nøkkel" });
+  const request = await pending(h, thread.id);
+  const waiting = async () => (await h.api<Bootstrap>("GET", "/api/bootstrap")).threads.find(({ id }) => id === thread.id)?.pendingQuestions;
+  assert.equal(await waiting(), 1, "a private card counts as waiting for the user");
+  await h.api("POST", `${base}/secret/${request.id}`, { cancelled: true });
+  const events = await h.finished(thread.id);
+  assert.equal(await waiting(), undefined);
+  assert.equal(ofType(events, "approval.requested").length, 0);
+  assert.deepEqual(JSON.parse(ofType(events, "tool.finished")[0].result!), { ok: false, cancelled: true });
+  assert.deepEqual((await h.api<Bootstrap>("GET", "/api/bootstrap")).secretRequests, []);
+});
+
+test("server shutdown removes delivered files and closes a later pending request", async (t) => {
+  const { h, llm, thread, base } = await setup(t);
+  const ws = await h.socket();
+  llm.reply(sse(openaiToolCall("request_secret", prompt, "first")));
+  llm.reply(sse(openaiToolCall("request_secret", { ...prompt, label: "Neste felt" }, "second")));
+  await h.api("POST", `${base}/messages`, { text: "Be om to verdier" });
+  const first = await pending(h, thread.id);
+  await h.api("POST", `${base}/secret/${first.id}`, { values: { value } });
+  const second = await pending(h, thread.id);
+  assert.notEqual(second.id, first.id);
+  const events = (await h.events(thread.id)).map(({ event }) => event);
+  const file = JSON.parse(ofType(events, "tool.finished")[0].result!).file;
+  assert.equal(readFileSync(file, "utf8"), value);
+  await h.app.close();
+  assert.equal(existsSync(path.dirname(file)), false);
+  const updates = ws.received.filter((message) => message.type === "secret.requests");
+  assert.deepEqual(updates.at(-1)?.requests, []);
+});
+
+test("a failed run redacts its error and removes the temporary files", async (t) => {
+  const { h, llm, thread, base } = await setup(t);
+  llm.reply(sse(openaiToolCall("request_secret", prompt, "secret")));
+  llm.reply(httpError(400, { error: { message: `Uventet felt ${value}` } }));
+  await h.api("POST", `${base}/messages`, { text: "Be om nøkkel" });
+  const request = await pending(h, thread.id);
+  await h.api("POST", `${base}/secret/${request.id}`, { values: { value } });
+  const events = await h.finished(thread.id);
+  const finished = ofType(events, "run.finished")[0];
+  assert.equal(finished.status, "error");
+  assert.match(finished.error ?? "", /Uventet felt \[skjult\]/);
+  assert.ok(!JSON.stringify(events).includes(value));
+  const delivered = JSON.parse(ofType(events, "tool.finished")[0].result!);
+  assert.equal(existsSync(path.dirname(delivered.file)), false);
+});

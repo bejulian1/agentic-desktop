@@ -42,6 +42,7 @@ import {
   type HookTestResult,
 } from "../../shared/hooks.ts";
 import { runCommand } from "./agent/command.ts";
+import type { RunRedaction } from "./agent/redact.ts";
 import { HttpError } from "./errors.ts";
 import { writeAtomic } from "./write-atomic.ts";
 
@@ -78,6 +79,7 @@ export interface HookCall {
   signal: AbortSignal; // the run's own: Stop in the app cancels a running hook
   toolName?: string; // tool events: what the matcher is checked against
   payload: Record<string, unknown>; // the event's own fields for stdin (tool_input, prompt, …)
+  redact?: RunRedaction;
 }
 
 export interface HooksOptions {
@@ -363,7 +365,7 @@ export class Hooks {
       ...(call.toolName ? { AD_HOOK_TOOL_NAME: call.toolName } : {}),
       ...(call.cwd ? { AD_PROJECT_DIR: call.cwd, CLAUDE_PROJECT_DIR: call.cwd } : {}),
     };
-    const done = await runCommand({ command: hook.command, cwd, env, timeoutMs: hook.timeoutSeconds * 1000, signal, input: stdin, onOutput: () => undefined });
+    const done = await runCommand({ command: hook.command, cwd, env, timeoutMs: hook.timeoutSeconds * 1000, signal, input: stdin, onOutput: () => undefined, redact: call.redact });
     const outcome: HookOutcome = done.cancelled ? "cancelled" : done.timedOut ? "timeout" : done.exitCode === 0 ? "ok" : done.exitCode === 2 ? "blocked" : "error";
     const result: HookResult = {
       hook: { id: hook.id, name: hook.name },

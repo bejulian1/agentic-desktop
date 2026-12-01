@@ -63,6 +63,7 @@ export const IconInfo = (p: P) => <Svg {...p}><circle cx="8" cy="8" r="5.75" /><
 export const IconKeyboard = (p: P) => <Svg {...p}><rect x="1.75" y="4" width="12.5" height="8" rx="1.5" /><path d="M4.5 6.75h.01M7 6.75h.01M9.5 6.75h.01M12 6.75h.01M5 9.5h6" /></Svg>;
 export const IconPalette = (p: P) => <Svg {...p}><path d="M8 2.25a5.75 5.75 0 1 0 0 11.5c.9 0 1.25-.6 1.25-1.2 0-.75-.6-1.05-.6-1.8 0-.7.55-1.25 1.25-1.25h1.35a2.5 2.5 0 0 0 2.5-2.5c0-2.65-2.6-4.75-5.75-4.75Z" /><path d="M5 7.25h.01M7.25 5h.01M10.25 5.5h.01" /></Svg>;
 export const IconShield = (p: P) => <Svg {...p}><path d="M8 1.75 13 3.5v4c0 3.25-2.2 5.6-5 6.75C5.2 13.1 3 10.75 3 7.5v-4z" /></Svg>;
+export const IconLock = (p: P) => <Svg {...p}><rect x="3" y="7" width="10" height="7" rx="1.5" /><path d="M5 7V5a3 3 0 0 1 6 0v2m-3 3v1.5" /></Svg>;
 export const IconCpu = (p: P) => <Svg {...p}><rect x="4" y="4" width="8" height="8" rx="1.5" /><path d="M6 1.75V4M10 1.75V4M6 12v2.25M10 12v2.25M1.75 6H4M1.75 10H4M12 6h2.25M12 10h2.25" /></Svg>;
 export const IconUsers = (p: P) => <Svg {...p}><circle cx="6" cy="5.5" r="2.25" /><path d="M1.75 13c.5-2.2 2.1-3.25 4.25-3.25S9.75 10.8 10.25 13" /><path d="M10.5 3.5a2.25 2.25 0 0 1 0 4.25M12 9.9c1.1.45 1.9 1.4 2.25 3.1" /></Svg>;
 export const IconMonitor = (p: P) => <Svg {...p}><rect x="2" y="2.75" width="12" height="8.5" rx="1.5" /><path d="M5.5 13.75h5M8 11.25v2.5" /></Svg>;

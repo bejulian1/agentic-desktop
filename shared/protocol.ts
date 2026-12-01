@@ -1117,10 +1117,31 @@ export interface TurnDiff {
   files: Array<ChangedFile & { before: string | null; after: string | null }>;
 }
 
+export interface SecretFieldSpec {
+  name: string;
+  label: string;
+  placeholder?: string;
+  secret?: boolean;
+}
+
+export interface SecretRequest {
+  id: string;
+  threadId: string;
+  label: string;
+  reason: string;
+  placeholder?: string;
+  url?: string;
+  fields?: SecretFieldSpec[];
+  createdAt: number;
+}
+
+export const MAX_SECRET_FIELD_LENGTH = 16_384;
+
 export interface Bootstrap {
   hostname?: string;
   uiMods?: UiModsState;
   mcp?: McpState; // MCP servers, masked (shared/mcp.ts)
+  secretRequests?: SecretRequest[];
   build: BuildInfo;
   settings: Settings;
   projects: Project[];
@@ -1254,6 +1275,7 @@ export interface BrowserImported {
 // POST   /api/threads/:id/compact           runs compaction now, 409 while a run is active
 // POST   /api/threads/:id/stop
 // POST   /api/threads/:id/questions/:requestId { runId, answers?: UserAnswer[], cancelled?: boolean }
+// POST   /api/threads/:id/secret/:requestId    { values: Record<string, string> } or { cancelled: true }
 //                                            rejects stale runs and replies for another thread.
 // POST   /api/approvals/:id                 { decision: ApprovalDecision }
 //
@@ -1456,6 +1478,7 @@ export type BrowserInput =
 
 export type ServerMessage =
   | {type:"ui-mods.changed";state:UiModsState}
+  | { type: "secret.requests"; requests: SecretRequest[] }
   | { type: "mcp.changed"; state: McpState }
   | { type: "hooks.changed"; state: HooksState }
   | { type: "thread.event"; envelope: ThreadEventEnvelope; historyRevision?: number }

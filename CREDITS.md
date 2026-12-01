@@ -50,6 +50,8 @@ Codex implementerte stolpe- og linjediagrammer i chatmeldinger og kontrollerte s
 
 **Utviklingsgrenen `feat/ask-user`:** Codex implementerte modellverktøyet `request_user_input`/`ask_user`, spørrekort med valg og fritekst, avbrudd og svarruting til riktig kjøring, samt isolerte tester og dokumentasjon.
 
+Codex med GPT 6.2 Sol implementerte `request_secret` i Kode, med maskerte inndatafelt, midlertidig fillevering, maskering av hemmelige verdier i kommandoutdata og isolerte ende-til-ende-tester.
+
 For leverandørkatalogen undersøkte en GPT 6.2 Sol-underagent leverandørenes dokumentasjon og skrev katalogoppføringene. En GPT 6.2 Astra-underagent bygde det søkbare grensesnittet og tilkoblingsflyten. Codex integrerte og kontrollerte adapterne og migreringen av eksisterende oppsett.
 
 For lokale modellservere bidro GPT 6.2 Sol med serverprofiler, oppdagelse av modeller, maskinvarebaserte anbefalinger, oppsett i Innstillinger og integrasjon med den eksisterende agentkjøringen. Codex samlet disse funksjonene i katalogflyten og la til isolerte tester.

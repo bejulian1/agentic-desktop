@@ -149,6 +149,7 @@ export function basePrompt(project: Project | undefined, extras: PromptExtras): 
   ];
   if (!project) parts.push("No project is selected. You can discuss code and answer questions here. The user selects a project folder with the project picker above the message field. Ask the user to select a project only when their task requires reading or changing local files or running project commands; they are already in Kode.");
   parts.push("", USER_TASK_PROMPT);
+  if (tools.includes("request_secret")) parts.push("Use request_secret when the task needs a credential only the user has, such as an API key, login token or password. Ask through the private card, never in chat. Use the returned temporary file only inside the command that needs it, without printing it.");
   const has = (name: string) => tools.includes(name);
   const work: string[] = [];
   if (on(extras, "workflow") && has("read_file")) {

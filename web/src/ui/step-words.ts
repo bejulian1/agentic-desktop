@@ -134,6 +134,7 @@ function resultOf(s: StepFacts): string {
 // [past, present]: «Leste», «Leser».
 const VERBS: Partial<Record<string, string[]>> = {
   get request_user_input() { return [t("Spurte deg"), t("Venter på svaret ditt")]; },
+  get request_secret() { return [t("Ba om en hemmelig verdi"), t("Venter på svaret ditt")]; },
   get ui_mod() { return [t("Tilpasset utseendet"), t("Tilpasser utseendet")]; },
   get create_document() { return [t("Laget fil {target}"), t("Lager fil {target}")]; },
   get run_python() { return [t("Kjørte Python"), t("Kjører Python")]; },
@@ -174,6 +175,7 @@ function targetOf(s: StepFacts): { target: string; mono: boolean } {
   const mono = (target: string) => ({ target, mono: !!target });
   switch (s.tool) {
     case "request_user_input":
+    case "request_secret":
     case "ui_mod":
       return plain("");
     case "create_document":

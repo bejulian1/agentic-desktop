@@ -456,6 +456,7 @@ export class Api {
     this.route("GET", "/api/bootstrap", (): Bootstrap => ({
       uiMods:this.deps.uiMods?.snapshot(),
       mcp: this.deps.mcp?.snapshot(),
+      secretRequests: runner.secretInputs.snapshot(),
       build: loadBuildInfo(this.deps.webDist),
       hostname: hostname(),
       settings: store.settings(),
@@ -1050,6 +1051,12 @@ export class Api {
     this.route("POST", "/api/threads/:id/questions/:requestId", ({ params, body }) => {
       this.thread(params.id);
       runner.userInputs.answer(params.id, params.requestId, body);
+      return { accepted: true };
+    });
+
+    this.route("POST", "/api/threads/:id/secret/:requestId", ({ params, body }) => {
+      this.thread(params.id);
+      runner.secretInputs.answer(params.id, params.requestId, body);
       return { accepted: true };
     });
 
