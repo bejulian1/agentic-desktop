@@ -3,7 +3,7 @@
 // npm test · exit 0». Steps of the same kind in a row are one line, «Leste 6 filer». The style
 // guide for new tools is docs/research/kode-steg.md; keep the two in step.
 import type { ToolStatus, WebSource } from "../../../shared/protocol";
-import { plural, t } from "../lib/i18n";
+import { language, plural, t } from "../lib/i18n";
 
 export type StepKind = "read" | "search" | "web" | "command" | "create" | "edit" | "delete" | "team" | "memory" | "plan" | "skill" | "other";
 
@@ -44,6 +44,43 @@ export function stepKind(s: StepFacts): StepKind {
   if (t === "update_plan") return "plan";
   if (t === "use_skill" || t === "propose_skill") return "skill";
   return "other";
+}
+
+// Looking around without changing anything: reading files and folders, searching, the web, and
+// read-only Git and GitHub lookups. Several of these in a row are one calm line («Utforsket · leste
+// 4 filer, søkte 2 ganger»), whatever their mix. The second half of the names are what other
+// agents (ACP) call the same tools.
+export type ExploreKind = "file" | "dir" | "search" | "web-search" | "web-page" | "git" | "github";
+const EXPLORE: Record<string, ExploreKind> = {
+  read_file: "file", list_dir: "dir", list_files: "dir", glob: "search", search: "search", grep: "search", search_files: "search",
+  web_search: "web-search", web_fetch: "web-page", git_status: "git", git_diff: "git", git_log: "git",
+  github_pr_list: "github", github_pr_read: "github", github_issue_list: "github", github_issue_read: "github", github_ci_logs: "github", github_repos: "github",
+};
+export const exploreKind = (tool: string): ExploreKind | null => (Object.hasOwn(EXPLORE, tool) ? EXPLORE[tool] : null);
+
+function explorePart(kind: ExploreKind, n: number): string {
+  switch (kind) {
+    case "file": return plural(n, "leste {count} fil", "leste {count} filer");
+    case "dir": return plural(n, "så i {count} mappe", "så i {count} mapper");
+    case "search": return plural(n, "søkte {count} gang", "søkte {count} ganger");
+    case "web-search": return plural(n, "søkte på nettet {count} gang", "søkte på nettet {count} ganger");
+    case "web-page": return plural(n, "leste {count} nettside", "leste {count} nettsider");
+    case "git": return plural(n, "sjekket Git {count} gang", "sjekket Git {count} ganger");
+    case "github": return plural(n, "slo opp på GitHub {count} gang", "slo opp på GitHub {count} ganger");
+  }
+}
+
+// The line over a mixed run of exploration: the word in front, and what it did, in the order it
+// first did each thing.
+export function exploreLabel(items: StepFacts[], running: boolean): { lead: string; parts: string } {
+  const counts = new Map<ExploreKind, number>();
+  for (const item of items) {
+    const kind = exploreKind(item.tool);
+    if (kind) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  }
+  // The language's own way to write a list: «a, b og c», “a, b, c”, 「a、b、c」.
+  const list = new Intl.ListFormat(language(), { style: "narrow", type: "conjunction" });
+  return { lead: running ? t("Utforsker") : t("Utforsket"), parts: list.format([...counts].map(([kind, n]) => explorePart(kind, n))) };
 }
 
 // The path in a file tool's summary, without « +26» and « (ny)».

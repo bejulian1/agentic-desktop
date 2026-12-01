@@ -47,3 +47,39 @@ test("køkontroller bevarer rekkefølge og vedlegg, synker endringer og flytter 
   await h.api("POST", `/api/threads/${moved.thread.id}/messages`, { text: "hjelp" });
   assert.equal((await h.api("GET", `/api/threads/${moved.thread.id}/queued-draft`)).draft, null, "en akseptert melding rydder det flyttede utkastet");
 });
+
+test("kømeldinger flyttes opp, ned og først uten å endre innhold, og nye meldinger havner fortsatt sist", async (t) => {
+  const h = await startHarness(t);
+  const project = await h.project(undefined, { permissionMode: "ask" });
+  const thread = await h.thread(project.id);
+  const other = await h.thread(project.id);
+  await h.api("POST", `/api/threads/${thread.id}/messages`, { text: "lag en side" });
+  await until(async () => (await h.events(thread.id)).some((e) => e.event.type === "approval.requested"), "avventer verktøygodkjenning");
+  const [a, b, c] = [
+    await h.api("POST", `/api/threads/${thread.id}/messages`, { text: "a" }),
+    await h.api("POST", `/api/threads/${thread.id}/messages`, { text: "b" }),
+    await h.api("POST", `/api/threads/${thread.id}/messages`, { text: "c" }),
+  ].map((sent) => sent.messageId as string);
+  const order = () => h.app.store.queuedJobs<any>(thread.id).map((job) => job.id);
+  const move = (id: string, to: string) => h.api("POST", `/api/threads/${thread.id}/queue/${id}/move`, { to });
+
+  assert.deepEqual(await move(c, "up"), { messageId: c, position: 1 });
+  assert.deepEqual(order(), [a, c, b]);
+  assert.deepEqual(await move(c, "top"), { messageId: c, position: 0 });
+  assert.deepEqual(await move(c, "up"), { messageId: c, position: 0 }, "først i køen blir stående");
+  assert.deepEqual(order(), [c, a, b]);
+  assert.deepEqual(await move(c, "down"), { messageId: c, position: 1 });
+  assert.deepEqual(order(), [a, c, b]);
+  assert.equal(h.app.store.queuedJobs<any>(thread.id)[1].text, "c", "flytting endrer ikke meldingen");
+  // The client follows the same order from the log alone: the event carries the new place.
+  const last = (await h.events(thread.id)).filter((e) => e.event.type === "user.queued" && e.event.messageId === c).at(-1)!;
+  assert.equal(last.event.type === "user.queued" && last.event.position, 1);
+  assert.deepEqual((await h.api("GET", `/api/threads/${thread.id}/queue`)).items.map((item: any) => item.messageId), [a, c, b]);
+
+  const d = (await h.api("POST", `/api/threads/${thread.id}/messages`, { text: "d" })).messageId;
+  assert.deepEqual(order(), [a, c, b, d], "en ny melding havner sist også etter en flytting");
+  await assert.rejects(move(c, "sideways"), /400/);
+  await assert.rejects(h.api("POST", `/api/threads/${other.id}/queue/${c}/move`, { to: "up" }), /404/);
+  await h.api("DELETE", `/api/threads/${thread.id}/queue/${c}`);
+  await assert.rejects(move(c, "up"), /404/);
+});

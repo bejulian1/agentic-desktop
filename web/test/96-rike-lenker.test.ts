@@ -1,5 +1,6 @@
-// v1.4.0: file links and file names that open in the mini editor, thread links that open the
-// thread, a coloured mark on every web link, and $skill chips. Only a local test server that
+// v1.4.0: file links and file names that open the file (in Kode in Filer, on its line, and with
+// Ctrl+click in the mini editor), thread links that open the thread, a coloured mark on every web
+// link, and $skill chips. Only a local test server that
 // answers like an OpenAI-compatible API; no real API and no real home folder.
 import assert from "node:assert/strict";
 import { once } from "node:events";
@@ -43,7 +44,7 @@ async function closeEditor(page: Page): Promise<void> {
   await editor(page).waitFor({ state: "detached" });
 }
 
-flow("rike lenker i Kode: filer åpnes i mini-editoren, tråder åpnes, og alle nettlenker får et farget merke", async (h) => {
+flow("rike lenker i Kode: filer åpnes i Filer og med Ctrl+klikk i mini-editoren, tråder åpnes, og alle nettlenker får et farget merke", async (h) => {
   const { page } = h;
   mkdirSync(path.join(h.projectDir, "server/src/http"), { recursive: true });
   mkdirSync(path.join(h.projectDir, "src/ui"), { recursive: true });
@@ -92,14 +93,14 @@ flow("rike lenker i Kode: filer åpnes i mini-editoren, tråder åpnes, og alle 
     }
     assert.equal(await answer.locator('a[href^="javascript:"], a[href^="data:"]').count(), 0);
 
-    // Et klikk åpner filen i mini-editoren, på linjen.
-    await api.click();
+    // Ctrl+klikk åpner filen i mini-editoren, på linjen.
+    await api.click({ modifiers: ["Control"] });
     await editor(page).locator(".mini-title").getByText("api.ts").waitFor();
     assert.equal(await editor(page).locator(".mini-title").getAttribute("title"), "server/src/http/api.ts");
     await editor(page).getByText("Linje 12, kolonne 1").waitFor();
     await closeEditor(page);
     // En absolutt sti inne i prosjektet åpnes relativt til prosjektet.
-    await notes.click();
+    await notes.click({ modifiers: ["Control"] });
     await waitFor(async () => (await editor(page).locator(".mini-title").getAttribute("title")) === "docs/notes.md", "docs/notes.md");
     await editor(page).getByText("Linje 3, kolonne 1").waitFor();
     await closeEditor(page);
@@ -107,13 +108,33 @@ flow("rike lenker i Kode: filer åpnes i mini-editoren, tråder åpnes, og alle 
     const sidebar = answer.locator("code.md-file-chip", { hasText: "src/ui/Sidebar.tsx" });
     assert.equal(await sidebar.getAttribute("role"), "button");
     assert.equal(await sidebar.getAttribute("data-file-badge"), "TSX");
-    await sidebar.click();
+    await sidebar.click({ modifiers: ["Control"] });
     await waitFor(async () => (await editor(page).locator(".mini-title").getAttribute("title")) === "src/ui/Sidebar.tsx", "Sidebar.tsx");
     await closeEditor(page);
     await answer.locator("code.md-file-chip", { hasText: "README.md:2" }).focus();
-    await page.keyboard.press("Enter");
+    await page.keyboard.press("Control+Enter");
     await editor(page).getByText("Linje 2, kolonne 1").waitFor();
     await closeEditor(page);
+
+    // Et vanlig klikk åpner filen i Filer ved siden av samtalen, på linjen, og verktøytipset sier det.
+    const files = page.getByTestId("files-panel");
+    await api.click();
+    await files.locator(".file-path", { hasText: "server/src/http/api.ts" }).waitFor();
+    assert.equal(await files.getByTestId("file-line").textContent(), ":12");
+    assert.equal(await files.locator(".cm-jump-line").textContent(), "export const linje12 = 12;");
+    assert.equal(await editor(page).count(), 0);
+    await notes.click();
+    await files.locator(".file-path", { hasText: "docs/notes.md" }).waitFor();
+    assert.equal(await files.getByTestId("file-line").textContent(), ":3");
+    // Uten linje er det ingen linje å merke.
+    await sidebar.click();
+    await files.locator(".file-path", { hasText: "src/ui/Sidebar.tsx" }).waitFor();
+    assert.equal(await files.getByTestId("file-line").count(), 0);
+    assert.equal(await sidebar.getAttribute("title"), "Åpne src/ui/Sidebar.tsx i Filer. Ctrl+klikk åpner mini-editoren.");
+    await answer.locator("code.md-file-chip", { hasText: "README.md:2" }).focus();
+    await page.keyboard.press("Enter");
+    await files.locator(".file-path", { hasText: "README.md" }).waitFor();
+    assert.equal(await files.getByTestId("file-line").textContent(), ":2");
 
     // Nettlenker: alle får merke, farget tekst og adressen ved hover. Ingen bilder.
     const named = answer.locator('a[href="https://example.com/a"]');

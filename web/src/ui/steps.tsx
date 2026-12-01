@@ -10,20 +10,44 @@ import { createMemo, createSignal, For, Match, onCleanup, Show, Switch, type Acc
 import { cancelFrameTask, onNextFrame } from "../lib/frame";
 import { observeWhile } from "../lib/visible";
 import { app } from "../state/app";
-import { formatElapsed, useClock } from "../state/clock";
+import { formatClock, formatElapsed, useClock } from "../state/clock";
 import { peekPanelActions, showPanel } from "../state/panel";
 import type { Activity, ActivityTask, StepsRow, SummaryRow, ThinkingRow, ToolRow } from "../state/thread-model";
 import type { WebSource } from "../../../shared/protocol";
 import {
-  IconAgent, IconBookmark, IconThought, IconCheck, IconChevron, IconEye, IconFilePlus, IconGlobe, IconHand, IconList, IconPencil, IconSearch, IconSpark,
+  IconAgent, IconBookmark, IconThought, IconCheck, IconChevron, IconCompass, IconEye, IconFilePlus, IconGlobe, IconHand, IconList, IconPencil, IconSearch, IconSpark,
   IconTerminal, IconTrash, IconWrench, IconPalette, IconLock,
 } from "./icons";
 import { PathLink, toolPath, ToolOpenButton } from "./MiniEditorHooks";
 import { showImage } from "./image-viewer";
-import { describeStep, errorLine, isRunning, runLabel, runResult, stepKind, stepSentence, type StepFacts, type StepKind } from "./step-words";
+import { describeStep, errorLine, exploreKind, exploreLabel, isRunning, runLabel, runResult, stepKind, stepSentence, summaryPath, type StepFacts, type StepKind } from "./step-words";
+import { ThinkingBody, thinkingFold } from "./thinking-live";
 
 type IconFn = (p: { size?: number }) => JSX.Element;
 type Item = ToolRow | ThinkingRow;
+// A run is steps of one kind, or «explore»: a mix of reading, searching and looking things up.
+export type RunKind = StepKind | "think" | "explore";
+
+const WRITES = new Set<StepKind>(["create", "edit", "delete"]);
+
+// «+12 −3» with each side in its own colour, so a write is read at a glance. The text is the same
+// as before, with the space between: only the colours are new.
+export function ChangeBadge(props: { text: string }) {
+  const parts = () => props.text.split(" ");
+  return (
+    <span class="step-result step-change" data-testid="step-change">
+      <For each={parts()}>{(part, index) => <>{index() ? " " : ""}<span class={part.startsWith("+") ? "change-add" : "change-del"}>{part}</span></>}</For>
+    </span>
+  );
+}
+
+function StepResult(props: { kind: RunKind; text: string; failed?: boolean }) {
+  return (
+    <Show when={WRITES.has(props.kind as StepKind) && /^[+−]\d/.test(props.text)} fallback={<span class="step-result" classList={{ "step-failed-text": !!props.failed }}>{props.text}</span>}>
+      <ChangeBadge text={props.text} />
+    </Show>
+  );
+}
 
 export const KIND_ICON: Record<StepKind, IconFn> = {
   read: IconEye,
@@ -175,7 +199,7 @@ export function ToolView(props: { row: ToolRow; last?: boolean; chat?: boolean }
               <span class="step-tag step-failed">{t("Feilet")}</span>
             </Match>
             <Match when={true}>
-              <Show when={words().result}><span class="step-result">{words().result}</span></Show>
+              <Show when={words().result}><StepResult kind={kind()} text={words().result} /></Show>
               <Show when={seconds(row.durationMs)}><span class="step-duration">{seconds(row.durationMs)}</span></Show>
             </Match>
           </Switch>
@@ -213,13 +237,18 @@ export function ToolView(props: { row: ToolRow; last?: boolean; chat?: boolean }
 // now-line under the turn says «Tenker…».
 export function ThinkingStep(props: { row: ThinkingRow; last?: boolean }) {
   const { row } = props;
-  const [open, setOpen] = createSignal(app.settings.codeTranscriptView === "thinking" || app.settings.codeTranscriptView === "detailed");
   const summary = () => app.settings.thinkingSummary !== false;
+  const live = createMemo(() => (row.rev(), row.durationMs === null));
+  // Open on its own while the model thinks, folded again when the answer starts (ui/thinking-live.tsx).
+  const fold = thinkingFold(() => live() && summary(), app.settings.codeTranscriptView === "thinking" || app.settings.codeTranscriptView === "detailed");
+  const open = () => fold.open();
   const label = createMemo(() => {
     row.rev();
     const text = row.text.trimStart();
     const cut = text.indexOf("\n");
     const first = (cut === -1 ? text : text.slice(0, cut)).trim();
+    // The preview under the line already shows the words, so the line just says what goes on.
+    if (fold.preview()) return t("Tenker…");
     if (summary() && first) return first;
     if (row.durationMs === null) return t("Tenker…");
     return seconds(row.durationMs) ? t("Tenkte i {duration}", { duration: seconds(row.durationMs) }) : t("Tenkte et øyeblikk");
@@ -229,17 +258,15 @@ export function ThinkingStep(props: { row: ThinkingRow; last?: boolean }) {
     return row.durationMs === null ? "" : seconds(row.durationMs);
   });
   return (
-    <div class="row row-thinking step" data-row="thinking" data-enter={enter(row.at)}>
-      <button type="button" class="fold step-head" aria-expanded={open()} disabled={!summary()} onClick={() => setOpen(!open())}>
+    <div class="row row-thinking step" data-row="thinking" data-live={live() ? "" : undefined} data-enter={enter(row.at)}>
+      <button type="button" class="fold step-head" aria-expanded={open()} disabled={!summary()} onClick={fold.toggle}>
         <span class="step-icon" data-kind="think"><IconThought size={14} /></span>
         <span class="step-text">{label()}</span>
         <span class="tool-status"><Show when={meta()}><span class="step-duration">{meta()}</span></Show></span>
         <Show when={props.last}><span class="step-time">{clockTime(row.at)}</span></Show>
         <Show when={summary()}><span class="step-chevron" classList={{ open: open() }}><IconChevron size={12} /></span></Show>
       </button>
-      <Show when={open() && summary()}>
-        <div class="thinking-text">{(row.rev(), row.text)}</div>
-      </Show>
+      <Show when={summary()}><ThinkingBody fold={fold} text={() => (row.rev(), row.text)} /></Show>
     </div>
   );
 }
@@ -247,32 +274,46 @@ export function ThinkingStep(props: { row: ThinkingRow; last?: boolean }) {
 // Steps in a row of the same kind. Thinking between them does not break the run; it folds into it.
 interface Run {
   key: string;
-  kind: StepKind | "think";
+  // A run of reading becomes exploration when a search joins it, so its kind can change while
+  // the run stays the same one (and stays open, if it was).
+  kind: Accessor<RunKind>;
+  setKind: (kind: RunKind) => void;
   items: Accessor<Item[]>;
   setItems: (items: Item[]) => void;
   tools: Accessor<number>; // the steps that are not thinking: two or more make a run line
 }
 
-export function groupRuns(items: Item[], kindOf: (row: ToolRow) => StepKind): Array<{ kind: StepKind | "think"; items: Item[] }> {
-  const runs: Array<{ kind: StepKind | "think"; items: Item[] }> = [];
-  let current: { kind: StepKind | "think"; items: Item[] } | null = null;
+// Reading, searching and looking up are one family: in a row they are one run, whatever their mix.
+// Every other kind is a family of its own. browser_* acts on a page, so it is not exploration.
+const familyOf = (row: ToolRow, kind: StepKind): string => (exploreKind(row.tool) ? "explore" : kind);
+const PLAIN_EXPLORE = new Set<StepKind>(["read", "search", "web"]);
+
+export function groupRuns(items: Item[], kindOf: (row: ToolRow) => StepKind): Array<{ kind: RunKind; items: Item[] }> {
+  const runs: Array<{ kind: RunKind; family: string; kinds: Set<StepKind>; items: Item[] }> = [];
+  let current: (typeof runs)[number] | null = null;
   let thinking: ThinkingRow[] = [];
+  const think = (row: ThinkingRow) => runs.push({ kind: "think", family: "think", kinds: new Set(), items: [row] });
   for (const item of items) {
     if (item.kind === "thinking") {
       thinking.push(item);
       continue;
     }
     const kind = kindOf(item);
-    if (current && current.kind === kind) current.items.push(...thinking, item);
-    else {
-      for (const t of thinking) runs.push({ kind: "think", items: [t] });
-      current = { kind, items: [item] };
+    const family = familyOf(item, kind);
+    if (current && current.family === family) {
+      current.items.push(...thinking, item);
+      current.kinds.add(kind);
+    } else {
+      for (const t of thinking) think(t);
+      current = { kind, family, kinds: new Set([kind]), items: [item] };
       runs.push(current);
     }
     thinking = [];
   }
-  for (const t of thinking) runs.push({ kind: "think", items: [t] });
-  return runs;
+  for (const t of thinking) think(t);
+  // Exploration of one plain kind keeps its own line («Leste 6 filer»); a mix is «Utforsket · …».
+  for (const run of runs) if (run.family === "explore" && (run.kinds.size > 1 || !PLAIN_EXPLORE.has(run.kind as StepKind))) run.kind = "explore";
+  return runs.map(({ kind, items }) => ({ kind, items }));
 }
 
 function RunView(props: { run: Run; last: boolean }) {
@@ -281,26 +322,32 @@ function RunView(props: { run: Run; last: boolean }) {
   const tools = createMemo(() => run.items().filter((i): i is ToolRow => i.kind === "tool").map((t) => (t.rev(), facts(t))));
   const running = createMemo(() => tools().some((t) => isRunning(t.status)));
   const waiting = createMemo(() => tools().some((t) => t.status === "awaiting-approval"));
-  const label = () => runLabel(run.kind as StepKind, tools(), running());
-  const result = () => (running() ? "" : runResult(run.kind as StepKind, tools()));
+  const explore = () => run.kind() === "explore";
+  const label = () => runLabel(run.kind() as StepKind, tools(), running());
+  const words = createMemo(() => exploreLabel(tools(), running()));
+  const result = () => (running() ? "" : runResult(explore() ? "other" : (run.kind() as StepKind), tools()));
   const duration = createMemo(() => {
     let ms = 0;
     for (const item of run.items()) if (item.kind === "tool") ms += (item.rev(), item.durationMs ?? 0);
     return seconds(ms);
   });
   const failed = () => tools().some((t) => t.status === "error");
-  const Icon = KIND_ICON[run.kind as StepKind];
+  const icon = () => (waiting() ? <IconHand size={14} /> : explore() ? <IconCompass size={14} /> : KIND_ICON[run.kind() as StepKind]({ size: 14 }));
   return (
-    <div class="row row-run step" data-row="run" data-kind={run.kind} data-status={waiting() ? "awaiting-approval" : running() ? "running" : failed() ? "error" : "done"}>
+    <div class="row row-run step" data-row="run" data-kind={run.kind()} data-status={waiting() ? "awaiting-approval" : running() ? "running" : failed() ? "error" : "done"}>
       <button type="button" class="fold step-head run-head" aria-expanded={open() || waiting()} disabled={waiting()} onClick={() => setOpen(!open())}>
-        <span class="step-icon" data-kind={run.kind}>{waiting() ? <IconHand size={14} /> : <Icon size={14} />}</span>
-        <span class="step-text steps-summary">{label()}</span>
+        <span class="step-icon" data-kind={run.kind()}>{icon()}</span>
+        <span class="step-text steps-summary">
+          <Show when={explore()} fallback={label()}>
+            <span class="explore-lead">{words().lead}</span><span class="explore-parts">{words().parts}</span>
+          </Show>
+        </span>
         <span class="tool-status">
           <Switch>
             <Match when={waiting()}><span class="step-tag step-waiting">{t("Venter på deg")}</span></Match>
             <Match when={running()}><span class="spinner" aria-label={t("Kjører")} /></Match>
             <Match when={true}>
-              <Show when={result()}><span class="step-result" classList={{ "step-failed-text": failed() }}>{result()}</span></Show>
+              <Show when={result()}><StepResult kind={run.kind()} text={result()} failed={failed()} /></Show>
               <Show when={duration()}><span class="step-duration">{duration()}</span></Show>
             </Match>
           </Switch>
@@ -331,12 +378,17 @@ export function StepsView(props: { row: StepsRow }) {
     const grouped = groupRuns(row.items(), (tool) => (tool.rev(), stepKind(facts(tool))));
     const next = new Map<string, Run>();
     const out = grouped.map((g) => {
-      const key = `${g.kind}:${g.items.find((i) => i.kind === "tool")?.key ?? g.items[0].key}`;
+      // By its first step, not its kind: a run that turns into exploration is still the same run.
+      const key = g.items.find((i) => i.kind === "tool")?.key ?? g.items[0].key;
       let run = cache.get(key);
       if (!run) {
         const [items, setItems] = createSignal<Item[]>(g.items);
-        run = { key, kind: g.kind, items, setItems, tools: () => items().filter((i) => i.kind === "tool").length };
-      } else if (run.items().length !== g.items.length || run.items().some((item, i) => item !== g.items[i])) run.setItems(g.items);
+        const [kind, setKind] = createSignal<RunKind>(g.kind);
+        run = { key, kind, setKind, items, setItems, tools: () => items().filter((i) => i.kind === "tool").length };
+      } else {
+        if (run.items().length !== g.items.length || run.items().some((item, i) => item !== g.items[i])) run.setItems(g.items);
+        run.setKind(g.kind);
+      }
       next.set(key, run);
       return run;
     });
@@ -367,9 +419,11 @@ export function StepsView(props: { row: StepsRow }) {
   );
 }
 
-function LiveElapsed(props: { since: number }) {
+// The turn's clock: «0:12», one tick a second from the shared clock, which stops when the last
+// timer on screen is gone (state/clock.ts).
+function LiveClock(props: { since: number }) {
   const now = useClock();
-  return <>{formatElapsed(now() - props.since)}</>;
+  return <>{formatClock(now() - props.since)}</>;
 }
 
 const BUSY = new Set(["running", "pending"]);
@@ -380,12 +434,33 @@ function agentRunning(task: ActivityTask): boolean {
 
 // What the agent does now, in one sentence: the step that runs, several steps at once, the
 // subagents, or what the model does between steps.
-export function nowText(activity: Activity): { text: string; waiting: string | null } {
+// phrase and target: the same sentence with what it is about set apart, so the line can show a
+// file as a small name in the code font («Leser `runner.ts`…») and keep the whole path for hover.
+export interface NowWords {
+  text: string;
+  waiting: string | null;
+  phrase?: string; // with {target} where the name goes
+  target?: string; // the short name shown
+  full?: string; // the whole path or command
+}
+
+const FILE_TOOLS = new Set(["read_file", "write_file", "edit_file", "delete_file"]);
+
+export function nowText(activity: Activity): NowWords {
   const tasks = activity.tasks;
   const asking = tasks.find((t) => t.status === "awaiting-approval");
   if (asking) return { text: t("Venter på deg"), waiting: stepSentence({ tool: asking.tool!, summary: asking.summary, status: "running" }) };
   const tools = tasks.filter((t) => t.kind === "tool" && BUSY.has(t.status));
-  if (tools.length === 1) return { text: `${stepSentence({ tool: tools[0].tool!, summary: tools[0].summary, status: "running" })}…`, waiting: null };
+  if (tools.length === 1) {
+    const step: StepFacts = { tool: tools[0].tool!, summary: tools[0].summary, status: "running" };
+    const words = describeStep(step);
+    const text = `${stepSentence(step)}…`;
+    if (!words.mono || !words.target || !words.phrase.includes("{target}")) return { text, waiting: null };
+    // A file is its name; the folders are in the tooltip. A command or a pattern is shown as it is.
+    const full = FILE_TOOLS.has(step.tool) ? summaryPath(step.summary) : words.target;
+    const target = FILE_TOOLS.has(step.tool) ? full.slice(full.replace(/\/+$/, "").lastIndexOf("/") + 1) || full : full;
+    return { text, waiting: null, phrase: words.phrase, target, full };
+  }
   if (tools.length > 1) {
     const list: StepFacts[] = tools.map((t) => ({ tool: t.tool!, summary: t.summary, status: "running" }));
     const kinds = new Set(list.map(stepKind));
@@ -394,7 +469,7 @@ export function nowText(activity: Activity): { text: string; waiting: string | n
   const agents = tasks.filter((t) => t.kind === "agent" && agentRunning(t)).length;
   if (agents) return { text: plural(agents, "{count} underagent jobber…", "{count} underagenter jobber…"), waiting: null };
   if (activity.phase === "thinking") return { text: t("Tenker…"), waiting: null };
-  if (activity.phase === "writing") return { text: t("Skriver…"), waiting: null };
+  if (activity.phase === "writing") return { text: t("Skriver svar…"), waiting: null };
   return { text: t("Jobber…"), waiting: null };
 }
 
@@ -435,10 +510,14 @@ export function NowLine(props: { activity: Activity; onThread: (id: string) => v
           <Show when={waiting()} fallback={<span class="now-dot" />}><IconHand size={14} /></Show>
         </span>
         <span class="now-text" role="status">
-          <span class="now-label work-label status-text" classList={{ shimmer: !waiting() }} ref={observeWhile(() => !waiting())}>{now().text}</span>
+          <span class="now-label work-label status-text" classList={{ shimmer: !waiting() }} ref={observeWhile(() => !waiting())} title={now().full}>
+            <Show when={now().phrase} fallback={now().text}>
+              <Rich text={now().phrase!} parts={{ target: <code class="now-target">{now().target}</code> }} />…
+            </Show>
+          </span>
           <Show when={now().waiting}><span class="now-detail">{now().waiting}</span></Show>
         </span>
-        <span class="now-time"><LiveElapsed since={props.activity.startedAt} /></span>
+        <span class="now-time" data-testid="now-time" title={t("Tid brukt på turen")}><LiveClock since={props.activity.startedAt} /></span>
         <Show when={tasks().length}><span class="step-chevron" classList={{ open: open() }}><IconChevron size={12} /></span></Show>
       </button>
       <Show when={open()}>

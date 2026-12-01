@@ -35,6 +35,16 @@ export function formatElapsed(ms: number): string {
   return t("{seconds}s", { seconds: s });
 }
 
+// "0:12", "14:05", "1:02:09": a running clock, for the live line under a turn. The width only
+// changes when a new digit comes, so with tabular figures the line around it stands still.
+export function formatClock(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = String(total % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
+}
+
 // How long a goal has run, with the clock standing still while paused.
 export function goalElapsed(thread: { goalElapsedMs: number; goalResumedAt: number | null; goalPausedAt: number | null }, at: number): number {
   return thread.goalElapsedMs + (thread.goalPausedAt === null && thread.goalResumedAt !== null ? Math.max(0, at - thread.goalResumedAt) : 0);

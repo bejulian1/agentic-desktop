@@ -55,6 +55,8 @@ function ProjectFilesPanel(props: { projectId: string; threadId: () => string | 
   const [selected, setSelected] = createSignal<string | null>(null);
   const [file, setFile] = createSignal<FileContent | null>(null);
   const [fileThreadId, setFileThreadId] = createSignal<string | null>(null);
+  // The line a file link in the conversation asked for (`src/app.ts:42`), until another file opens.
+  const [jumpLine, setJumpLine] = createSignal<number | undefined>(undefined);
   const [error, setError] = createSignal("");
   let host!: HTMLDivElement;
   let editor: ReadonlyEditor | undefined;
@@ -78,9 +80,10 @@ function ProjectFilesPanel(props: { projectId: string; threadId: () => string | 
     }
   };
 
-  const openFile = async (path: string) => {
+  const openFile = async (path: string, line?: number) => {
     const requestId = ++fileRequestId;
     const threadId = props.threadId();
+    setJumpLine(line);
     setSelected(path);
     setFile(null);
     setError("");
@@ -111,7 +114,7 @@ function ProjectFilesPanel(props: { projectId: string; threadId: () => string | 
     void import("./editor").then(({ createReadonlyEditor }) => {
       if (!alive || file() !== content) return;
       editor ??= createReadonlyEditor(host);
-      void editor.show(content.path, content.text ?? "");
+      void editor.show(content.path, content.text ?? "", untrack(jumpLine));
     });
   });
 
@@ -119,9 +122,9 @@ function ProjectFilesPanel(props: { projectId: string; threadId: () => string | 
   createEffect(() => {
     const request = fileRequest();
     if (!request || request.projectId !== props.projectId) return;
-    untrack(() => show(request.path));
+    untrack(() => show(request.path, request.line));
   });
-  function show(path: string): void {
+  function show(path: string, line?: number): void {
     const parts = path.split("/");
     const next = new Set(expanded());
     for (let i = 1; i < parts.length; i++) {
@@ -132,7 +135,7 @@ function ProjectFilesPanel(props: { projectId: string; threadId: () => string | 
       }
     }
     setExpanded(next);
-    void openFile(path);
+    void openFile(path, line);
   }
 
   // The file the thread last worked on opens by itself, but only while it is still there: after
@@ -156,7 +159,7 @@ function ProjectFilesPanel(props: { projectId: string; threadId: () => string | 
       void loadDir(".");
       for (const path of expanded()) void loadDir(path);
       const current = selected();
-      if (current && (paths.includes(current) || paths.includes("."))) void openFile(current);
+      if (current && (paths.includes(current) || paths.includes("."))) void openFile(current, jumpLine());
     });
     onCleanup(stop);
   });
@@ -200,6 +203,7 @@ function ProjectFilesPanel(props: { projectId: string; threadId: () => string | 
         <Show when={selected()}>
           <div class="file-path-row">
             <div class="file-path" title={selected()!}><bdo dir="ltr">{selected()}</bdo></div>
+            <Show when={jumpLine()}>{(line) => <span class="file-line" data-testid="file-line" title={t("Åpnet på linje {line}", { line: line() })}>:{line()}</span>}</Show>
             <Show when={changes().get(selected()!)}>{(change) => <FileChangeCounts file={change()} />}</Show>
             <Show when={file() && !file()!.binary}>
               <button type="button" class="btn btn-small btn-ghost file-edit" title={t("Åpne i mini-editoren for å søke, se oversikten eller redigere")} onPointerEnter={preloadMiniEditor} onClick={(e) => openMiniEditor({ kind: "file", projectId: props.projectId, path: selected()!, source: e.currentTarget })}>{t("Rediger")}</button>

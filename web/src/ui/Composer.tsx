@@ -24,7 +24,7 @@ import {
   IconFile, IconFolder, IconBranch, IconSend, IconStop, IconCode, IconSpark, IconClose, IconTerminal, IconChevronDown, IconCheck, IconList, IconPlus,
   IconLaptop, IconBolt, IconSearch, IconImage, IconReset, IconBack, IconSliders,
   IconNewThread, IconBrain, IconInfo, IconTarget, IconBook, IconArchive, IconHelp, IconChat, IconPlay, IconUndo, IconEye, IconUsers, IconSplitRight,
-  IconMonitor, IconWarn, IconAlert, IconDots, IconPencil, IconTrash, IconPaperclip,
+  IconMonitor, IconWarn, IconAlert, IconDots, IconPencil, IconTrash, IconPaperclip, IconArrowUp, IconChevronUp,
 } from "./icons";
 import { GoalLine } from "./Goal";
 import { ChatToolButton, useChatTools } from "./ChatToolMenu";
@@ -824,6 +824,23 @@ export function Composer(props: {
     catch (error) { report(error); }
     finally { setQueueAction(null); }
   };
+  // «Flytt opp»: one place earlier in the queue, or first. The server's event carries the new
+  // place, so every window shows the same order.
+  const moveOne = async (id: string, messageId: string, to: "up" | "top") => {
+    if (queueAction()) return;
+    setQueueAction(messageId);
+    try { await post(`/api/threads/${id}/queue/${encodeURIComponent(messageId)}/move`, { to }); }
+    catch (error) { report(error); }
+    finally { setQueueAction(null); }
+  };
+  const editQueued = (threadId: string, messageId: string, text: string) => {
+    setQueueEdit({ threadId, messageId, text });
+    requestAnimationFrame(() => {
+      const field = document.querySelector<HTMLTextAreaElement>(".queue-editor textarea");
+      field?.focus();
+      field?.setSelectionRange(field.value.length, field.value.length);
+    });
+  };
   const saveQueueEdit = async () => {
     const edit = queueEdit();
     if (!edit || queueAction()) return;
@@ -854,7 +871,8 @@ export function Composer(props: {
     if (!menu || !item) return [];
     const disabled = !!queueAction();
     return [
-      { label: t("Rediger melding"), icon: IconPencil, disabled: disabled || item.editable === false, title: item.editable === false ? t("Flytt skills, gjennomganger og skallkommandoer til en sidesamtale for å redigere dem") : t("Endre teksten uten å endre plassen i køen"), run: () => { setQueueEdit({ threadId: menu.threadId, messageId: menu.messageId, text: item.text }); requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(".queue-editor textarea")?.focus()); } },
+      { label: t("Rediger melding"), icon: IconPencil, disabled: disabled || item.editable === false, title: item.editable === false ? t("Flytt skills, gjennomganger og skallkommandoer til en sidesamtale for å redigere dem") : t("Endre teksten uten å endre plassen i køen"), run: () => editQueued(menu.threadId, menu.messageId, item.text) },
+      { label: t("Flytt først i køen"), icon: IconArrowUp, disabled: disabled || !!item.from || queued()[0]?.messageId === item.messageId, title: t("Meldingen blir den neste som sendes"), run: () => moveOne(menu.threadId, menu.messageId, "top") },
       { label: t("Flytt til sidesamtale"), icon: IconSplitRight, disabled, title: t("Ta meldingen ut av køen og legg tekst og vedlegg i et usendt utkast i en ny sidesamtale"), run: () => moveToSide(menu.threadId, menu.messageId) },
       { label: t("Fjern fra køen"), icon: IconTrash, disabled, run: () => removeOne(menu.threadId, menu.messageId) },
       "sep",
@@ -1967,12 +1985,19 @@ export function Composer(props: {
               <button type="button" disabled={busySaving()} aria-pressed={busyMode() === "steer"} aria-label={t("Send med en gang")} title={t("Send med en gang: ved neste steg mellom verktøykall")} onClick={() => void setBusyMode("steer")}>{t("Straks")}</button>
             </div></Show>
           </div>
-          <For each={queued()}>{(q) => <div class="queue-entry" data-message-id={q.messageId}>
+          <For each={queued()}>{(q, index) => <div class="queue-entry" classList={{ editing: queueEdit()?.messageId === q.messageId }} data-message-id={q.messageId} data-steer={q.steer ? "" : undefined}>
+            <span class="queue-order" aria-hidden="true">{index() + 1}</span>
             <span class="queue-item" classList={{ steer: !!q.steer }} title={q.steer ? t("Går inn i turen ved neste steg: {message}", { message: q.text }) : q.text}>{q.text}<Show when={q.attachments?.length}><span class="queue-attachments"> · {t("{count} vedlegg", { count: q.attachments!.length })}</span></Show></span>
+            <Show when={q.steer}><span class="queue-tag" data-testid="queue-steer-tag">{t("Ved neste steg")}</span></Show>
             <Show when={!q.from}>
-              <Show when={canSteer() && !q.steer && q.steerable !== false}><button type="button" class="queue-now" disabled={!!queueAction()} title={t("Send akkurat denne inn i turen som kjører, ved neste steg")} aria-label={t("Send «{message}» med en gang", { message: q.text })} onClick={() => void steerOne(q.messageId)}><IconSend size={12} /></button></Show>
-              <button type="button" class="queue-now" disabled={!!queueAction()} aria-label={t("Fjern «{message}» fra køen", { message: q.text })} title={t("Fjern fra køen")} onClick={() => { const id = props.threadId(); if (id) void removeOne(id, q.messageId); }}><IconTrash size={12} /></button>
-              <button type="button" class="queue-now" disabled={!!queueAction()} aria-label={t("Valg for kømeldingen «{message}»", { message: q.text })} aria-haspopup="menu" aria-expanded={queueMenu()?.messageId === q.messageId} onClick={(event) => { const id = props.threadId(); if (id) setQueueMenu({ threadId: id, messageId: q.messageId, anchor: { x: 0, y: 0, rect: event.currentTarget.getBoundingClientRect() } }); }}><IconDots size={14} /></button>
+              {/* The quick actions: what is done to a waiting message, one click each. */}
+              <span class="queue-actions" role="group" aria-label={t("Handlinger for kømeldingen")}>
+                <Show when={canSteer() && !q.steer && q.steerable !== false}><button type="button" class="queue-now queue-steer" disabled={!!queueAction()} title={t("Styr turen: send akkurat denne inn i turen som kjører, ved neste steg")} aria-label={t("Send «{message}» med en gang", { message: q.text })} onClick={() => void steerOne(q.messageId)}><IconSend size={12} /><span>{t("Send nå")}</span></button></Show>
+                <Show when={index() > 0}><button type="button" class="queue-now" disabled={!!queueAction()} title={t("Flytt opp")} aria-label={t("Flytt «{message}» opp i køen", { message: q.text })} onClick={() => { const id = props.threadId(); if (id) void moveOne(id, q.messageId, "up"); }}><IconChevronUp size={14} /></button></Show>
+                <Show when={q.editable !== false}><button type="button" class="queue-now" disabled={!!queueAction()} title={t("Rediger")} aria-label={t("Rediger kømeldingen «{message}»", { message: q.text })} onClick={() => { const id = props.threadId(); if (id) editQueued(id, q.messageId, q.text); }}><IconPencil size={12} /></button></Show>
+                <button type="button" class="queue-now queue-remove" disabled={!!queueAction()} aria-label={t("Fjern «{message}» fra køen", { message: q.text })} title={t("Fjern fra køen")} onClick={() => { const id = props.threadId(); if (id) void removeOne(id, q.messageId); }}><IconTrash size={12} /></button>
+                <button type="button" class="queue-now" disabled={!!queueAction()} aria-label={t("Valg for kømeldingen «{message}»", { message: q.text })} aria-haspopup="menu" aria-expanded={queueMenu()?.messageId === q.messageId} onClick={(event) => { const id = props.threadId(); if (id) setQueueMenu({ threadId: id, messageId: q.messageId, anchor: { x: 0, y: 0, rect: event.currentTarget.getBoundingClientRect() } }); }}><IconDots size={14} /></button>
+              </span>
             </Show>
           </div>}</For>
           <Show when={queueEdit()}>{(edit) => <div class="queue-editor">

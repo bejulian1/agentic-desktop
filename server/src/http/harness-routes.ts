@@ -47,6 +47,12 @@ export function harnessRoutes(route: Route, deps: ApiDeps, h: { project: (id: st
 
   route("DELETE", "/api/threads/:id/queue/:messageId", ({ params }) => runner.removeQueued(h.thread(params.id).id, params.messageId));
 
+  // Reordering: one place up or down, or to the front of the queue.
+  route("POST", "/api/threads/:id/queue/:messageId/move", ({ params, body }) => {
+    if (body.to !== "up" && body.to !== "down" && body.to !== "top") throw new HttpError(400, "to må være up, down eller top");
+    return runner.moveQueued(h.thread(params.id).id, params.messageId, body.to);
+  });
+
   route("POST", "/api/threads/:id/queue/:messageId/side-draft", ({ params }) => runner.queuedSideDraft(h.thread(params.id).id, params.messageId));
 
   route("GET", "/api/threads/:id/queued-draft", ({ params }) => ({ draft: store.queuedDraft(h.thread(params.id).id) }));

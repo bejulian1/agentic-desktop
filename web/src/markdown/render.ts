@@ -653,12 +653,23 @@ export function handleCopyClick(event: MouseEvent): void {
   const code = block?.querySelector("code");
   if (!code) return;
   const text = block!.dataset.shell ? shellCommand(code.textContent ?? "") : (code.textContent ?? "");
-  void navigator.clipboard?.writeText(text).then(() => {
-    target.textContent = t("Kopiert");
-    target.dataset.done = ""; // the check in styles/motion.css
-    setTimeout(() => {
-      target.textContent = t("Kopier");
-      delete target.dataset.done;
-    }, 1200);
-  }).catch(() => undefined);
+  const reset = () => {
+    clearTimeout(copyTimers.get(target));
+    copyTimers.delete(target);
+    target.textContent = t("Kopier");
+    delete target.dataset.done;
+  };
+  // The check comes with the click, not a moment after it: the write is all but certain, and a
+  // button that answers at once is what makes it feel crisp. Should the clipboard say no, the
+  // button goes back, so «Kopiert» is never left standing over nothing.
+  clearTimeout(copyTimers.get(target));
+  target.textContent = t("Kopiert");
+  target.dataset.done = ""; // the check in styles/motion.css
+  copyTimers.set(target, setTimeout(reset, 1400));
+  const written = navigator.clipboard?.writeText(text);
+  if (!written) return reset();
+  written.catch(reset);
 }
+
+// One timer per button, so a second click starts the 1.4 s again instead of cutting it short.
+const copyTimers = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
