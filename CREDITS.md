@@ -32,6 +32,10 @@ Codex med GPT 6.2 Sol implementerte GitHub CLI-innlogging, pull request- og issu
 
 Codex med GPT 6.2 Sol implementerte modell- og prosjektvelgerne, vertsnavn i Kode-sidefanen og sidepanelverktøyene for diff, pull requests og agenter i 1.4.1, med isolerte UI- og serverkontroller.
 
+Codex med GPT 6.2 Sol implementerte Git-diff for arbeidsmappe og gren, linjeforankrede gjennomgangskommentarer og isolerte server- og grensesnittester for Endringer-panelet.
+
+**Claude Fable 5.2** (Claude Code) gjennomgikk PR #22 og rettet plasseringen av kommentarer i side ved side-visningen, pluss-knappen som la seg over linjenumrene, rullefeltene under lange linjer og kommentartekst som gikk tapt når redigeringsfeltet ble åpnet på en annen linje. Hver fil i diffen leses nå med én Git-prosess i stedet for to.
+
 GPT 6.2 Astra implementerte diktering med valgt taleleverandør og planlagte Chat- og Kode-tråder, og fjernet uvirksomme betjeningselementer.
 
 Videreutviklingen fra v0.11.0 til v0.24.0, samt v0.24.2 og v0.24.3, er gjort med Codex, blant annet med GPT 6.1 Sol og underagenter: Chat-/Kode-flyt, harness og kontekst, skills, meldingsfelt, sidepanel, annotering, Git-grener/arbeidstrær, gjennomgang og feilrettinger. Codex har også hjulpet med dokumentasjon, skjermbilder, bygg og publisering til GitHub.

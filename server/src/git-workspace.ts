@@ -1,11 +1,76 @@
 // Explicit manual Git actions. No shell interpolation, network, commits, forced checkouts,
 // automatic stashes or deletion. Hooks/fsmonitor and credential prompts are disabled.
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, realpathSync, statSync } from "node:fs";
+import { isUtf8 } from "node:buffer";
+import { constants, existsSync, realpathSync, statSync } from "node:fs";
+import { open } from "node:fs/promises";
 import path from "node:path";
-import type { GitWorkspaceState, Project } from "../../shared/protocol.ts";
+import { lineChangeCounts } from "../../shared/line-diff.ts";
+import type { GitDiffFile, GitDiffResponse, GitWorkspaceState, Project } from "../../shared/protocol.ts";
 import { HttpError } from "./errors.ts";
-import { guardProjectRoot, isInside } from "./paths.ts";
+import { MAX_TEXT_FILE } from "./files.ts";
+import { guardPath, guardProjectRoot, isInside, PathError } from "./paths.ts";
+
+const MAX_DIFF_FILES = 60;
+const MAX_DIFF_BYTES = 8 * 1024 * 1024;
+const MAX_DIFF_LINES = 20_000;
+const MAX_GIT_OUTPUT = 2 * 1024 * 1024;
+const BASE_REF = /^[\p{L}\p{N}_][\p{L}\p{N}_.\/-]{0,239}$/u;
+const UNTRACKED = Buffer.from("?? ");
+
+type GitChange = {
+  path: string;
+  oldPath?: string;
+  status: NonNullable<GitDiffFile["status"]>;
+  oldMode?: string;
+  newMode?: string;
+  oldObject?: string;
+  newObject?: string;
+};
+type DiffContent = { bytes: Buffer | null; binary?: true; tooLarge?: true };
+type OutputLimit = { truncated?: boolean };
+const missing: DiffContent = { bytes: null };
+const opaque: DiffContent = { bytes: null, binary: true };
+const oversized: DiffContent = { bytes: null, tooLarge: true };
+
+// Raw records carry the same names and status as --name-status, plus blob IDs and modes. NUL
+// delimiters preserve spaces, tabs and newlines, and blob IDs let us pin reads to this diff.
+function nulFields(output: Buffer): Buffer[] {
+  const fields: Buffer[] = [];
+  let start = 0;
+  for (let end = output.indexOf(0); end !== -1; end = output.indexOf(0, start)) {
+    fields.push(output.subarray(start, end));
+    start = end + 1;
+  }
+  return fields;
+}
+
+function rawChanges(output: Buffer): Map<string, GitChange> {
+  const fields = nulFields(output);
+  const files = new Map<string, GitChange>();
+  for (let i = 0; i < fields.length;) {
+    const [oldMode, newMode, oldObject, newObject, code] = fields[i++].subarray(1).toString("ascii").split(" ");
+    const first = fields[i++];
+    const renamed = code.startsWith("R");
+    const last = renamed ? fields[i++] : first;
+    if (!first || !last) break; // The output limit can cut through a record.
+    if (!isUtf8(first) || !isUtf8(last)) continue;
+    const name = last.toString("utf8");
+    const status = renamed ? "renamed" : code === "A" ? "added" : code === "D" ? "deleted" : "modified";
+    files.set(name, { path: name, oldPath: renamed ? first.toString("utf8") : undefined, status, oldMode, newMode, oldObject, newObject });
+  }
+  return files;
+}
+
+function textContent(bytes: Buffer): DiffContent {
+  if (bytes.length > MAX_TEXT_FILE) return oversized;
+  if (bytes.includes(0) || !isUtf8(bytes)) return opaque;
+  let lines = 0;
+  for (let at = bytes.indexOf(10); at !== -1; at = bytes.indexOf(10, at + 1)) {
+    if (++lines > MAX_DIFF_LINES) return oversized;
+  }
+  return { bytes };
+}
 
 export class GitWorkspace {
   busy = false;
@@ -27,20 +92,29 @@ export class GitWorkspace {
     }, 2000));
   }
   private clearStop(child: ChildProcess): void { clearTimeout(this.hardStops.get(child)); this.hardStops.delete(child); }
-  private git(root: string, args: string[], optional = false): Promise<string | null> {
+  private git(root: string, args: string[], optional?: boolean): Promise<string | null>;
+  private git(root: string, args: string[], optional: boolean, raw: true, limit?: OutputLimit): Promise<Buffer | null>;
+  private git(root: string, args: string[], optional = false, raw = false, limit?: OutputLimit): Promise<string | Buffer | null> {
     if (this.closed) return Promise.reject(new HttpError(503, "Git-arbeidsområdet avsluttes"));
     const env = { ...this.options.env() };
     for (const name of Object.keys(env)) if (/^GIT_/i.test(name)) delete env[name];
-    Object.assign(env, { GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", GIT_CONFIG_NOSYSTEM: "1", LC_ALL: "C" });
+    Object.assign(env, { GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", GIT_CONFIG_NOSYSTEM: "1", GIT_NO_LAZY_FETCH: "1", LC_ALL: "C" });
     return new Promise((resolve, reject) => {
       const child = spawn("git", ["--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-C", root, ...args], { env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
       this.children.add(child);
       const out: Buffer[] = [], err: Buffer[] = []; let bytes = 0, failure: Error | null = null;
       const timer = setTimeout(() => { failure = new HttpError(504, "Git brukte for lang tid. Kontroller arbeidsområdet før du prøver igjen."); this.stop(child); }, 30_000);
       const collect = (list: Buffer[]) => (data: Buffer) => {
+        if (limit?.truncated || failure) return;
         bytes += data.length;
-        if (bytes > 2 * 1024 * 1024) { failure = new HttpError(413, "Git-resultatet er for stort"); this.stop(child); }
-        else list.push(data);
+        if (bytes <= MAX_GIT_OUTPUT) list.push(data);
+        else {
+          if (list === out && limit) {
+            limit.truncated = true;
+            out.push(data.subarray(0, data.length - (bytes - MAX_GIT_OUTPUT)));
+          } else failure = new HttpError(413, "Git-resultatet er for stort");
+          this.stop(child);
+        }
       };
       child.stdout!.on("data", collect(out)); child.stderr!.on("data", collect(err));
       child.once("error", (error: NodeJS.ErrnoException) => {
@@ -51,12 +125,143 @@ export class GitWorkspace {
         clearTimeout(timer); this.clearStop(child); this.children.delete(child);
         if (failure) return reject(failure);
         if (this.closed) return reject(new HttpError(503, "Git-arbeidsområdet avsluttes"));
-        if (code === 0) return resolve(Buffer.concat(out).toString("utf8"));
+        if (code === 0 || limit?.truncated) {
+          const bytes = Buffer.concat(out);
+          return resolve(raw ? bytes : bytes.toString("utf8"));
+        }
         if (optional) return resolve(null);
         const detail = Buffer.concat(err).toString("utf8").replace(/\x1b\[[0-9;]*m/g, "").trim().slice(0, 1200);
         reject(new HttpError(409, `Git kunne ikke fullføre handlingen${detail ? `: ${detail}` : "."}`));
       });
     });
+  }
+  async gitDiff(project: Project, scope: GitDiffResponse["scope"], baseRef?: string): Promise<GitDiffResponse> {
+    if (baseRef !== undefined && !BASE_REF.test(baseRef)) throw new HttpError(400, "Ugyldig Git-grennavn");
+    const folder = guardProjectRoot(project.path, this.options.dataDir);
+    if (!statSync(folder, { throwIfNoEntry: false })?.isDirectory()) throw new HttpError(404, "Prosjektmappen finnes ikke");
+    if (baseRef !== undefined && (await this.git(folder, ["check-ref-format", "--allow-onelevel", baseRef], true)) === null) {
+      throw new HttpError(400, "Ugyldig Git-grennavn");
+    }
+    const response: GitDiffResponse = { scope, files: [], isGitRepo: false };
+    const root = (await this.git(folder, ["rev-parse", "--show-toplevel"], true))?.replace(/\n$/, "");
+    if (!root) return response;
+    const repo = guardProjectRoot(root, this.options.dataDir);
+    response.isGitRepo = true;
+    const head = (await this.git(folder, ["rev-parse", "--verify", "HEAD^{commit}"], true))?.trim();
+    if (head) response.headRef = "HEAD";
+    let revisions: string[];
+    if (scope === "branch") {
+      if (!head) return response;
+      const remoteDefault = (await this.git(folder, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], true))?.trim();
+      const refs = [...new Set([baseRef, remoteDefault, "origin/main", "main", "origin/master", "master"])];
+      let mergeBase: string | undefined;
+      for (const ref of refs) {
+        if (!ref) continue;
+        const target = (await this.git(folder, ["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`], true))?.trim();
+        if (!target) continue;
+        mergeBase = (await this.git(folder, ["merge-base", target, head], true))?.trim();
+        if (!mergeBase) throw new HttpError(409, "Grenene har ingen felles commit");
+        response.baseRef = ref;
+        break;
+      }
+      if (!mergeBase) return response;
+      revisions = [mergeBase, head];
+    } else {
+      const emptyTree = head ? undefined : (await this.git(folder, ["hash-object", "-t", "tree", "--stdin"]))!.trim();
+      revisions = [head ?? emptyTree!];
+    }
+    const diffLimit: OutputLimit = {};
+    const changes = rawChanges((await this.git(folder, [
+      "diff", "--raw", "--no-abbrev", "-z", "--relative", "--find-renames", "--no-ext-diff", "--no-textconv",
+      "--ignore-submodules=dirty", ...revisions, "--", ".",
+    ], false, true, diffLimit))!);
+    if (diffLimit.truncated) response.truncated = true;
+    if (scope === "working") {
+      const statusLimit: OutputLimit = {};
+      const status = (await this.git(folder, [
+        "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=dirty", "--", ".",
+      ], false, true, statusLimit))!;
+      if (statusLimit.truncated) response.truncated = true;
+      for (const record of nulFields(status)) {
+        if (!record.subarray(0, UNTRACKED.length).equals(UNTRACKED) || !isUtf8(record)) continue;
+        // Porcelain v1 is always relative to the repo root. Diff paths are project-relative.
+        const name = path.relative(folder, path.resolve(repo, record.subarray(UNTRACKED.length).toString("utf8")));
+        const tracked = changes.get(name);
+        if (!tracked) changes.set(name, { path: name, status: "added" });
+        else if (tracked.status === "deleted") changes.set(name, { ...tracked, status: "modified" });
+      }
+    }
+
+    let bytes = 0;
+    for (const change of changes.values()) {
+      if (response.files.length >= MAX_DIFF_FILES) {
+        response.truncated = true;
+        break;
+      }
+      const file: GitDiffFile = { path: change.path, oldPath: change.oldPath, status: change.status, before: null, after: null, added: 0, removed: 0 };
+      const before = await this.diffBlob(folder, change.oldMode, change.oldObject);
+      const after = change.status === "deleted" ? missing : scope === "branch"
+        ? await this.diffBlob(folder, change.newMode, change.newObject)
+        : change.newMode && !["000000", "100644", "100755"].includes(change.newMode) ? opaque
+          : await this.diffDiskFile(folder, change.path);
+      if (before.tooLarge || after.tooLarge) file.tooLarge = true;
+      if (before.binary || after.binary) file.binary = true;
+      if (!file.tooLarge && !file.binary) {
+        const size = (before.bytes?.length ?? 0) + (after.bytes?.length ?? 0);
+        if (bytes + size > MAX_DIFF_BYTES) {
+          response.truncated = true;
+          break;
+        }
+        const oldText = before.bytes?.toString("utf8") ?? null;
+        const newText = after.bytes?.toString("utf8") ?? null;
+        const counts = lineChangeCounts(oldText, newText);
+        if (counts.countsExact) {
+          bytes += size;
+          file.before = oldText;
+          file.after = newText;
+          file.added = counts.additions;
+          file.removed = counts.deletions;
+        } else file.tooLarge = true;
+      }
+      response.files.push(file);
+    }
+    return response;
+  }
+  private async diffBlob(folder: string, mode?: string, object?: string): Promise<DiffContent> {
+    if (!mode || mode === "000000" || !object) return missing;
+    if (mode !== "100644" && mode !== "100755") return opaque;
+    // The output limit stops a large blob early, so its size needs no Git process of its own.
+    const limit: OutputLimit = {};
+    const bytes = await this.git(folder, ["cat-file", "blob", object], true, true, limit);
+    if (limit.truncated) return oversized;
+    return bytes === null ? opaque : textContent(bytes);
+  }
+  private async diffDiskFile(folder: string, name: string): Promise<DiffContent> {
+    try {
+      const { abs } = guardPath(folder, name, this.options.dataDir);
+      if (abs !== path.resolve(folder, name)) return opaque; // Never follow symlinks in a diff.
+      const file = await open(abs, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      try {
+        const stat = await file.stat();
+        if (!stat.isFile()) return opaque;
+        if (stat.size > MAX_TEXT_FILE) return oversized;
+        const bytes = Buffer.alloc(stat.size + 1);
+        let offset = 0;
+        while (offset < bytes.length) {
+          const { bytesRead } = await file.read({ buffer: bytes, offset, length: bytes.length - offset, position: offset });
+          if (bytesRead === 0) return textContent(bytes.subarray(0, offset));
+          offset += bytesRead;
+        }
+        return oversized; // A concurrent write grew the file.
+      } finally {
+        await file.close();
+      }
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === "ENOENT" || code === "ENOTDIR") return missing;
+      if (err instanceof PathError || code === "ELOOP" || code === "EACCES" || code === "EPERM") return opaque;
+      throw err;
+    }
   }
   async status(project: Project): Promise<GitWorkspaceState> {
     if (!existsSync(project.path) || !statSync(project.path).isDirectory()) throw new HttpError(404, "Prosjektmappen finnes ikke");

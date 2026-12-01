@@ -25,7 +25,7 @@ export const PANEL_TOOLS: PanelTool[] = [
   { id: "session", get label() { return t("Økt"); }, icon: IconGauge, keys: "panel.session", get tip() { return t("Økt: miljø, kontekst, tilkoblinger og oppgaver i bakgrunnen"); } },
   { id: "overview", get label() { return t("Oversikt"); }, icon: IconList, keys: "panel.overview", get tip() { return t("Oversikt: miljø, kontekst og filer tråden har endret"); } },
   { id: "files", get label() { return t("Filer"); }, icon: IconFile, keys: "panel.files", get tip() { return t("Åpne filer i prosjektet eller på denne datamaskinen"); } },
-  { id: "changes", get label() { return t("Diff"); }, icon: IconDiff, keys: "panel.changes", get tip() { return t("Diff per tur, med Angre og Gjennomgå"); } },
+  { id: "changes", get label() { return t("Diff"); }, icon: IconDiff, keys: "panel.changes", get tip() { return t("Sammenlign endringer"); } },
   { id: "terminal", get label() { return t("Terminal"); }, icon: IconTerminal, keys: "panel.terminal", get tip() { return t("Terminal i prosjektmappen, eller i hjemmemappen uten prosjekt"); } },
   { id: "browser", get label() { return t("Nettleser"); }, icon: IconGlobe, keys: "panel.browser", get tip() { return t("Nettleser: siden agenten og Playtest bruker"); } },
   { id: "team", get label() { return t("Team"); }, icon: IconUsers, keys: "panel.team", get tip() { return t("Team: den delte oppgavelisten"); } },

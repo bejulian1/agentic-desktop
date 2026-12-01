@@ -139,7 +139,7 @@ export default function StudioWorkspace(props: { active: Accessor<boolean>; proj
                     <Suspense fallback={<div class="studio-loading" role="status">{t("Laster verktøy…")}</div>}>
                       <Show when={tool() === "terminal"}><Terminal projectId={id} visible={visible()} /></Show>
                       <Show when={tool() === "browser"}><Browser projectId={id} visible={visible()} /></Show>
-                      <Show when={tool() === "changes"}><Changes threadId={props.threadId} /></Show>
+                      <Show when={tool() === "changes"}><Changes projectId={id} threadId={props.threadId} /></Show>
                     </Suspense>
                   </div>
                 </section>

@@ -6,7 +6,7 @@ import {HttpError} from '../errors.ts';
 import {guardProjectRoot,isInside} from '../paths.ts';
 import type {GitWorkspace} from '../git-workspace.ts';
 import type {ApiDeps} from './api.ts';
-type Route=(method:string,spec:string,handler:(ctx:{params:Record<string,string>;body:any})=>unknown)=>void;
+type Route=(method:string,spec:string,handler:(ctx:{params:Record<string,string>;body:any;query:URLSearchParams})=>unknown)=>void;
 export function gitWorkspaceRoutes(route:Route,deps:ApiDeps,git:GitWorkspace,project:(id:string)=>Project,invalidate:(id:string)=>void):void{
  const changed=(root:string)=>{
   for(const p of deps.store.projects())if(isInside(root,p.path)){
@@ -14,6 +14,11 @@ export function gitWorkspaceRoutes(route:Route,deps:ApiDeps,git:GitWorkspace,pro
   }
  };
  route('GET','/api/projects/:id/git/workspace',({params})=>git.status(project(params.id)));
+ route('GET','/api/projects/:id/git/diff',({params,query})=>{
+  const scope=query.get('scope');
+  if(scope!=='working'&&scope!=='branch')throw new HttpError(400,"Ugyldig diffvisning");
+  return git.gitDiff(project(params.id),scope,query.get('base')??undefined);
+ });
  route('POST','/api/projects/:id/git/branch',async({params,body})=>{
   const state=await git.switchBranch(project(params.id),{branch:body.branch,create:body.create===true,base:body.base});changed(state.root);return state;
  });
