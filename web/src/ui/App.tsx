@@ -16,7 +16,7 @@ import { GlobalLayers } from "./dialogs";
 import { GridView } from "./GridView";
 import { Pane } from "./Pane";
 import { RightPanel } from "./RightPanel";
-import { panelFull, setPanelFull } from "../state/panel";
+import { panelFull, setPanelFull, showPanel } from "../state/panel";
 import { Sidebar } from "./Sidebar";
 import { SidebarRail } from "./SidebarRail";
 import { onQuietWord } from "../lib/sequence";
@@ -177,6 +177,20 @@ export function App() {
     const root = document.documentElement.style;
     root.setProperty("--toasts-panel", open && !over ? `${artifact ? artifactWidth() : panelWidth()}px` : "0px");
     root.setProperty("--toasts-down", over ? "124px" : studio ? "50px" : panes > 1 ? "40px" : "0px");
+  });
+
+  const [scriptPreviews, setScriptPreviews] = createSignal<Record<string, string>>({});
+  onCleanup(on("script.state", ({ state }) => {
+    if (state.status === "running" && state.previewUrl) {
+      setScriptPreviews((previews) => ({ ...previews, [state.projectId]: state.previewUrl! }));
+    }
+  }));
+  createEffect(() => {
+    if (away() || mode() !== "code" || studioOpen() || settingsOpen()) return;
+    const projectId = scope();
+    if (!scriptPreviews()[projectId]) return;
+    setScriptPreviews(({ [projectId]: _, ...rest }) => rest);
+    showPanel("browser");
   });
 
   // Project favicons: at start, and when a project is added, moved or changed.

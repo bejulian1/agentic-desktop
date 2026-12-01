@@ -20,6 +20,7 @@ import { AppIconPicker } from "../AppIconPicker";
 import { permissionScope, permissionTitle } from "../permission-copy";
 import { ApplyPermissionToProjects } from "./permission-rules";
 import { Choice, Group, Page, Rich, Row, save, Segmented, Toggle } from "./parts";
+import { UpdatesSettings } from "./updates";
 import { applyWorkspacePreset, workspacePreset } from "../../state/workspace-look";
 
 const ACCENTS = (): Array<{ value: AccentColor; label: string }> => [
@@ -61,6 +62,7 @@ export function General() {
           <button type="button" class="btn btn-small" onClick={(e) => openWelcome("import", e.currentTarget)}>{t("Åpne")}</button>
         </Row>
       </Group>
+      <UpdatesSettings />
       <PermissionDefaults />
       <Group title={t("Oppstart")}>
         <Row label={t("Åpne appen i")} text={t("Velg Chat, Kode eller sist brukte modus. Samtalene dine beholdes i sidefanen.")}>
@@ -477,7 +479,7 @@ export function Privacy() {
         <Row label={t("Telemetri")} text={t("Appen sender ingen bruksdata, feilrapporter eller statistikk. Tallene under Bruk regnes ut lokalt.")}>
           <span class="pill">{t("Ingen")}</span>
         </Row>
-        <Row label={t("Nettverk")} text={t("Serveren lytter bare på 127.0.0.1. Appen kontakter bare leverandørene du kobler til, og sidene som åpnes i Nettleser-panelet.")} />
+        <Row label={t("Nettverk")} text={t("Serveren lytter bare på 127.0.0.1. Appen kontakter tilkoblede leverandører, sider du åpner, og GitHub når den sjekker etter oppdateringer.")} />
       </Group>
       <Group title={t("Lagret på denne maskinen")}>
         <Row label={t("API-nøkler og GitHub-token")} text={app.keyring?.legacy ? t("En nøkkelfil fra en eldre versjon finnes fortsatt. Se Modeller og leverandører for status og flytting til nøkkelringen.") : app.keyring?.store === "pending" || !app.keyring ? t("Kontrollerer nøkkelringen. Se Modeller og leverandører for lagringsstatus.") : app.keyring?.store === "session" ? t("Bare i minnet til appen lukkes, fordi nøkkelringen ikke kan brukes nå. Aldri i klartekst på disken. De sendes aldri til nettleseren og skrives aldri til logger.") : t("Kryptert i systemets nøkkelring (GNOME-nøkkelringen), ikke i noen fil i datamappen. De sendes aldri til nettleseren og skrives aldri til logger.")} />

@@ -96,6 +96,68 @@ export interface Project {
   defaultReasoningEffort?: ReasoningEffort | null; // effort for new threads; null follows Settings.defaultReasoningEffort
   defaultWorkspaceMode?: WorkspaceMode; // where a new thread starts, default "local"
   actions?: ProjectAction[]; // commands run in the project's terminal, from Tråddetaljer or a shortcut
+  scripts?: ProjectScript[];
+  scriptsTrustHash?: string;
+}
+
+export const PROJECT_SCRIPT_ICONS = ["play", "test", "lint", "build", "configure", "debug"] as const;
+export type ProjectScriptIcon = typeof PROJECT_SCRIPT_ICONS[number];
+
+export interface ProjectScript {
+  id: string;
+  name: string;
+  command: string;
+  icon: ProjectScriptIcon;
+  async?: boolean;
+  autoOpenPreview?: boolean;
+  previewUrl?: string;
+  runOnWorktreeCreate?: boolean;
+  runOnSettle?: boolean;
+  stopOnSettle?: boolean;
+  source?: "project" | "repo";
+}
+
+export interface ProjectScriptRunState {
+  projectId: string;
+  scriptId: string;
+  name?: string;
+  status: "idle" | "running" | "done" | "error";
+  terminalId?: string;
+  startedAt?: number;
+  exitCode?: number | null;
+  previewUrl?: string;
+}
+
+export interface ProjectScriptsSnapshot {
+  scripts: ProjectScript[];
+  repo: { hash: string; trusted: boolean } | { error: string } | null;
+  runs: ProjectScriptRunState[];
+  suggestions: ProjectScript[];
+}
+
+export type UpdateTargetKind = "app" | "acp" | "pi" | "cli";
+
+export interface UpdateAsset {
+  name: string;
+  url: string;
+  size?: number;
+  sha256?: string;
+}
+
+export interface UpdateItemStatus {
+  id: string;
+  kind: UpdateTargetKind;
+  name: string;
+  installedVersion: string | null;
+  latestVersion: string | null;
+  updateAvailable: boolean;
+  status: "idle" | "checking" | "up-to-date" | "available" | "updating" | "error";
+  releaseUrl?: string;
+  releaseNotes?: string;
+  assets?: UpdateAsset[];
+  checkedAt?: number;
+  error?: string;
+  canAutoUpdate: boolean;
 }
 
 // v1.3.0: where a new thread in a project starts. local: in the project folder; worktree: the app
@@ -413,6 +475,7 @@ export function modelAllowsTools(model?: Pick<ModelConfig, "supportsTools">, loc
 export const AUTO_SETTLE_HOURS = [24, 72, 168, 336, 720] as const;
 
 export interface Settings {
+  checkUpdatesOnStartup?: boolean; // opt-in
   githubAuth?: "gh" | "token" | null;
   agentGitHubAccess?: "off" | "read" | "read-write";
   githubOpenLinks?: boolean;
@@ -1325,6 +1388,14 @@ export interface BrowserImported {
 // GET    /api/projects/:id/terminal-drawer   DrawerTerminal[]
 // POST   /api/projects/:id/terminal-drawer   start a shell, returns DrawerTerminal
 // DELETE /api/projects/:id/terminal-drawer/:terminalId  close the shell
+// GET    /api/projects/:id/scripts         ProjectScriptsSnapshot
+// GET    /api/projects/:id/scripts/suggestions  ProjectScript[]
+// PUT    /api/projects/:id/scripts         { scripts?, trustRepoHash?: string | null } → ProjectScriptsSnapshot
+// POST   /api/projects/:id/scripts/:scriptId/run  { repoHash? } → ProjectScriptRunState
+// POST   /api/projects/:id/scripts/:scriptId/stop  ProjectScriptRunState
+// GET    /api/updates                      UpdateItemStatus[]
+// POST   /api/updates/check                { ids?, force? } → UpdateItemStatus[]
+// POST   /api/updates/apply                { ids? } → UpdateItemStatus[]
 // GET    /api/projects/:id/playtest         PlaytestState
 // GET    /api/screenshots/:id               image/png
 // GET    /api/turns/:id/diff                TurnDiff
@@ -1531,6 +1602,9 @@ export type ServerMessage =
   | { type: "settings.changed"; settings: Settings; providers: ProviderConfig[]; models: ModelConfig[] }
   | { type: "project.files-changed"; projectId: string; paths: string[] }
   | { type: "project.watch-state"; projectId: string; directories: string[]; watching: boolean }
+  | { type: "script.state"; state: ProjectScriptRunState }
+  | { type: "updates.changed"; items: UpdateItemStatus[] }
+  | { type: "terminal.drawer-started"; projectId: string; tab: DrawerTerminal }
   | { type: "playtest.state"; state: PlaytestState }
   | { type: "terminal.opened"; terminalId: string; projectId: string; title: string; replay: string; surface?: "drawer" }
   | { type: "terminal.closed"; terminalId: string }

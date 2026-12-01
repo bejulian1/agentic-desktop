@@ -66,6 +66,8 @@ import { HttpError } from "../errors.ts";
 import { fuzzyScore, listAllFiles, listDir, readFileContent } from "../files.ts";
 import { listLocalDir, readLocalFile } from "../local-files.ts";
 import { assertOutsideDataDir, guardPath, guardProjectRoot, LOCAL_PANEL, localFolder, localPanelProject, PathError, realDeepest } from "../paths.ts";
+import type { ProjectScripts } from "../project-scripts.ts";
+import type { UpdateRegistry } from "../updates/registry.ts";
 import type { Playtest } from "../playtest.ts";
 import { apiKeyFor, createProvider } from "../providers/index.ts";
 import { testProviderModel } from "../providers/local.ts";
@@ -135,6 +137,8 @@ export interface ApiDeps {
   turns: Turns;
   terminals: Terminals;
   playtest: Playtest;
+  projectScripts: ProjectScripts;
+  updates: UpdateRegistry;
   secrets: Secrets;
   security: Security;
   config: ConfigDirs;
@@ -301,6 +305,15 @@ export class Api {
     return project;
   }
 
+  private async changeProjectFolder(id: string, change: () => void): Promise<void> {
+    const { playtest, terminals, projectScripts } = this.deps;
+    await projectScripts.duringFolderChange(id, async () => {
+      await playtest.stop(id);
+      for (const terminal of terminals.list(id)) await terminals.close(terminal.terminalId);
+      change();
+    });
+  }
+
   private thread(id: string): Thread {
     const thread = this.deps.store.thread(id);
     if (!thread) throw new HttpError(404, "Fant ikke tråden");
@@ -413,7 +426,7 @@ export class Api {
   }
 
   private registerRoutes(): void {
-    const { store, runner, turns, terminals, playtest, secrets, security, dataDir, publish, threadChanged } = this.deps;
+    const { store, runner, turns, terminals, playtest, projectScripts, updates, secrets, security, dataDir, publish, threadChanged } = this.deps;
     this.route('GET', '/api/schedules', () => this.schedules.list());
     this.route('POST', '/api/schedules', ({ body }) => this.schedules.save(body));
     this.route('PUT', '/api/schedules/:id', ({ body, params }) => this.schedules.save(body, params.id));
@@ -536,12 +549,9 @@ export class Api {
           if (store.projectByPath(newPath)) throw new HttpError(409, "Mappen er allerede et prosjekt");
           mkdirSync(newPath, { recursive: true });
           if (!statSync(newPath).isDirectory()) throw new HttpError(400, "Stien er ikke en mappe");
-          await playtest.stop(params.id);
-          for (const terminal of terminals.list(params.id)) await terminals.close(terminal.terminalId);
-          this.invalidateFiles(params.id);
         } else newPath = undefined;
       }
-      store.updateProject(params.id, {
+      const save = () => store.updateProject(params.id, {
         name: typeof body.name === "string" ? cleanName(body.name) : undefined,
         permissionMode: body.permissionMode,
         color: body.color,
@@ -555,6 +565,12 @@ export class Api {
         defaultWorkspaceMode: body.defaultWorkspaceMode,
         actions,
       });
+      if (newPath) {
+        await this.changeProjectFolder(params.id, () => {
+          this.invalidateFiles(params.id);
+          save();
+        });
+      } else save();
       const project = this.project(params.id);
       // The uploaded image goes when the project no longer uses it.
       if (body.icon !== undefined && current.icon !== project.icon) removeProjectIcon(dataDir, current.icon);
@@ -616,11 +632,11 @@ export class Api {
       const other = store.projectByPath(root);
       if (other && other.id !== params.id) throw new HttpError(409, "Mappen er allerede et prosjekt");
       if (store.projectThreads(params.id).some((t) => t.running)) throw new HttpError(409, "En tråd kjører i prosjektet");
-      await playtest.stop(params.id);
-      for (const terminal of terminals.list(params.id)) await terminals.close(terminal.terminalId);
-      this.invalidateFiles(params.id);
-      store.updateProject(params.id, { path: root });
-      store.touchProject(params.id);
+      await this.changeProjectFolder(params.id, () => {
+        this.invalidateFiles(params.id);
+        store.updateProject(params.id, { path: root });
+        store.touchProject(params.id);
+      });
       const project = this.project(params.id);
       publish({ type: "project.changed", project });
       publish({ type: "project.files-changed", projectId: project.id, paths: ["."] });
@@ -676,9 +692,7 @@ export class Api {
     this.route("DELETE", "/api/projects/:id", async ({ params }) => {
       const removed = this.project(params.id);
       if (store.projectThreads(params.id).some((t) => t.running)) throw new HttpError(409, "En tråd kjører i prosjektet");
-      await playtest.stop(params.id);
-      for (const terminal of terminals.list(params.id)) await terminals.close(terminal.terminalId);
-      store.deleteProject(params.id);
+      await this.changeProjectFolder(params.id, () => store.deleteProject(params.id));
       removeProjectIcon(dataDir, removed.icon);
       publish({ type: "project.deleted", projectId: params.id });
     });
@@ -788,6 +802,19 @@ export class Api {
     this.route("POST", "/api/projects/:id/open-vscode", async ({ params }) => {
       await this.openVscode(this.project(params.id));
     });
+    this.route("GET", "/api/projects/:id/scripts/suggestions", ({ params }) => projectScripts.suggestions(this.project(params.id)));
+    this.route("GET", "/api/projects/:id/scripts", ({ params }) => projectScripts.snapshot(this.project(params.id)));
+    this.route("PUT", "/api/projects/:id/scripts", ({ params, body }) => projectScripts.save(this.project(params.id), body));
+    this.route("POST", "/api/projects/:id/scripts/:scriptId/run", ({ params, body }) => projectScripts.run(this.project(params.id), params.scriptId, body.repoHash));
+    this.route("POST", "/api/projects/:id/scripts/:scriptId/stop", ({ params }) => projectScripts.stop(this.project(params.id).id, params.scriptId));
+
+    this.route("GET", "/api/updates", () => updates.list());
+    this.route("POST", "/api/updates/check", ({ body }) => {
+      if (body.force !== undefined && typeof body.force !== "boolean") throw new HttpError(400, "Ugyldig force");
+      return updates.checkAll({ ids: updateIds(body.ids), force: body.force });
+    });
+    this.route("POST", "/api/updates/apply", ({ body }) => updates.updateMany(updateIds(body.ids)));
+
     this.route("GET", "/api/projects/:id/playtest", ({ params }) => playtest.state(this.project(params.id).id));
     this.route("POST", "/api/projects/:id/playtest/start", ({ params }) => playtest.start(this.project(params.id)));
     this.route("POST", "/api/projects/:id/playtest/stop", ({ params }) => playtest.stop(this.project(params.id).id));
@@ -1124,6 +1151,10 @@ export class Api {
           throw new HttpError(400, "Velg et gyldig nivå for agenttilgang til GitHub.");
         }
         patch.agentGitHubAccess = body.agentGitHubAccess;
+      }
+      if (body.checkUpdatesOnStartup !== undefined) {
+        if (typeof body.checkUpdatesOnStartup !== "boolean") throw new HttpError(400, "Bruk true/false.");
+        patch.checkUpdatesOnStartup = body.checkUpdatesOnStartup;
       }
       if (body.githubOpenLinks !== undefined) {
         if (typeof body.githubOpenLinks !== "boolean") throw new HttpError(400, "Velg om GitHub-lenker skal åpnes i appen.");
@@ -1659,7 +1690,10 @@ const MAX_GOAL = 2000;
 const MAX_CHAPTER = 80;
 
 function threadPatch(body: any, mode: Thread["mode"]): ThreadPatch {
-  const patch: ThreadPatch = { title: typeof body.title === "string" ? cleanName(body.title) : body.title, archived: body.archived, modelId: body.modelId };
+  if (body.settled !== undefined && (typeof body.settled !== "boolean" || (body.archived !== undefined && body.archived !== body.settled))) {
+    throw new HttpError(400, "Ugyldig settled");
+  }
+  const patch: ThreadPatch = { title: typeof body.title === "string" ? cleanName(body.title) : body.title, archived: body.settled ?? body.archived, modelId: body.modelId };
   if (body.goal !== undefined) {
     if (body.goal !== null && typeof body.goal !== "string") throw new HttpError(400, "Ugyldig mål");
     patch.goal = body.goal?.trim().slice(0, MAX_GOAL) || null;
@@ -1787,4 +1821,12 @@ function modelFromBody(id: string, body: any): ModelConfig {
   if (body.webSearch !== undefined && body.webSearch !== null) model.webSearch = body.webSearch === true;
   if (body.effort) model.effort = body.effort;
   return model;
+}
+
+function updateIds(value: unknown): string[] | undefined {
+  if (value === undefined) return;
+  if (!Array.isArray(value) || value.length > 100 || value.some((id) => typeof id !== "string" || !id || id.length > 100)) {
+    throw new HttpError(400, "Ugyldige oppdaterings-ID-er");
+  }
+  return value;
 }

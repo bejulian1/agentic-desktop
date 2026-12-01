@@ -1,4 +1,4 @@
-import { createSignal, onCleanup, onMount } from "solid-js";
+import { createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import type { DrawerTerminal } from "../../../shared/protocol";
 import { del, get, post } from "../lib/api";
 import { rememberFocus } from "../lib/focus";
@@ -65,6 +65,12 @@ export function toggleTerminalDrawer(): void {
 }
 
 const activeByProject = new Map<string, string>();
+const [requestedTab, setRequestedTab] = createSignal<{ projectId: string; terminalId: string }>();
+
+export function rememberTerminalDrawerTab(projectId: string, terminalId: string): void {
+  activeByProject.set(projectId, terminalId);
+  setRequestedTab({ projectId, terminalId });
+}
 
 export function createTerminalDrawerTabs(projectId: string) {
   const endpoint = `/api/projects/${encodeURIComponent(projectId)}/terminal-drawer`;
@@ -92,9 +98,9 @@ export function createTerminalDrawerTabs(projectId: string) {
       // A second window opening this drawer at the same time can reuse the first shell.
       if (!list.length) list = [await post<DrawerTerminal>(`${endpoint}?ensure=1`)];
       if (!mounted) return;
-      setTabs(list);
+      setTabs([...list, ...tabs().filter((tab) => !list.some((item) => item.terminalId === tab.terminalId))]);
       const remembered = activeByProject.get(projectId);
-      select(list.find((tab) => tab.terminalId === remembered)?.terminalId ?? list.at(-1)?.terminalId);
+      select(tabs().find((tab) => tab.terminalId === remembered)?.terminalId ?? tabs().at(-1)?.terminalId);
     } catch (err) {
       if (mounted) report(err);
     } finally {
@@ -130,7 +136,18 @@ export function createTerminalDrawerTabs(projectId: string) {
     }
   }
 
+  createEffect(() => {
+    const request = requestedTab();
+    if (request?.projectId === projectId && tabs().some((tab) => tab.terminalId === request.terminalId)) {
+      select(request.terminalId);
+      setRequestedTab(undefined);
+    }
+  });
   onMount(() => {
+    onCleanup(on("terminal.drawer-started", ({ projectId: id, tab }) => {
+      if (id !== projectId) return;
+      setTabs((list) => list.some((item) => item.terminalId === tab.terminalId) ? list : [...list, tab]);
+    }));
     onCleanup(on("terminal.closed", ({ terminalId }) => {
       if (tabs().some((tab) => tab.terminalId === terminalId)) remove(terminalId);
     }));

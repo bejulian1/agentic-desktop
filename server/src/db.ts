@@ -31,6 +31,7 @@ import type {
   TeamTaskStatus,
   PermissionMode,
   Project,
+  ProjectScript,
   ReasoningEffort,
   ProviderKind,
   RunStatus,
@@ -181,6 +182,7 @@ export const MOCK_PROVIDER_ID = "mock";
 export const MOCK_MODEL_ID = "mock-demo";
 
 const DEFAULT_SETTINGS: Settings = {
+  checkUpdatesOnStartup: false,
   theme: "system", defaultModelId: null, defaultPermissionMode: "ask", autoOpenAgentThreads: true,
   autoSettleAfterHours: null, autoSettleOnPrClose: false, snoozeWakeOnActivity: true,
   hideWorkingThreads: false, sidebarGroupBy: "project",
@@ -290,6 +292,7 @@ export class Store {
   isRunning: (threadId: string) => boolean = () => false;
   pendingApprovals: (threadId: string) => number = () => 0;
   pendingQuestions: (threadId: string) => number = () => 0;
+  projectThreadSettled?: (projectId: string) => void;
 
   constructor(dataDir: string) {
     const file = path.join(dataDir, "agentic-desktop.db");
@@ -349,6 +352,8 @@ export class Store {
     add("projects", "default_reasoning_effort", "TEXT");
     add("projects", "default_workspace_mode", "TEXT NOT NULL DEFAULT 'local'");
     add("projects", "actions", "TEXT");
+    add("projects", "scripts_json", "TEXT DEFAULT NULL");
+    add("projects", "scripts_trust_hash", "TEXT DEFAULT NULL");
     add("threads", "pinned", "INTEGER NOT NULL DEFAULT 0");
     add("threads", "snoozed_until", "INTEGER");
     add("threads", "linked_pr", "TEXT");
@@ -461,6 +466,8 @@ export class Store {
     defaultReasoningEffort: EFFORT_STEPS.includes(row.default_reasoning_effort) ? row.default_reasoning_effort : null,
     defaultWorkspaceMode: row.default_workspace_mode === "worktree" ? "worktree" : "local",
     actions: storedActions(row.actions),
+    ...(row.scripts_json ? { scripts: JSON.parse(row.scripts_json) as ProjectScript[] } : {}),
+    ...(row.scripts_trust_hash ? { scriptsTrustHash: row.scripts_trust_hash } : {}),
     // Checked on every read, so a folder that was moved or deleted shows the next time anyone looks.
     ...(folderExists(row.path) ? {} : { folderMissing: true }),
   });
@@ -497,9 +504,18 @@ export class Store {
     if (patch.color !== undefined) this.q("UPDATE projects SET color = ? WHERE id = ?").run(patch.color, id);
     if (patch.icon !== undefined) this.q("UPDATE projects SET icon = ? WHERE id = ?").run(patch.icon, id);
     if (patch.defaultModelId !== undefined) this.q("UPDATE projects SET default_model_id = ? WHERE id = ?").run(patch.defaultModelId, id);
-    if (patch.path !== undefined) this.q("UPDATE projects SET path = ? WHERE id = ?").run(patch.path, id);
+    if (patch.path !== undefined) this.q("UPDATE projects SET path = ?, scripts_trust_hash = NULL WHERE id = ?").run(patch.path, id);
     if (patch.pinned !== undefined) this.q("UPDATE projects SET pinned = ? WHERE id = ?").run(patch.pinned ? 1 : 0, id);
     if (patch.agentBrowserAccess !== undefined) this.q("UPDATE projects SET agent_browser_access = ? WHERE id = ?").run(patch.agentBrowserAccess === null ? null : patch.agentBrowserAccess ? 1 : 0, id);
+  }
+
+  saveProjectScripts(id: string, scripts: ProjectScript[], trustHash: string | null): void {
+    this.q("UPDATE projects SET scripts_json = ?, scripts_trust_hash = ? WHERE id = ?")
+      .run(scripts.length ? JSON.stringify(scripts) : null, trustHash, id);
+  }
+
+  hasUnsettledProjectThreads(id: string): boolean {
+    return !!this.q("SELECT 1 FROM threads WHERE project_id = ? AND archived = 0 AND temporary = 0 LIMIT 1").get(id);
   }
 
   touchProject(id: string): void {
@@ -810,8 +826,11 @@ export class Store {
   updateThread(id: string, patch: ThreadPatch): void {
     if (patch.title !== undefined) this.q("UPDATE threads SET title = ? WHERE id = ?").run(patch.title, id);
     if (patch.archived !== undefined) {
-      if (patch.archived) this.q("UPDATE threads SET archived = 1 WHERE id = ?").run(id);
-      else this.q("UPDATE threads SET archived = 0, updated_at = CASE WHEN archived = 1 THEN ? ELSE updated_at END WHERE id = ?").run(Date.now(), id);
+      if (patch.archived) {
+        const row = this.q("UPDATE threads SET archived = 1 WHERE id = ? AND archived = 0 RETURNING project_id, temporary")
+          .get(id) as { project_id: string | null; temporary: number } | undefined;
+        if (row?.project_id && !row.temporary) this.projectThreadSettled?.(row.project_id);
+      } else this.q("UPDATE threads SET archived = 0, updated_at = CASE WHEN archived = 1 THEN ? ELSE updated_at END WHERE id = ?").run(Date.now(), id);
     }
     if (patch.modelId !== undefined) this.q("UPDATE threads SET model_id = ? WHERE id = ?").run(patch.modelId, id);
     if (patch.goal !== undefined) this.setGoal(id, patch.goal);

@@ -1,0 +1,156 @@
+import type { UpdateItemStatus, UpdateTargetKind } from "../../../shared/protocol.ts";
+import { HttpError } from "../errors.ts";
+
+type CheckResult = Pick<UpdateItemStatus, "installedVersion" | "latestVersion" | "updateAvailable" | "releaseUrl" | "releaseNotes" | "assets">;
+
+export interface UpdateProvider {
+  id: string;
+  kind: UpdateTargetKind;
+  name: string;
+  installedVersion?: string | null;
+  check(signal: AbortSignal): Promise<CheckResult>;
+  update?(onLog: (text: string) => void, signal: AbortSignal): Promise<void>;
+  isRunning?(): boolean;
+}
+
+interface Entry {
+  provider: UpdateProvider;
+  item: UpdateItemStatus;
+  check?: Promise<void>;
+  updating?: true;
+}
+
+const CACHE_TTL = 15 * 60_000;
+const CHECK_TIMEOUT = 20_000;
+const MAX_CHECKS = 3;
+
+export class UpdateRegistry {
+  private entries = new Map<string, Entry>();
+  private shutdown = new AbortController();
+  private checkQueue: Array<() => void> = [];
+  private checking = 0;
+
+  private publish: (items: UpdateItemStatus[]) => void;
+  private onLog?: (id: string, text: string) => void;
+
+  constructor(publish: (items: UpdateItemStatus[]) => void, onLog?: (id: string, text: string) => void) {
+    this.publish = publish;
+    this.onLog = onLog;
+  }
+
+  register(provider: UpdateProvider): void {
+    if (this.entries.has(provider.id)) throw new Error(`Duplicate update provider: ${provider.id}`);
+    this.entries.set(provider.id, { provider, item: this.idle(provider) });
+    this.publish(this.list());
+  }
+
+  private idle(provider: UpdateProvider, installedVersion = provider.installedVersion ?? null): UpdateItemStatus {
+    return {
+      id: provider.id, kind: provider.kind, name: provider.name, installedVersion, latestVersion: null,
+      updateAvailable: false, status: "idle", canAutoUpdate: !!provider.update,
+    };
+  }
+
+  list(): UpdateItemStatus[] {
+    return Array.from(this.entries.values(), ({ item }) => item);
+  }
+
+  private select(ids?: string[]): Entry[] {
+    if (!ids) return [...this.entries.values()];
+    return [...new Set(ids)].map((id) => {
+      const entry = this.entries.get(id);
+      if (!entry) throw new HttpError(404, "Fant ikke oppdateringskilden");
+      return entry;
+    });
+  }
+
+  private set(entry: Entry, item: UpdateItemStatus): void {
+    entry.item = item;
+    this.publish(this.list());
+  }
+
+  async checkAll({ ids, force }: { ids?: string[]; force?: boolean } = {}): Promise<UpdateItemStatus[]> {
+    const entries = this.select(ids);
+    await Promise.allSettled(entries.map((entry) => this.check(entry, force)));
+    return this.list();
+  }
+
+  private check(entry: Entry, force = false): Promise<void> | undefined {
+    if (this.shutdown.signal.aborted || entry.updating) return;
+    if (entry.check) return entry.check;
+    if (!force && entry.item.checkedAt && Date.now() - entry.item.checkedAt < CACHE_TTL) return;
+    entry.check = new Promise<void>((resolve) => {
+      this.checkQueue.push(() => {
+        this.checking++;
+        void this.performCheck(entry).finally(() => {
+          entry.check = undefined;
+          this.checking--;
+          resolve();
+          this.drainChecks();
+        }).catch(() => undefined);
+      });
+    });
+    this.drainChecks();
+    return entry.check;
+  }
+
+  private drainChecks(): void {
+    while (this.checking < MAX_CHECKS && this.checkQueue.length) this.checkQueue.shift()!();
+  }
+
+  private async performCheck(entry: Entry): Promise<void> {
+    const { provider } = entry;
+    if (this.shutdown.signal.aborted) return;
+    this.set(entry, { ...entry.item, status: "checking", error: undefined });
+    try {
+      const signal = AbortSignal.any([this.shutdown.signal, AbortSignal.timeout(CHECK_TIMEOUT)]);
+      const result = await provider.check(signal);
+      signal.throwIfAborted();
+      this.set(entry, {
+        ...this.idle(provider), ...result, checkedAt: Date.now(),
+        status: result.updateAvailable ? "available" : "up-to-date",
+      });
+    } catch (error) {
+      this.failed(entry, error);
+    }
+  }
+
+  private failed(entry: Entry, error: unknown): void {
+    this.set(entry, {
+      ...entry.item, status: "error", checkedAt: Date.now(),
+      error: (error instanceof Error ? error.message : String(error)).slice(0, 500),
+    });
+  }
+
+  async updateMany(ids?: string[]): Promise<UpdateItemStatus[]> {
+    this.shutdown.signal.throwIfAborted();
+    const selected = this.select(ids);
+    const entries = ids === undefined
+      ? selected.filter(({ item }) => item.canAutoUpdate && item.updateAvailable)
+      : selected;
+    for (const entry of entries) {
+      if (!entry.provider.update) throw new HttpError(409, "Oppdateringskilden krever manuell installasjon");
+      if (entry.updating || entry.check || entry.provider.isRunning?.()) throw new HttpError(409, "Oppdateringskilden er i bruk");
+    }
+    for (const entry of entries) entry.updating = true;
+    const completed = await Promise.allSettled(entries.map(async (entry) => {
+      try {
+        this.set(entry, { ...entry.item, status: "updating", error: undefined });
+        await entry.provider.update!((text) => this.onLog?.(entry.provider.id, text), this.shutdown.signal);
+        this.set(entry, this.idle(entry.provider, entry.item.installedVersion));
+        return entry;
+      } catch (error) {
+        this.failed(entry, error);
+        throw error;
+      } finally {
+        entry.updating = undefined;
+      }
+    }));
+    await Promise.allSettled(completed.map((result) => result.status === "fulfilled" ? this.check(result.value, true) : undefined));
+    return this.list();
+  }
+
+  close(): void {
+    this.shutdown.abort();
+  }
+}
