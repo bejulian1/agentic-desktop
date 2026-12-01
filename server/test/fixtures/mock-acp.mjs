@@ -49,7 +49,10 @@ async function prompt(id, { sessionId, prompt }) {
     assert.deepEqual(await callback("fs/read_text_file", { path: path.join(cwd, "a.txt"), line: 2, limit: 1 }), { content: "second" });
     assert.deepEqual(await callback("fs/write_text_file", { path: path.join(cwd, "out.txt"), content: "written" }), {});
     assert.deepEqual(await callback("fs/read_text_file", { path: "out.txt" }), { content: "written" });
-    for (const target of ["../outside.txt", "escape", ".env", "env-alias", "hardlink", ".git/hooks/pre-commit"]) {
+    assert.deepEqual(await callback("fs/write_text_file", { path: "new/nested/created.txt", content: "nested" }), {});
+    assert.deepEqual(await callback("fs/read_text_file", { path: "new/nested/created.txt" }), { content: "nested" });
+    await assert.rejects(callback("fs/read_text_file", { path: "missing/file.txt" }), { code: -32002 });
+    for (const target of ["../outside.txt", "escape", ".env", "env-alias", "hardlink", ".git/hooks/pre-commit", "escape-dir/new/file.txt", ".env.d/new.txt"]) {
       await assert.rejects(callback("fs/read_text_file", { path: target }), { code: -32001 });
       await assert.rejects(callback("fs/write_text_file", { path: target, content: "blocked" }), { code: -32001 });
     }
@@ -72,11 +75,20 @@ async function prompt(id, { sessionId, prompt }) {
     await callback("terminal/kill", running);
     assert.deepEqual(await callback("terminal/wait_for_exit", running), { exitCode: null, signal: "SIGTERM" });
     await callback("terminal/release", running);
+    const orphan = await callback("terminal/create", { command: process.execPath, args: ["-e",
+      "const c = require('child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: ['ignore', 'inherit', 'inherit'] }); console.log(c.pid); c.unref()"] });
+    assert.deepEqual(await callback("terminal/wait_for_exit", orphan), { exitCode: 0, signal: null });
+    log("orphan-pid", Number((await callback("terminal/output", orphan)).output));
+    assert.deepEqual(await callback("terminal/release", orphan), {});
     update(sessionId, "agent_message_chunk", chunk("Terminal checks passed"));
   } else if (text === "capped-callbacks") {
     await assert.rejects(callback("fs/write_text_file", { path: "blocked.txt", content: "blocked" }), { code: -32001 });
     await assert.rejects(callback("terminal/create", { command: process.execPath, args: ["-e", "throw Error('must not run')"] }), { code: -32001 });
     update(sessionId, "agent_message_chunk", chunk("Restricted"));
+  } else if (text === "late-permission") {
+    prompts.set(sessionId, { id, latePermission: true });
+    log("waiting", sessionId);
+    return;
   } else if (text === "wait" || text === "ignore-cancel") {
     const { terminalId } = await callback("terminal/create", {
       command: process.execPath, args: ["-e", "console.log(process.pid); setInterval(() => {}, 1000)"],
@@ -141,6 +153,10 @@ async function receive(message) {
       break;
     }
     case "session/load":
+      if (behavior === "stale") {
+        send({ id, error: { code: -32603, message: "Session not found" } });
+        return;
+      }
       sessions.set(params.sessionId, params.cwd);
       update(params.sessionId, "agent_message_chunk", chunk("old answer replay"));
       result = menu;
@@ -156,6 +172,13 @@ async function receive(message) {
       return;
     case "session/cancel": {
       const active = prompts.get(params.sessionId);
+      if (active?.latePermission) {
+        const result = await call("session/request_permission", {
+          sessionId: params.sessionId, toolCall: { toolCallId: "late", title: "Late check", kind: "execute" },
+          options: [{ optionId: "yes", kind: "allow_once", name: "Allow" }, { optionId: "no", kind: "reject_once", name: "Deny" }],
+        }).catch((error) => ({ error: error.code }));
+        log("late-permission", result);
+      }
       if (active && !active.ignore) {
         prompts.delete(params.sessionId);
         send({ id: active.id, result: { stopReason: "cancelled" } });

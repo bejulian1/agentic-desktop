@@ -32,10 +32,19 @@ class AcpTerminal {
     });
     const timeout = setTimeout(() => this.stop(), timeoutMs).unref();
     this.exited = new Promise((resolve) => {
-      // A descendant can keep the pipes open after the command exits.
-      child.once("exit", () => this.kill("SIGKILL"));
+      let drain: NodeJS.Timeout | undefined;
+      child.once("exit", () => {
+        // A descendant can keep the pipes open after the command exits, also one that left the
+        // process group. Give the output a moment to drain, then stop waiting for those pipes.
+        this.kill("SIGKILL");
+        drain = setTimeout(() => {
+          child.stdout?.destroy();
+          child.stderr?.destroy();
+        }, KILL_GRACE_MS).unref();
+      });
       child.once("close", (exitCode, signal) => {
         clearTimeout(timeout);
+        clearTimeout(drain);
         clearTimeout(this.killTimer);
         this.exitStatus = { exitCode, signal };
         resolve(this.exitStatus);

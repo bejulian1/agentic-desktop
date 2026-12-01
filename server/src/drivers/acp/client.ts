@@ -14,7 +14,7 @@ const AUTH_REQUIRED = -32000;
 const modeIds: Record<PermissionMode | "plan", string[]> = {
   plan: ["plan", "plan-mode", "readonly", "read-only"],
   ask: ["default", "ask", "approve", "manual", "approval-required", "suggest", "code"],
-  "accept-edits": ["accept-edits", "auto-edit", "autoedit", "workspace-write"],
+  "accept-edits": ["accept-edits", "acceptedits", "auto-edit", "autoedit", "workspace-write"],
   full: ["full", "full-access", "danger-full-access", "bypass-permissions", "bypasspermissions", "yolo"],
 };
 
@@ -98,9 +98,10 @@ export class AcpClient {
     for (const [name, value] of Object.entries(options.env ?? {})) {
       if (/key|token|secret|password|passwd|credential/i.test(name)) this.redaction.add(value);
     }
-    registerCallbacks(this.rpc, (sessionId) => {
+    registerCallbacks(this.rpc, (sessionId, cancellable) => {
       const turn = this.active;
-      if (!turn || turn.session.id !== sessionId || turn.signal.aborted) throw new JsonRpcError(-32002, "No active ACP session");
+      // A permission request that arrives after cancellation still gets the cancelled outcome ACP expects.
+      if (!turn || turn.session.id !== sessionId || (turn.signal.aborted && !cancellable)) throw new JsonRpcError(-32002, "No active ACP session");
       return turn.callbacks;
     });
     this.rpc.onNotification("session/update", (params) => this.update(record(params)));
@@ -177,21 +178,23 @@ export class AcpClient {
     const cached = this.sessions.get(request.threadId);
     const params = { cwd, mcpServers };
     const load = async () => {
+      // A session this process already holds stays live between turns. Loading it again would
+      // replay its history and make some adapters start a second copy of the agent.
+      if (cached && cached.id === externalSessionId && cached.mcpKey === mcpKey) return { session: cached, created: false };
       if (externalSessionId && this.capabilities.loadSession === true) {
         try {
           // ACP replays history during load. Only an active prompt can emit live Runner events.
           const result = record(await this.rpc.request("session/load", { ...params, sessionId: externalSessionId }, { signal }));
           return { session: sessionInfo(externalSessionId, mcpKey, { ...cached, ...result }), created: false };
         } catch (error) {
-          if (!(error instanceof JsonRpcError) || (error.code !== -32601 && error.code !== -32002)) throw error;
+          // Adapters report a stale or unknown session with different codes. The peer answered, so
+          // the connection is fine: start a new session that gets the local history instead.
+          if (!(error instanceof JsonRpcError) || error.code === AUTH_REQUIRED) throw error;
           if (error.code === -32601) {
             this.capabilities.loadSession = false;
             this.options.onPeerInfo({ capabilities: { resumeSession: false } });
           }
         }
-      }
-      if (this.capabilities.loadSession !== true && cached?.id === externalSessionId && cached.mcpKey === mcpKey) {
-        return { session: cached, created: false };
       }
       const result = record(await this.rpc.request("session/new", params, { signal }));
       const id = text(result.sessionId);

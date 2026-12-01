@@ -97,13 +97,26 @@ test("Runner streams ACP text, thoughts, tools and plans, resumes without replay
   await h.api("PATCH", `/api/threads/${thread.id}`, { planMode: false });
   await message(h, thread, "second");
   assert.equal(textOf(await h.finished(thread.id, 2)), "ACP answerACP answer");
+  // The warm process still holds the session, so the second turn neither reloads nor replays it.
+  assert.equal(traceOf(trace).filter(({ method: methodName }) => methodName === "session/load").length, 0);
+  assert.equal(traceOf(trace).filter(({ method: methodName }) => methodName === "session/prompt")[1].params.sessionId, sessionId);
+
+  const driver = h.app.drivers.get(ENGINE);
+  assert.ok(driver instanceof AcpAgentDriver);
+  await driver.closeSession(thread.id);
+  await until(() => !alive(first.pid), "idle adapter to exit");
+  await message(h, thread, "third");
+  assert.equal(textOf(await h.finished(thread.id, 3)), "ACP answer".repeat(3));
   const loaded = traceOf(trace).find(({ method: methodName }) => methodName === "session/load");
   assert.deepEqual(loaded?.params, { cwd, sessionId, mcpServers: [] });
-  assert.equal(loaded?.pid, first.pid);
+  assert.notEqual(loaded?.pid, first.pid);
+  const third = traceOf(trace).filter(({ method: methodName }) => methodName === "session/prompt")[2];
+  assert.equal(third.params.sessionId, sessionId);
+  assert.doesNotMatch(JSON.stringify(third.params.prompt), /Previous conversation/);
   assert.equal(h.app.store.thread(thread.id)?.externalSessionId, sessionId);
 
   await h.api("DELETE", `/api/threads/${thread.id}`);
-  await until(() => !alive(first.pid), "deleted thread adapter to exit");
+  await until(() => !alive(loaded!.pid), "deleted thread adapter to exit");
 });
 
 test("ACP peers without session/load reuse the warm session and start with local history after a restart", async (t) => {
@@ -126,6 +139,26 @@ test("ACP peers without session/load reuse the warm session and start with local
   assert.equal(prompts[1].params.sessionId, session);
   assert.notEqual(prompts[2].params.sessionId, session);
   assert.match(prompts[2].params.prompt[0].text, /Previous conversation.*\bfirst\b/s);
+});
+
+test("ACP peers that cannot load a stale session start a new one with local history", async (t) => {
+  const { h, project, trace } = await fixture(t, "full", "stale");
+  const thread = await threadFor(h, project.id);
+  await message(h, thread, "first");
+  await h.finished(thread.id);
+  const stale = h.app.store.thread(thread.id)?.externalSessionId;
+  const driver = h.app.drivers.get(ENGINE);
+  assert.ok(driver instanceof AcpAgentDriver);
+  await driver.closeSession(thread.id);
+  await message(h, thread, "second");
+  const events = await h.finished(thread.id, 2);
+  assert.equal(ofType(events, "run.finished").at(-1)?.status, "done");
+  assert.deepEqual(traceOf(trace).filter(({ pid }) => pid !== traceOf(trace)[0].pid).map(({ method }) => method).slice(0, 3),
+    ["initialize", "session/load", "session/new"]);
+  const prompt = traceOf(trace).filter(({ method }) => method === "session/prompt")[1];
+  assert.notEqual(prompt.params.sessionId, stale);
+  assert.match(prompt.params.prompt[0].text, /Previous conversation.*\bfirst\b/s);
+  assert.equal(h.app.store.thread(thread.id)?.externalSessionId, prompt.params.sessionId);
 });
 
 test("ACP permission options round-trip through Runner and a capped thread cannot escalate", async (t) => {
@@ -162,6 +195,7 @@ test("ACP file callbacks bound and guard text access in both directions", async 
   writeFileSync(path.join(cwd, ".env"), "private");
   writeFileSync(path.join(cwd, "large.txt"), "x".repeat(1024 * 1024 + 1));
   symlinkSync(outside, path.join(cwd, "escape"));
+  symlinkSync(temp, path.join(cwd, "escape-dir"));
   symlinkSync(".env", path.join(cwd, "env-alias"));
   linkSync(outside, path.join(cwd, "hardlink"));
   const thread = await threadFor(h, project.id);
@@ -171,10 +205,18 @@ test("ACP file callbacks bound and guard text access in both directions", async 
   assert.equal(readFileSync(outside, "utf8"), "outside");
   assert.equal(readFileSync(path.join(cwd, ".env"), "utf8"), "private");
   assert.equal(existsSync(path.join(cwd, "big-out.txt")), false);
+  assert.equal(readFileSync(path.join(cwd, "new/nested/created.txt"), "utf8"), "nested");
+  assert.equal(existsSync(path.join(temp, "new")), false);
+  assert.equal(existsSync(path.join(cwd, ".env.d")), false);
 });
 
 test("ACP terminal callbacks confine cwd and bound output, report exit, kill, and release", async (t) => {
-  const { h, project } = await fixture(t);
+  const { h, project, trace } = await fixture(t);
+  t.after(() => {
+    // The fixture leaves a descendant outside the process group holding the output pipe.
+    const orphan = traceOf(trace).find(({ method }) => method === "orphan-pid")?.params;
+    if (orphan && alive(orphan)) process.kill(orphan, "SIGKILL");
+  });
   const thread = await threadFor(h, project.id);
   await message(h, thread, "terminal");
   assert.equal(textOf(await h.finished(thread.id)), "Terminal checks passed");
@@ -207,6 +249,19 @@ test("ACP cancellation reaps terminal commands and shuts down an unresponsive pe
   await h.app.close();
   assert.equal(alive(third.params), false);
   assert.equal(alive(third.pid), false);
+});
+
+test("ACP answers a permission request sent after cancellation with the cancelled outcome", async (t) => {
+  const { h, project, trace } = await fixture(t);
+  const thread = await threadFor(h, project.id);
+  await message(h, thread, "late-permission");
+  await until(() => traceOf(trace).some(({ method }) => method === "waiting"), "waiting prompt");
+  await h.api("POST", `/api/threads/${thread.id}/stop`);
+  const events = await h.finished(thread.id);
+  assert.equal(ofType(events, "run.finished").at(-1)?.status, "stopped");
+  assert.equal(ofType(events, "approval.requested").length, 0);
+  await until(() => traceOf(trace).some(({ method }) => method === "late-permission"), "late permission answer");
+  assert.deepEqual(traceOf(trace).find(({ method }) => method === "late-permission")?.params, { outcome: { outcome: "cancelled" } });
 });
 
 test("ACP warm pool separates workspaces, serializes turns within one workspace, and evicts when idle", async (t) => {

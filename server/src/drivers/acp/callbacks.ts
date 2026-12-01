@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { closeSync, constants, fstatSync, ftruncateSync, openSync, readSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, ftruncateSync, mkdirSync, openSync, readSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { ApprovalDecision, PermissionMode } from "../../../../shared/protocol.ts";
 import { lowerMode } from "../../agent/permissions.ts";
@@ -44,6 +44,34 @@ function guarded(root: string, input: string, dataDir: string): SafePath {
   }
 }
 
+// Opens a directory and checks the descriptor lands on the real path guardPath resolved. With
+// create, missing folders are made one level at a time beneath an already pinned parent, so a
+// symlink swapped in along the way is refused instead of followed.
+function openDirectory(dir: string, create: boolean): number {
+  const flags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
+  let fd: number;
+  try {
+    fd = openSync(dir, flags);
+  } catch (error) {
+    if (!create || (error as NodeJS.ErrnoException).code !== "ENOENT" || path.dirname(dir) === dir) throw error;
+    const parent = openDirectory(path.dirname(dir), true);
+    try {
+      const child = path.join(`/proc/self/fd/${parent}`, path.basename(dir));
+      try { mkdirSync(child); } catch (mkdirError) {
+        if ((mkdirError as NodeJS.ErrnoException).code !== "EEXIST") throw mkdirError;
+      }
+      fd = openSync(child, flags);
+    } finally {
+      closeSync(parent);
+    }
+  }
+  if (realpathSync(`/proc/self/fd/${fd}`) !== dir) {
+    closeSync(fd);
+    throw forbidden();
+  }
+  return fd;
+}
+
 function openFile<T>(safe: SafePath, write: boolean, use: (fd: number) => T): T {
   let fd: number | undefined;
   let parent: number | undefined;
@@ -51,11 +79,10 @@ function openFile<T>(safe: SafePath, write: boolean, use: (fd: number) => T): T 
     let target = safe.abs;
     if (process.platform === "linux") {
       // Pin the resolved parent before creating a file. Check the descriptor before doing I/O.
-      const dir = path.dirname(safe.abs);
-      parent = openSync(dir, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
-      const descriptor = `/proc/self/fd/${parent}`;
-      if (realpathSync(descriptor) !== dir) throw forbidden();
-      target = path.join(descriptor, path.basename(safe.abs));
+      parent = openDirectory(path.dirname(safe.abs), write);
+      target = path.join(`/proc/self/fd/${parent}`, path.basename(safe.abs));
+    } else if (write) {
+      mkdirSync(path.dirname(safe.abs), { recursive: true });
     }
     fd = openSync(target, (write ? constants.O_WRONLY | constants.O_CREAT : constants.O_RDONLY)
       | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
@@ -132,6 +159,7 @@ export class AcpCallbacks {
     const id = string(call.toolCallId);
     if (!Array.isArray(params.options) || params.options.length > 64) throw invalid();
     const options = params.options.map(record);
+    if (signal.aborted) return CANCELLED;
     const select = (kind: "allow_once" | "reject_once") => {
       const option = options.find((item) => item.kind === kind && typeof item.optionId === "string" && item.optionId);
       return option ? { outcome: { outcome: "selected", optionId: option.optionId } } : CANCELLED;
@@ -209,8 +237,8 @@ export class AcpCallbacks {
   }
 }
 
-export function registerCallbacks(rpc: JsonRpcStdioTransport, callbacks: (sessionId: unknown) => AcpCallbacks): void {
-  rpc.onRequest("session/request_permission", (params) => callbacks(record(params).sessionId).permission(record(params)));
+export function registerCallbacks(rpc: JsonRpcStdioTransport, callbacks: (sessionId: unknown, cancellable?: boolean) => AcpCallbacks): void {
+  rpc.onRequest("session/request_permission", (params) => callbacks(record(params).sessionId, true).permission(record(params)));
   rpc.onRequest("fs/read_text_file", (params) => callbacks(record(params).sessionId).read(record(params)));
   rpc.onRequest("fs/write_text_file", (params) => callbacks(record(params).sessionId).write(record(params)));
   rpc.onRequest("terminal/create", (params) => callbacks(record(params).sessionId).createTerminal(record(params)));
