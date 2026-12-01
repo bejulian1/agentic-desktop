@@ -12,7 +12,7 @@ Prosjekteieren krediterer disse modellene for AI-assistanse i utviklingen:
 
 | Leverandør | Modell |
 |---|---|
-| Anthropic | Claude Opus 5.5 og Claude Sonnet 5.5 |
+| Anthropic | Claude Opus 5.5 (koordinator for 1.0.0, 1.1.0 og flettingen av 1.5.0) og Claude Sonnet 5.5 |
 | OpenAI | GPT 6.1 Sol |
 | OpenAI | GPT 6.2 Sol og GPT 6.2 Astra |
 | Anthropic | Claude Fable 5.2 |
@@ -42,7 +42,7 @@ Codex med GPT 6.2 Sol implementerte drivergrensesnittet for eksterne Kode-agente
 
 Codex med GPT 6.2 Sol implementerte GitHub CLI-innlogging, pull request- og issue-visningene og de isolerte testene (v1.1.0), og i en egen underagent velkomstskjermen og importen av prosjekter og samtaler fra Claude Code, Codex CLI, Gemini CLI og Pi.
 
-Codex med GPT 6.2 Sol implementerte modell- og prosjektvelgerne, vertsnavn i Kode-sidefanen og sidepanelverktøyene for diff, pull requests og agenter i 1.4.1, med isolerte UI- og serverkontroller.
+Codex med GPT 6.2 Sol implementerte modell- og prosjektvelgerne, vertsnavn i Kode-sidefanen og sidepanelverktøyene for diff, pull requests og agenter (utviklet som 1.4.1, utgitt i 1.5.0), med isolerte UI- og serverkontroller.
 
 Codex med GPT 6.2 Sol implementerte Git-diff for arbeidsmappe og gren, linjeforankrede gjennomgangskommentarer og isolerte server- og grensesnittester for Endringer-panelet.
 
@@ -104,6 +104,14 @@ Katalogene for de elleve språkene ble oversatt av underagenter, hvert språk le
 To Gemini 4 Neon-underagenter ble satt på tysk, nederlandsk, fransk og italiensk, men stoppet på kvotegrensen før de hadde levert noe, så det arbeidet ble gjort på nytt av Fable 5.2. GPT 6.2 Astra flettet de fire konverteringsgruppene og oversettelsene, ryddet tekst ingen gruppe eide og la inn den strenge oversettelsessjekken i CI.
 
 **Claude Opus 5.5** koordinerte 1.0.0 i Claude Code: fordelte arbeidet på issues, pull requests og oversettelser mellom underagentene, gjennomgikk og flettet resultatene, rettet en testfeil etter flettingen, og sto for versjonsloggen, bygg, utgivelse, overgangen til åpen kildekode og installasjonen.
+
+## 1.5.0
+
+- **Claude Opus 5.5 (Claude Code):** Bygde PR #14 (nøytralt meldingsfelt, stilen Romslig, samlet modellmeny og roligere kontroller) og PR #30 (oppsett av agenter i tre steg og fanen Bruk med API-ekvivalent verdi). Gjennomgikk og rettet PR #21 (tråder med et ventende hemmelighetskort vises som ventende), PR #23 (prosjektdialogen forblir modal, og ikke-godkjente skript i repoet må bekreftes), PR #24 (drivergrensesnittet), PR #27 (gjenopptatte Pi-økter, styring og dialoger) og PR #28 (ACP-terminaler, gjenopptatte økter og sene godkjenningsforespørsler). Koblet PR #25–#29 sammen med Claude-adapteren og sperren mellom kjøringer og oppdateringer. Flettet PR #30–#33 for 1.5.0, løste flettekonfliktene i Git-arbeidsområdet og de elleve språkkatalogene, tok nye skjermbilder med midlertidige demodata og oppdaterte README, versjonsloggen, status, bidragsguiden og denne filen.
+- **Claude Fable 5.2 (Claude Code):** Bygde PR #19 (nettleserpanelet beholder skalaen under størrelsesendring) og PR #33 (utforskning på én linje, statuslinje med klokke, tenking som folder seg, filnavn som hopper til Filer og hurtigknapper i køen). Gjennomgikk og pusset PR #22 (linjekommentarer i Diff), PR #25 (PR-overvåking og gjennomgangsguider), PR #26 (oppdateringer som ikke henger på aktive kjøringer, og Pis nye pakkenavn) og PR #29 (den todelte arbeidsflaten).
+- **GPT 6.2 Sol (Codex):** Implementerte modell- og prosjektvelgerne og sidepanelverktøyene (PR #20), `request_secret` (PR #21), Diff-visningene med linjekommentarer (PR #22), prosjektskript og oppdateringssjekken (PR #23), drivergrensesnittet med Git-sjekkpunkter (PR #24), PR-overvåking og gjennomgangsguider (PR #25) og startskjermen, arbeidsflatene og ACP- og Pi-innstillingene (PR #29), og la planen for PR #30.
+- **Codex (OpenAI):** Implementerte stabiliseringen av agentløkken (PR #13), GitHub-verktøyene i Kode (PR #15), sammenligning av modeller med Shift+klikk (PR #17), hjelpetråder og orkestrering (PR #18), samlet oppdatering av app og harnesses (PR #26), Pi-driveren (PR #27), ACP-klienten (PR #28), kommandopaletten med filer, skript og handlinger, flytting av tråder til nye Git-arbeidstrær og lydvarsler (PR #31), og commit, push og PR fra Diff (PR #32). Commitene oppgir bare Codex, ikke hvilken modell (GPT 6.2 Sol eller GPT 6.2 Astra) som gjorde arbeidet.
+- **Gemini 4 Neon (Google):** Bygde PR #16: nye standardinstrukser for Kode og Chat (harness 17.0) med trygg oppgradering av uendrede standarder, og mer pålitelig nettsøk og `web_fetch` for alle modeller i Kode.
 
 ## 1.4.0
 

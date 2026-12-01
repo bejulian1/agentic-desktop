@@ -4,7 +4,7 @@ En agentisk kodeapp for Linux som bruker språkmodeller med **dine egne API-nøk
 
 Samtaler, prosjekter og innstillinger lagres lokalt. Modellkall går til API-leverandøren du velger, eller til en lokal modell. Du trenger ingen Agentic Desktop-konto, og appen har ingen telemetri. En demo-modell følger med for å prøve grensesnitt og verktøy uten API-nøkkel.
 
-Agentic Desktop er åpen kildekode under [MIT-lisensen](LICENSE). Gjeldende utgave er **v1.4.0 (bygg 86)**.
+Agentic Desktop er åpen kildekode under [MIT-lisensen](LICENSE). Gjeldende utgave er **v1.5.0 (bygg 87)**.
 
 [English README](README.md) · [Last ned siste utgave](https://github.com/bejulian1/agentic-desktop/releases/latest) · [Versjonslogg](docs/PATCHLOG.md) · [Bidragsytere](CREDITS.md)
 
@@ -17,6 +17,21 @@ Agentic Desktop er åpen kildekode under [MIT-lisensen](LICENSE). Gjeldende utga
 ![Lesestatus i Kode](docs/bilder/lesestatus.png)
 
 *Hovedbildene viser v0.21.0; detaljbildene viser v0.21.1/v0.22.0/v0.23.0/v0.24.0/v0.24.2/v0.26.0/v0.28.0. Alle bruker demo og midlertidige data.*
+
+## Nytt i v1.5.0
+
+| Velg arbeidsflate | Kode: levende tur og Diff | Commit, gjennomgang og PR |
+|---|---|---|
+| [![Startskjermen med Direkte API og ACP & Pi](docs/bilder/startskjerm.png)](docs/bilder/startskjerm.png) | [![Kode med samlet utforskning, statuslinje, kø og Diff](docs/bilder/kode-strom.png)](docs/bilder/kode-strom.png) | [![Diff med linjekommentar og commit-linjen](docs/bilder/diff-commit.png)](docs/bilder/diff-commit.png) |
+| **Oppsett av agenter i tre steg** | **Bruk og API-ekvivalent verdi** | **Kommandopaletten (`Ctrl+K`)** |
+| [![Agenter & motorer med oppsett i tre steg](docs/bilder/acp-oppsett.png)](docs/bilder/acp-oppsett.png) | [![Bruk med tokens og API-ekvivalent verdi](docs/bilder/acp-bruk.png)](docs/bilder/acp-bruk.png) | [![Kommandopalett med handlinger, prosjekter, tråder og prosjektskript](docs/bilder/kommandopalett.png)](docs/bilder/kommandopalett.png) |
+
+- **To arbeidsflater.** **Direkte API** har Kode, Chat og Studio med appens egen agent og dine API-nøkler eller lokale modeller. **Agent-kontrollplan (ACP & Pi)** kjører Claude Code, Codex, Gemini CLI, OpenCode, egne ACP-kommandoer og Pi med agentenes egen innlogging. Startskjermen og arbeidsflatebytteren nederst i sidefanen bytter mellom dem.
+- **Oppsett i tre steg og Bruk.** Under **Innstillinger → Agenter & motorer** går hver agent gjennom **Installer CLI**, **Logg inn / autentiser** og **Test og aktiver**. Fanen **Bruk** viser tokens, økter og API-ekvivalent verdi per agent eller modell.
+- **Diff, Git og PR.** Se endringer fra en tur, arbeidsmappen eller grenen, kommenter linjer til agenten, klargjør filer, lag commitmelding med modellen, **Commit** eller **Commit og push**, og **Lag PR…** knyttet til tråden. **Spol tilbake** gjenoppretter arbeidsmappen fra før en tur.
+- **`Ctrl+K` og arbeidstrær.** Søk i tråder på tvers av arbeidsflatene, åpne filer med `@`, kjør og stopp prosjektskript, og flytt en tråd til et nytt Git-arbeidstre med historikken intakt.
+- **Roligere strøm.** Utforskning samles på én linje, statuslinjen viser hva agenten gjør med klokke, tenkingen folder seg når svaret starter, filnavn i svar åpner Filer på riktig linje, og køen har **Send nå**, **Flytt opp**, **Rediger** og **Fjern**.
+- **Mer.** Modellvelger i tre kolonner og sammenligning av 2–4 modeller med Shift+klikk ([skjermbilde](docs/bilder/modellvelger.png)), PR-overvåking og gjennomgangsguide, samlet oppdatering av appen og eksterne agenter, `request_secret`, GitHub-verktøy i Kode, hjelpetråder i egne arbeidstrær, ny standard-harness og valgfrie lydvarsler.
 
 ## Nytt i v1.2.0 – v1.4.0
 

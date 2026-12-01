@@ -2,21 +2,56 @@
 
 Hva som er lagt til, runde for runde. Nyeste øverst. Plassholdere er merket **Demo** i appen.
 
+## 1.5.0: To arbeidsflater – Direkte API og ACP & Pi, oppsett av agenter i tre steg, Bruk, commit og PR fra Diff, kommandopalett og roligere strøm (1. desember 2026, bygg 87)
 
+Den største oppdateringen siden 1.0.0. Appen har nå to arbeidsflater: **Direkte API** (Kode, Chat og Studio med appens egen agent og dine API-nøkler eller lokale modeller) og **Agent-kontrollplan (ACP & Pi)**, der Claude Code, Codex, Gemini CLI, OpenCode og Pi kjører med sin egen innlogging. Versjonen samler det upubliserte 1.4.1-arbeidet og PR #13–#33. [Skjermbilde av startskjermen](bilder/startskjerm.png)
 
-## 1.4.1: Modellvelger, prosjektvalg og sidepanel (27. november 2026)
+**To arbeidsflater og eksterne agenter (PR #24, #26–#30)**
 
-Endringer under utvikling.
+- **Startskjerm med to kort.** Velg **Direkte API** eller **Agent-kontrollplan (ACP & Pi)**, og velg om startskjermen skal vises ved oppstart. Arbeidsflatebytteren nederst i sidefanen (også i den smale ikonraden) bytter direkte eller åpner startskjermen igjen. Eksisterende brukere fortsetter i Direkte API med Kode, Chat og Studio som før.
+- **ACP & Pi som egen arbeidsflate.** Egne tråder og ruteoppsett, egen innstillingsside (Agenter & motorer, Bruk, Utseende, Generelt og oppdateringer, GitHub og Snarveier) og en modellvelger i tre kolonner med agent, modell og tenkeinnsats. Tilkoblingsstatus vises i bytteren, og en tom modellvelger peker til agentinnstillingene.
+- **Drivere for eksterne agenter.** Et felles drivergrensesnitt med toveis JSON-RPC over stdio. ACP-klienten kjører Claude Code, Codex, Gemini CLI, OpenCode og egne ACP-kommandoer, med gjenopptatte økter, godkjenninger gjennom appen, vakt på filer og terminaler i arbeidsmappen og opprydding av prosesser. Pi kjører over RPC med varme økter, styring underveis og dialoger fra utvidelser som spørsmål i tråden.
+- **Oppsett av agenter i tre steg.** Under Innstillinger → Agenter & motorer har Claude Code, Codex, Gemini CLI, OpenCode og Pi stegene **Installer CLI**, **Logg inn / autentiser** og **Test og aktiver**. CLI-en kan installeres i appens egen mappe eller med en kopierbar kommando, innloggingen kjører i en terminal inne i Innstillinger, og testen starter agenten uten samtale. Modellvelgeren viser hvilket steg en agent mangler og åpner oppsettet der. [Skjermbilde](bilder/acp-oppsett.png)
+- **Bruk.** En egen fane viser tokens, økter og meldinger for eksterne agenter i dag, siste 7 eller 30 dager eller totalt, fordelt på agent eller modell. API-ekvivalent verdi er hva tokenene ville kostet med standard API-priser, med prisversjon og andel tokens med kjent pris. Kostnad som agenten selv rapporterer, vises for seg. [Skjermbilde](bilder/acp-bruk.png)
+- **Oppdateringer samlet.** Innstillinger → Generelt viser appens egne utgivelser og de installerte ACP- og Pi-harnessene i samme seksjon. Opptil tre harnesses kan oppdateres samtidig, agenter med aktive kjøringer hoppes over, og loggen beholdes. En tur kan ikke starte mens agenten den bruker, oppdateres.
+- **Sjekkpunkter per tur.** Kode tar et Git-øyeblikksbilde før og etter hver tur, også for endringer fra skallet. **Spol tilbake** i Diff gjenoppretter arbeidsmappen fra før turen, etter bekreftelse, uten å røre indeksen eller HEAD. Gjelder begge arbeidsflatene.
 
-- **Modellvelger i Chat og Kode.** Tenkeinnsats og Kode-tillatelser står til venstre. Søk og modellvalg står i midten, og favoritter og leverandører står til høyre. Bruk Shift+klikk eller Shift+Enter for å sammenligne to til fire modeller side ved side. Stjernemerking huskes på tvers av økter. [Skjermbilde](bilder/modellvelger.png)
-- **Ny tråd og Prosjekter.** Ny tråd åpner en søkbar prosjektvelger, med egne valg for Chat og Kode uten prosjektmappe. Prosjektknappen åpner et eksisterende prosjekt eller dialogen for å legge til en mappe. Hurtigtasten beholder direkte opprettelse av et utkast. [Skjermbilde](bilder/sidefane-prosjektvelger.png)
-- **Vertsnavn i Kode.** Trådrader uten Git-gren viser maskinens vertsnavn.
-- **Sidepanel i Kode.** Diff viser endringer fra en tur, arbeidsmappen eller en gren. Legg igjen kommentarer på enkeltlinjer eller linjeområder og send dem samlet til agenten. Pull requests åpner prosjektets GitHub-liste med tilgang til Issues. Agenter viser status og oppgaveutdrag fra hjelpetråder, og Tilknyttede pull requests lar deg oppdatere eller endre trådens PR-kobling. [Skjermbilde](bilder/sidepanel-agenter-pr.png)
-- **Verktøy i Kode.** Agenten kan bruke GitHub-verktøy ut fra valgt tilgang og bruke nettsøk og sideoppslag. Hjelpetråder kan jobbe i et eget Git-arbeidstre eller bruke skrivebeskyttet planmodus. Private forespørsler leverer verdier i midlertidige filer for den aktive kjøringen.
-- **Prosjektskript og oppdateringer.** Lagre skript til bruk fra topplinjen, ved opprettelse av prosjektarbeidstre eller når siste tråd ferdigstilles. Oppdateringssjekken finnes under Innstillinger → Generelt.
-- **Nettleserpanelet.** Siden beholder skalaen når panelet endrer størrelse, og forsinkede navigasjonsfeil erstatter ikke en side som allerede er lastet.
-- **Oppsett av agenter i tre steg (ACP & Pi).** Under Innstillinger → Agenter & motorer har Claude Code, Codex, Gemini CLI, OpenCode og Pi et oppsett med stegene Installer CLI, Logg inn / autentiser og Test og aktiver. CLI-en kan installeres i appens egen mappe eller med en kopierbar kommando, innloggingen kjører i en terminal inne i Innstillinger, og testen starter agenten uten samtale. Modellvelgeren viser hvilket steg en agent mangler og åpner oppsettet der.
-- **Bruk (ACP & Pi).** En egen fane viser tokens, økter og meldinger for eksterne agenter i dag, siste 7 eller 30 dager eller totalt, fordelt på agent eller modell. API-ekvivalent verdi er hva tokenene ville kostet med standard API-priser, med prisversjon og andel tokens med kjent pris. Kostnad som agenten selv rapporterer, vises for seg.
+**Diff, Git og pull requests (PR #20, #22, #25, #32)**
+
+- **Diff med tre visninger.** Se endringer fra en tur, i arbeidsmappen eller på grenen mot basisgrenen, stablet eller side ved side. Legg igjen kommentarer på enkeltlinjer eller linjeområder (Shift-klikk) og send dem samlet til agenten eller legg dem i meldingsfeltet.
+- **Commit og PR med ett klikk.** Klargjør og avklargjør filer enkeltvis eller samlet, forkast endringer i en fil etter bekreftelse, bytt eller opprett gren, og **Commit** eller **Commit og push** rett fra Diff. **Lag melding** skriver et forslag til commitmelding fra en avgrenset og maskert diff med valgt modell. **Lag PR…** åpner en pull request eller et utkast på GitHub og knytter den til tråden. En push som feiler, beholder den lokale commiten. [Skjermbilde](bilder/diff-commit.png)
+- **PR-overvåking og gjennomgangsguide.** Tilknyttede pull requests kan overvåkes av appens server, som melder fra i tråden eller starter en kjøring når en ledig tråd trenger oppmerksomhet. Gjennomgangsguiden har risikovurdering, en fil-for-fil-gjennomgang og en sjekkliste, lagret per commit.
+- **Sidepanel i Kode.** Diff, Pull requests (prosjektets GitHub-liste med Issues), Agenter (status og oppgaveutdrag fra hjelpetråder) og Tilknyttede pull requests, der trådens PR-kobling kan oppdateres eller endres. [Skjermbilde](bilder/sidepanel-agenter-pr.png)
+
+**Kommandopalett, arbeidstrær og prosjektskript (PR #23, #31)**
+
+- **Ctrl+K som kommandosentral.** Finn tråder på tvers av arbeidsflater med uskarpt søk, åpne prosjektfiler med `@`, kjør og stopp prosjektskript, bytt arbeidsflate og gjenta de fem siste handlingene. [Skjermbilde](bilder/kommandopalett.png)
+- **Flytt tråd til nytt Git-arbeidstre.** Fra paletten eller trådmenyen kan en prosjekttråd flyttes til en ny gren i et eget arbeidstre, med eller uten ucommittede endringer. Git kontrollerer endringene mot startpunktet først. Tråd-ID, historikk og lagret økt følger med, og oppsettsskript kan kjøres i det nye treet.
+- **Prosjektskript.** Lagre kommandoer til bruk fra topplinjen, ved opprettelse av arbeidstre eller når siste tråd ferdigstilles, og følg utdata i terminalskuffen. `.agentic/scripts.json` må godkjennes før skriptene kan kjøre automatisk.
+- **Lydvarsler.** Under Innstillinger → Generelt kan du velge **Av**, **Dempet** eller **Tydelig** og prøve lyden. Venting på godkjenning eller svar har én tone, og en ferdig tur på minst åtte sekunder har en annen. Nye installasjoner starter med lyd av.
+
+**Roligere strøm og kø i Kode (PR #14, #33)**
+
+- **Utforskning på én linje.** Lesing, søk, mappeoppslag, nettsøk og skrivebeskyttede GitHub-kall etter hverandre samles i én linje som «Utforsket · leste 2 filer, søkte 1 gang og så i 1 mappe». Pilen viser hvert kall.
+- **Statuslinje med klokke.** Linjen under turen viser hva agenten gjør nå («Leser `runner.ts`…», «Skriver svar…») med tid i m:ss.
+- **Tenking som folder seg.** Tenkingen åpnes som en kort forhåndsvisning mens modellen tenker og folder seg sammen når svaret starter. Et klikk holder den åpen eller lukket.
+- **Filnavn hopper til Filer.** I Kode åpner `src/app.ts:42` i et svar filen i Filer ved siden av samtalen, på riktig linje. Ctrl+klikk åpner mini-editoren.
+- **Køen med ett klikk.** Hver melding i køen har plassnummer og **Send nå**, **Flytt opp**, **Rediger** og **Fjern**. En melding som sendes inn i turen, merkes «Ved neste steg».
+- **Nøytralt meldingsfelt.** Samme grå felt i alle temaer, flate kontroller, én linje med hjelpetekst og meldingsfeltstilen **Romslig**. [Skjermbilde](bilder/kode-strom.png)
+
+**Modeller, verktøy og agenter (PR #13, #15–#18, #20, #21)**
+
+- **Modellvelger i tre kolonner.** Tenkeinnsats og tillatelser til venstre, søk og modeller i midten, favoritter og leverandører til høyre. Stjernemerking huskes. [Skjermbilde](bilder/modellvelger.png)
+- **Sammenlign 2–4 modeller.** Shift+klikk eller Shift+Enter i modellvelgeren velger flere modeller. Én innsending går til alle parallelt, og hver modell svarer i sin egen rute.
+- **Ny tråd og Prosjekter.** Ny tråd åpner en søkbar prosjektvelger, med egne valg for Chat og Kode uten prosjektmappe. Trådrader uten Git-gren viser maskinens vertsnavn.
+- **GitHub-verktøy i Kode.** 13 innebygde verktøy for repoer, pull requests, issues og CI bruker den eksisterende GitHub-tilkoblingen. Planmodus får bare leseverktøyene, og skriving og kloning krever godkjenning per kall med mindre tråden har Full tilgang.
+- **Hjelpetråder og orkestrering.** Hjelpetråder kan undersøke eller gjennomgå skrivebeskyttet, eller jobbe i et eget Git-arbeidstre der skallkommandoer kjører i Bubblewrap. Hovedtråden kan finne tråder i andre prosjekter, håndtere innboksen og planlegge oppgaver.
+- **`request_secret`.** Kode kan be om en API-nøkkel, et token eller et passord i et maskert skjema i tråden. Verdien leveres i en midlertidig fil for den aktive kjøringen og maskeres i kommandoutdata.
+- **Ny standard-harness (17.0).** Standardinstruksene for Kode og Chat er skrevet om. Nettsøk og `web_fetch` virker for alle modeller i Kode, og valgfrie API-felt som en OpenAI-kompatibel server avviser, prøves på nytt uten feltet.
+- **Stabilere agentløkke.** Gjentatte verktøykall og flere feil på rad krever godkjenning, et tomt modellsvar prøves én gang til, og avkuttede svar beholdes med en merknad.
+- **Nettleserpanelet.** Siden beholder skalaen mens panelet endrer størrelse, og forsinkede navigasjonsfeil erstatter ikke en side som allerede er lastet.
+
+**Kontroll:** typekontroll (server, web, Electron), 752 servertester, streng oversettelsessjekk (0 manglende og 0 foreldede av 5 227 tekster i alle elleve språk), WCAG AA-kontrast for alle 34 temaer og målrettede UI-forløp for arbeidsflatene, ACP-oppsett og Bruk, kommandopaletten og arbeidstre-flyttingen, commit-flyten i Diff og strømmen i Kode består. Testene bruker isolerte data, lokale testdrivere og lokale testmodeller; ekte agenter og leverandørmodeller er ikke prøvd i testkjøringen. Oversettelsene av de nye tekstene er modellgenererte.
 
 ## 1.4.0: Enkel Kode-fokus, justerbar terminalskuff nederst, fargede prosjektikoner, tolinjers Kode-rader, tråd-innboks og `/grill-me` (25. november 2026, bygg 86)
 

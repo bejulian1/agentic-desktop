@@ -1,6 +1,6 @@
 # Contributing to Agentic Desktop
 
-Thank you for your interest in contributing to Agentic Desktop.
+Thank you for your interest in contributing to Agentic Desktop! Bug reports, fixes, translations, skills, and documentation are all welcome. The project is open source under the [MIT License](LICENSE), and the repository is public, so everything you push or attach to an issue is visible to everyone.
 
 ## Getting Started
 
@@ -12,8 +12,6 @@ Thank you for your interest in contributing to Agentic Desktop.
 - Server and UI integration tests need `ripgrep`, `bubblewrap` with working user namespaces, and Google Chrome. The Electron test runner also needs `xvfb-run` and `xauth` (`sudo apt install xvfb xauth`).
 
 ### Setup and Run
-
-The repository is private. You need GitHub access to clone it.
 
 ```bash
 git clone https://github.com/bejulian1/agentic-desktop.git
@@ -42,8 +40,10 @@ The harnesses use temporary data and local fake models. Under `node --test` the 
 | `npm run test:ui` | End-to-end UI tests (`web/test/*.test.ts`) |
 | `npm run test:desktop` | Electron desktop tests (`desktop/test/*.test.ts`) |
 | `npm test` | Runs `npm run typecheck` and `npm run test:server` |
+| `npm run i18n:check -- --strict` | Fails on any missing or stale translation in the 11 catalogs (also run in CI) |
+| `node scripts/kontrast.ts` | Checks WCAG AA text contrast in all 34 theme variants (High contrast must reach AAA) |
 
-Run `npm run build` before the UI suite so `web/dist/` includes build metadata. The desktop runner builds the UI separately, removes `WAYLAND_DISPLAY`, and runs under Xvfb; do not launch Electron directly on a shared display. If npm did not download the Electron binary, run `node node_modules/electron/install.js` first. Tests of the packaged app need `npm run dist` before running the full desktop suite.
+Run `npm run build` before the UI suite so `web/dist/` includes build metadata, then restore `version.json` (`git checkout -- version.json`) so the build number bump stays out of your commit. The desktop runner builds the UI separately, removes `WAYLAND_DISPLAY`, and runs under Xvfb; do not launch Electron directly on a shared display. If npm did not download the Electron binary, run `node node_modules/electron/install.js` first. Tests of the packaged app need `npm run dist` before running the full desktop suite.
 
 You can also run a single test file directly with Node:
 
@@ -101,9 +101,18 @@ Write whole Bokmål phrases, then add their translations to all 11 catalogs in e
 
 1. Create a feature or fix branch from `main` (for example `feat/my-feature`, `fix/bug-name`, or `docs/topic`). Fork first if you have private fork access and are not working directly in the repository.
 2. Keep pull requests focused on one change. Avoid unrelated formatting or refactoring.
-3. Run `npm run typecheck` and `npm run test:server` before opening a PR. For frontend or desktop changes, also run the relevant UI or Electron tests.
+3. Before opening a PR, run `npm run typecheck`, `npm run test:server`, and `npm run i18n:check -- --strict`. If you changed colors or themes, run `node scripts/kontrast.ts`. For frontend or desktop changes, also run the relevant UI (`web/test/`) or Electron tests and mention which ones in the PR.
 4. Do not modify `version.json`, package versions, or release artifacts in regular feature/fix PRs—releases are handled separately.
 5. Open a pull request against `main` and fill out the PR template.
+
+## Public Repository Hygiene
+
+The repository and its history are public. Before you push:
+
+- Keep personal paths (`/home/<name>/…`), private email addresses, hostnames, tokens, and real API keys out of code, tests, commit messages, screenshots, and logs. Configure Git with your GitHub noreply address if you do not want your email published.
+- GitHub push protection rejects strings that look like real secrets, even in tests. Build fake test keys from parts, for example `"sk_" + "live_" + "test0000"`.
+- Screenshots in `docs/bilder/` use temporary demo data: synthetic projects under `/tmp`, the demo model or a local fake model, and no real accounts or repositories.
+- Never commit `node_modules/`, build output (`web/dist/`, `dist-desktop/`), local app data, or `.env` files.
 
 ## Commit Messages
 
