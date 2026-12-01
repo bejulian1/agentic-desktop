@@ -49,12 +49,14 @@ export class RunRedaction {
   }
 
   // Retain enough of the unprocessed tail to recognize a match spanning two pipe chunks.
-  stream(): (text: string, end?: boolean) => string {
-    const { patterns, mask } = this;
-    if (!patterns.length) return (text) => text;
-    const overlap = patterns[0].length - 1;
+  stream(dynamic = false): (text: string, end?: boolean) => string {
+    const initial = { patterns: this.patterns, mask: this.mask };
     let tail = "";
     return (text, end = false) => {
+      const patterns = dynamic ? this.patterns : initial.patterns;
+      const mask = dynamic ? this.mask : initial.mask;
+      if (!patterns.length) return text;
+      const overlap = patterns[0].length - 1;
       tail += text;
       const limit = end ? tail.length : tail.length - overlap;
       if (limit <= 0) return "";

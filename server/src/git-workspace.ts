@@ -72,13 +72,20 @@ function textContent(bytes: Buffer): DiffContent {
   return { bytes };
 }
 
+interface GitWorkspaceOptions {
+  dataDir: string;
+  env: () => Record<string, string>;
+  activeProjects: () => Project[];
+  rewinding?: () => boolean;
+}
+
 export class GitWorkspace {
   busy = false;
   private closed = false;
   private children = new Set<ChildProcess>();
   private hardStops = new Map<ChildProcess, ReturnType<typeof setTimeout>>();
-  constructor(privateOptions: { dataDir: string; env: () => Record<string, string>; activeProjects: () => Project[] }) { this.options = privateOptions; }
-  private options: { dataDir: string; env: () => Record<string, string>; activeProjects: () => Project[] };
+  constructor(options: GitWorkspaceOptions) { this.options = options; }
+  private options: GitWorkspaceOptions;
   async close(): Promise<void> {
     this.closed = true;
     const waiting = [...this.children].map((child) => new Promise<void>((resolve) => { child.once("close", () => resolve()); this.stop(child); }));
@@ -290,7 +297,7 @@ export class GitWorkspace {
     return value;
   }
   private async mutation<T>(project: Project, work: (state: GitWorkspaceState) => Promise<T>, newAgentWorktree = false): Promise<T> {
-    if (this.busy) throw new HttpError(409, "En Git-handling pågår. Vent til den er ferdig.");
+    if (this.busy || this.options.rewinding?.()) throw new HttpError(409, "En Git-handling pågår. Vent til den er ferdig.");
     this.busy = true;
     try {
       const state = await this.status(project);

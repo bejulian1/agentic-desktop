@@ -348,7 +348,66 @@ export interface ProjectConfig {
   instructionFiles: string[]; // what the model reads, in order
 }
 
+export type WorkspaceKind = "api" | "acp";
+export type EngineKind = "direct" | "acp" | "pi";
+
+export interface CustomAcpAgentConfig {
+  id: string;
+  name: string;
+  command: string;
+  args?: string[];
+  env?: Record<string, string>;
+  icon?: string;
+}
+
+export interface DriverCapabilities {
+  streaming: boolean;
+  thinking: boolean;
+  planMode: boolean;
+  steer: boolean;
+  resumeSession: boolean;
+  mcpForwarding: boolean;
+  multiModel: boolean;
+}
+
+export type DriverAuthState = "ready" | "needs-auth" | "not-installed" | "error";
+
+export interface DriverModelInfo {
+  id: string;
+  name: string;
+  description?: string;
+  reasoningSteps?: string[];
+}
+
+export interface DriverAvailability {
+  id: string;
+  kind: EngineKind;
+  name: string;
+  description?: string;
+  installed: boolean;
+  version?: string | null;
+  authState: DriverAuthState;
+  authHint?: string;
+  command?: string;
+  models: DriverModelInfo[];
+  capabilities: DriverCapabilities;
+  checkedAt: number;
+  error?: string;
+}
+
+export interface TurnCheckpoint {
+  turnId: string;
+  threadId: string;
+  ref: string;
+  createdAt: number;
+  fileCount: number;
+  summary?: string;
+}
+
 export interface Thread {
+  /** Absent on older clients and equivalent to "direct". */
+  engineId?: string;
+  externalSessionId?: string | null;
   scheduleNotice?: boolean;
   promptHistoryReady?: boolean; // at least two earlier answered user turns; server-computed
   id: string;
@@ -475,6 +534,12 @@ export function modelAllowsTools(model?: Pick<ModelConfig, "supportsTools">, loc
 export const AUTO_SETTLE_HOURS = [24, 72, 168, 336, 720] as const;
 
 export interface Settings {
+  /** Legacy settings select the Direct API workspace. */
+  workspaceKind?: WorkspaceKind;
+  workspaceChosen?: boolean;
+  showStartScreenOnLaunch?: boolean;
+  enabledExternalDrivers?: string[];
+  customAcpAgents?: CustomAcpAgentConfig[];
   checkUpdatesOnStartup?: boolean; // opt-in
   githubAuth?: "gh" | "token" | null;
   agentGitHubAccess?: "off" | "read" | "read-write";
@@ -1578,6 +1643,8 @@ export type BrowserInput =
   | { kind: "key"; action: "down" | "up" | "char"; key: string; code: string; text?: string; modifiers: number };
 
 export type ServerMessage =
+  | { type: "checkpoint.created"; checkpoint: TurnCheckpoint }
+  | { type: "drivers.changed"; drivers: DriverAvailability[] }
   | {type:"ui-mods.changed";state:UiModsState}
   | { type: "secret.requests"; requests: SecretRequest[] }
   | { type: "mcp.changed"; state: McpState }

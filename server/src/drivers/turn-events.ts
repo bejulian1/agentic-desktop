@@ -1,0 +1,158 @@
+import { randomUUID } from "node:crypto";
+import type { ThreadEvent, Usage } from "../../../shared/protocol.ts";
+import type { EventLog } from "../agent/events.ts";
+import type { RunRedaction } from "../agent/redact.ts";
+import type { Store } from "../db.ts";
+import type { Block } from "../providers/types.ts";
+import type { DriverEventSink, DriverToolFinish } from "./types.ts";
+
+type CallBridges = Pick<DriverEventSink, "onRequestApproval" | "onRequestUserInput">;
+interface Options {
+  threadId: string;
+  runId: string;
+  signal: AbortSignal;
+  store: Store;
+  log: EventLog;
+  redact: RunRedaction;
+  acknowledge(): void;
+  outputWriter(id: string): (text: string) => void;
+  threadChanged(): void;
+  usageChanged(): void;
+  bridges: Pick<DriverEventSink, "onRequestSecret"> & {
+    [K in keyof CallBridges]: (input: Parameters<CallBridges[K]>[0], localCallId: string) => ReturnType<CallBridges[K]>;
+  };
+}
+
+export function driverTurnEvents(options: Options) {
+  const { threadId, runId, signal, store, log, redact, bridges } = options;
+  const tools = new Map<string, {
+    id: string;
+    startedAt: number;
+    output: (text: string) => void;
+    redaction: (text: string, end?: boolean) => string;
+  }>();
+  const ids = new Map<string, string>();
+  const started = new Set<string>();
+  const append = (event: ThreadEvent) => log.append(threadId, event);
+  const localId = (id: string) => {
+    if (!ids.has(id)) ids.set(id, randomUUID());
+    return ids.get(id)!;
+  };
+  let closed = false;
+  let error: string | undefined;
+  let stream: { type: "text" | "thinking"; id: string; startedAt: number; redact: ReturnType<RunRedaction["stream"]>; text: string } | undefined;
+
+  const valid = () => !closed && !signal.aborted;
+  const check = () => {
+    signal.throwIfAborted();
+    if (closed) throw new Error("Driver turn has finished");
+  };
+  const push = (text: string, end = false) => {
+    if (!stream) return;
+    const safe = stream.redact(text, end);
+    if (!safe) return;
+    stream.text += safe;
+    if (stream.type === "text") log.delta(threadId, { type: "text.delta", runId, messageId: stream.id, text: safe });
+    else log.delta(threadId, { type: "thinking.delta", runId, blockId: stream.id, text: safe });
+  };
+  const flush = () => {
+    if (!stream) return;
+    push("", true);
+    const { type, id, startedAt, text } = stream;
+    stream = undefined;
+    if (type === "thinking") append({ type: "thinking.done", runId, blockId: id, durationMs: Date.now() - startedAt });
+    if (text) store.appendMessage(threadId, { role: "assistant", content: [{ type, text }] });
+  };
+  const delta = (type: "text" | "thinking", text: string) => {
+    if (!valid() || !text) return;
+    options.acknowledge();
+    if (stream?.type !== type) {
+      flush();
+      stream = { type, id: randomUUID(), startedAt: Date.now(), redact: redact.stream(true), text: "" };
+    }
+    push(text);
+  };
+  // Driver metadata is JSON-shaped, as it came from a wire protocol. Mask secrets in nested values.
+  const clean = <T>(value: T): T => {
+    if (typeof value === "string") return redact.text(value) as T;
+    if (Array.isArray(value)) return value.map(clean) as T;
+    if (value !== null && typeof value === "object") {
+      return Object.fromEntries(Object.entries(value).map(([key, item]) => [redact.text(key), clean(item)])) as T;
+    }
+    return value;
+  };
+  const finishTool = ({ id, status, result }: DriverToolFinish) => {
+    const tool = tools.get(id);
+    if (!tool) return;
+    flush();
+    tools.delete(id);
+    const tail = tool.redaction("", true);
+    if (tail) tool.output(tail);
+    result = typeof result === "string" ? redact.text(result) : undefined;
+    append({ type: "tool.finished", runId, callId: tool.id, status, ...(result !== undefined && { result }), durationMs: Date.now() - tool.startedAt });
+    const block: Block = { type: "tool_result", toolUseId: tool.id, content: result ?? "", ...(status !== "done" && { isError: true }) };
+    store.appendMessage(threadId, { role: "user", content: [block] });
+  };
+  const session = (id: string | null) => {
+    if (id !== null && (!id || id.length > 4096 || redact.text(id) !== id)) throw new Error("Invalid external session ID");
+    store.updateThread(threadId, { externalSessionId: id });
+    options.threadChanged();
+  };
+  const sink: DriverEventSink = {
+    onTextDelta: (text) => delta("text", text),
+    onThinkingDelta: (text) => delta("thinking", text),
+    onToolStart: ({ id, name, summary, input, status = "running" }) => {
+      if (!valid() || started.has(id)) return;
+      started.add(id);
+      flush();
+      options.acknowledge();
+      const callId = localId(id);
+      const details = clean(input ?? {});
+      const tool = redact.text(name);
+      tools.set(id, { id: callId, startedAt: Date.now(), output: options.outputWriter(callId), redaction: redact.stream(true) });
+      append({ type: "tool.started", runId, callId, tool, summary: redact.text(summary ?? name), input: details, status });
+      store.appendMessage(threadId, { role: "assistant", content: [{ type: "tool_use", id: callId, name: tool, input: details }] });
+    },
+    onToolOutput: (id, text) => {
+      if (!valid()) return;
+      const tool = tools.get(id);
+      if (!tool) return;
+      const safe = tool.redaction(text);
+      if (safe) tool.output(safe);
+    },
+    onToolFinish: (tool) => { if (valid()) finishTool(tool); },
+    onPlanUpdate: (plan) => {
+      if (!valid()) return;
+      store.updateThread(threadId, { plan: plan === null ? null : redact.text(plan).slice(0, 8000) });
+      options.threadChanged();
+    },
+    onUsage: (part) => {
+      if (!valid()) return;
+      const old = store.usage(threadId);
+      const usage: Usage = {
+        inputTokens: old.inputTokens + part.inputTokens,
+        outputTokens: old.outputTokens + part.outputTokens,
+        cachedInputTokens: old.cachedInputTokens + part.cachedInputTokens,
+        contextTokens: part.contextTokens,
+        costUsd: old.costUsd === null && part.costUsd === null ? null : (old.costUsd ?? 0) + (part.costUsd ?? 0),
+      };
+      store.setUsage(threadId, usage);
+      append({ type: "usage", runId, usage });
+      options.usageChanged();
+    },
+    onRequestApproval: async (input) => { check(); return bridges.onRequestApproval(clean(input), localId(input.callId)); },
+    onRequestUserInput: async (input) => { check(); return bridges.onRequestUserInput(clean(input), localId(input.callId)); },
+    onRequestSecret: async (input) => { check(); return bridges.onRequestSecret(clean(input)); },
+    onExternalSessionId: (id) => { if (valid()) session(id); },
+    onError: (failure) => { if (valid()) error ??= redact.text(failure.message); },
+  };
+  return {
+    sink,
+    finish() {
+      closed = true;
+      flush();
+      for (const id of tools.keys()) finishTool({ id, status: signal.aborted ? "cancelled" : "error" });
+      if (error !== undefined) throw new Error(error);
+    },
+  };
+}

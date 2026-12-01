@@ -13,6 +13,8 @@ import { localFolder, LOCAL_PANEL } from "./paths.ts";
 import { localBrowserAddress } from "./browser-address.ts";
 import { EventLog } from "./agent/events.ts";
 import { Runner } from "./agent/runner.ts";
+import { DirectApiDriver } from "./drivers/direct.ts";
+import { DriverRegistry } from "./drivers/registry.ts";
 import { TaskBoard } from "./agent/tasks.ts";
 import { Turns } from "./agent/turns.ts";
 import { BrowserManager } from "./browser.ts";
@@ -80,6 +82,7 @@ export interface App {
   security: Security;
   store: Store;
   runner: Runner;
+  drivers: DriverRegistry;
   browser: BrowserManager;
   web: WebBrowser;
   terminals: Terminals;
@@ -270,7 +273,15 @@ async function startAppWithClaim(
   onFail(() => mcp.close());
   const hooks: Hooks = new Hooks({ dataDir: config.dataDir, env, homeDir: options.homeDir, changed: () => publish({ type: "hooks.changed", state: hooks.state() }) });
   onFail(() => hooks.close());
+  const drivers = new DriverRegistry();
+  drivers.register(new DirectApiDriver(store));
+  onFail(() => drivers.closeAll());
+  // External probes can take seconds (version checks, auth); never hold up startup for them.
+  void drivers.discoverAll().then((available) => publish({ type: "drivers.changed", drivers: available }), () => undefined);
+
   const runner = new Runner({
+    drivers,
+    checkpointCreated: (checkpoint) => publish({ type: "checkpoint.created", checkpoint }),
     github,
     pullLinked: (threadId) => {
       threadChanged(threadId);
@@ -353,6 +364,7 @@ async function startAppWithClaim(
   onFail(() => hub.close());
   updates.register(new AppReleaseProvider(config.webDist));
   api = new Api({
+    drivers,
     github,
     threadInbox,
     uiMods,
@@ -479,6 +491,7 @@ async function startAppWithClaim(
       await cleanup(() => servers.close());
       await cleanup(() => hooks.close());
       await cleanup(() => runner.shutdown());
+      await cleanup(() => drivers.closeAll());
       await cleanup(() => mcp.close());
       await cleanup(() => uiMods.close());
       await cleanup(() => chatWorkspace.ready);
@@ -516,6 +529,7 @@ async function startAppWithClaim(
     security,
     store,
     runner,
+    drivers,
     browser,
     web,
     terminals,

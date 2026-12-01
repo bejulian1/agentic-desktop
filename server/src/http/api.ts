@@ -10,6 +10,8 @@ import type {ChatWorkspace} from '../chat-workspace.ts';
 import type { PromptCompletions } from "../prompt-completion.ts";
 import { cleanContextText, lookupModelContextLocation, modelContextPatch, type ModelContextLookup } from "../model-context.ts";
 import { GitWorkspace } from "../git-workspace.ts";
+import { driverRoutes, workspaceSettings } from "./driver-routes.ts";
+import type { DriverRegistry } from "../drivers/registry.ts";
 import { gitWorkspaceRoutes } from "./git-workspace-routes.ts";
 import { cleanName } from "../names.ts";
 import { NativeFolderPicker } from "../native-folder.ts";
@@ -111,18 +113,19 @@ interface Ctx {
   body: any;
 }
 
-type Handler = (ctx: Ctx) => unknown | Promise<unknown>;
+export type RouteHandler = (ctx: Ctx) => unknown | Promise<unknown>;
 
 interface Route {
   method: string;
   pattern: RegExp;
   keys: string[];
-  handler: Handler;
+  handler: RouteHandler;
 }
 
 export const HANDLED = Symbol("handled");
 
 export interface ApiDeps {
+  drivers: DriverRegistry;
   github: GitHub;
   threadInbox: ThreadInbox;
   uiMods?:UiMods;
@@ -214,7 +217,7 @@ export class Api {
       } catch (error) { deps.store.deleteThread(thread.id); throw error; }
       deps.threadChanged(thread.id);
     });
-    this.gitWorkspaces = new GitWorkspace({ dataDir: deps.dataDir, env: deps.env, activeProjects: () => deps.store.projects().filter((project) => deps.store.projectThreads(project.id).some((thread) => thread.running)) });
+    this.gitWorkspaces = new GitWorkspace({ dataDir: deps.dataDir, env: deps.env, rewinding: () => deps.runner.rewindingCheckpoint, activeProjects: () => deps.store.projects().filter((project) => deps.store.projectThreads(project.id).some((thread) => thread.running)) });
     this.folderPicker = new NativeFolderPicker({ env: deps.env });
     this.artifacts = new Artifacts(deps.store, deps.preview, deps.publish);
     this.registerRoutes();
@@ -228,7 +231,7 @@ export class Api {
     this.deps.sideQuestions?.close();
   }
 
-  private route(method: string, spec: string, handler: Handler): void {
+  private route(method: string, spec: string, handler: RouteHandler): void {
     const keys: string[] = [];
     const source = spec.replace(/:(\w+)/g, (_match, key) => {
       keys.push(key);
@@ -307,9 +310,14 @@ export class Api {
 
   private async changeProjectFolder(id: string, change: () => void): Promise<void> {
     const { playtest, terminals, projectScripts } = this.deps;
+    const assertIdle = () => {
+      for (const thread of this.deps.store.projectThreads(id)) this.deps.runner.assertCheckpointIdle(thread);
+    };
+    assertIdle();
     await projectScripts.duringFolderChange(id, async () => {
       await playtest.stop(id);
       for (const terminal of terminals.list(id)) await terminals.close(terminal.terminalId);
+      assertIdle();
       change();
     });
   }
@@ -455,6 +463,7 @@ export class Api {
     this.route("DELETE","/api/ui-mods/library/:id",({params})=>this.deps.uiMods?.remove(params.id));
     this.route("POST","/api/ui-mods/threads/:id/consent",({params,body})=>{if(typeof body.allowed!=="boolean")throw new HttpError(400,"Bruk true/false.");this.deps.uiMods?.consent(params.id,body.allowed);return this.deps.uiMods?.snapshot();});
     this.route("PUT","/api/ui-mods/threads/:id",({params,body})=>{if(body.modId!==null&&typeof body.modId!=="string")throw new HttpError(400,"Velg et tema eller standard.");return this.deps.uiMods?.select(params.id,body.modId);});
+    driverRoutes((method, spec, handler) => this.route(method, spec, handler), this.deps, (id) => this.thread(id));
     if (this.deps.mcp) mcpRoutes((method, spec, handler) => this.route(method, spec, handler), this.deps.mcp);
     if (this.deps.hooks) hooksRoutes((method, spec, handler) => this.route(method, spec, handler), this.deps.hooks);
     this.route("GET", "/api/chat-workspace/status", () => this.deps.chatWorkspace?.status() ?? {available:false, reason:"Python er ikke tilgjengelig."});
@@ -833,18 +842,23 @@ export class Api {
       if (body.sideOf !== undefined && body.sideOf !== null && (typeof body.sideOf !== "string" || !body.sideOf)) throw new HttpError(400, "Ugyldig sidechat");
       const chatProjectId: string | null = body.chatProjectId ?? null;
       if (chatProjectId && (mode !== "chat" || projectId || !store.chatProject(chatProjectId))) throw new HttpError(400, "Fant ikke Chat-prosjektet");
-      if (body.modelId && !store.model(body.modelId)) throw new HttpError(400, "Fant ikke modellen");
+      const side = typeof body.sideOf === "string" ? this.thread(body.sideOf) : undefined;
+      const engineId = body.engineId ?? side?.engineId ?? "direct";
+      if (typeof engineId !== "string" || !this.deps.drivers.get(engineId)) throw new HttpError(400, "Ukjent leverandør");
+      if (engineId !== "direct" && mode !== "code") throw new HttpError(400, "Ugyldig modus");
+      if (engineId === "direct" ? body.modelId && !store.model(body.modelId) : body.modelId != null && typeof body.modelId !== "string") throw new HttpError(400, "Fant ikke modellen");
       const project = projectId ? this.project(projectId) : undefined;
       // Round 12 (SPEC 26.1): the old threads can be read, but no new ones until the folder is back.
       if (project?.folderMissing) throw new HttpError(409, `Fant ikke mappen ${project.path}. Velg mappen på nytt for å lage nye tråder i prosjektet.`);
       const folder = this.deps.config.effective(project);
-      const modelId = body.modelId ?? project?.defaultModelId ?? this.findModel(folder.model) ?? null;
+      const modelId = engineId === "direct"
+        ? body.modelId ?? project?.defaultModelId ?? this.findModel(folder.model) ?? null
+        : body.modelId ?? null;
       // A side chat: a new thread in the same project that links back to the one it came from.
-      const side = typeof body.sideOf === "string" ? this.thread(body.sideOf) : undefined;
       if (side && (side.projectId !== projectId || side.mode !== mode || (chatProjectId && side.chatProjectId !== chatProjectId))) throw new HttpError(400, "En sidechat hører til samme prosjekt og modus");
       const thread = side
-        ? store.createThread(projectId, mode, modelId, { title: title ?? `Sidechat: ${side.title}`.slice(0, 80), parentThreadId: side.id, origin: "user" })
-        : store.createThread(projectId, mode, modelId, { title });
+        ? store.createThread(projectId, mode, modelId, { title: title ?? `Sidechat: ${side.title}`.slice(0, 80), parentThreadId: side.id, origin: "user", engineId })
+        : store.createThread(projectId, mode, modelId, { title, engineId });
       const inChatProject = chatProjectId ?? side?.chatProjectId ?? null;
       if (inChatProject) {
         store.setThreadChatProject(thread.id, inChatProject);
@@ -855,7 +869,7 @@ export class Api {
       if (mode === "code" && body.planMode === true) store.updateThread(thread.id, { planMode: true });
       // v1.3.0: a new Kode thread starts with the project's effort, or else the app's default.
       // The composer's own choice is sent right after (PATCH), and wins.
-      if (mode === "code" && !side) {
+      if (mode === "code" && !side && engineId === "direct") {
         const effort = project ? project.defaultReasoningEffort ?? store.settings().defaultReasoningEffort : store.settings().defaultReasoningEffort;
         if (effort && EFFORTS.includes(effort)) store.updateThread(thread.id, { reasoning: effort });
       }
@@ -902,7 +916,8 @@ export class Api {
         }
         store.setThreadSection(params.id, body.sectionId);
       }
-      if (body.modelId !== undefined && body.modelId !== null && (typeof body.modelId !== "string" || !store.model(body.modelId))) throw new HttpError(400, "Fant ikke modellen");
+      const direct = !current.engineId || current.engineId === "direct";
+      if (body.modelId !== undefined && body.modelId !== null && (typeof body.modelId !== "string" || (direct && !store.model(body.modelId)))) throw new HttpError(400, "Fant ikke modellen");
       if (body.title !== undefined && (typeof body.title !== "string" || !cleanName(body.title))) throw new HttpError(400, "Tittelen er tom");
       // Round 13 (SPEC 27.2): the tools of a chat, for this thread. null follows the defaults again.
       if (body.chatTools !== undefined) {
@@ -912,7 +927,7 @@ export class Api {
       if (changes.archived === true && (!current.running || current.pendingQuestions)) runner.stop(current.id);
       runner.clearPendingInboxPatch(current.id, changes);
       store.updateThread(params.id, changes);
-      if (body.modelId !== undefined) runner.recordModelChange(params.id, current.modelId);
+      if (direct && body.modelId !== undefined) runner.recordModelChange(params.id, current.modelId);
       threadChanged(params.id);
       if (changes.linkedPr && store.settings().autoSettleOnPrClose) void this.deps.threadInbox.checkThreadPull(params.id);
       return this.thread(params.id);
@@ -975,7 +990,9 @@ export class Api {
     });
 
     this.route("DELETE", "/api/threads/:id", ({ params }) => {
-      if (this.thread(params.id).running) throw new HttpError(409, "Tråden kjører");
+      const thread = this.thread(params.id);
+      if (thread.running) throw new HttpError(409, "Tråden kjører");
+      runner.assertCheckpointIdle(thread);
       runner.stop(params.id); // also release waiters for an idle queue before deleting it
       store.deleteThread(params.id);
       this.deps.chatWorkspace?.remove(params.id);
@@ -1145,7 +1162,7 @@ export class Api {
     // Settings, providers and models
 
     this.route("PATCH", "/api/settings", ({ body }) => {
-      const patch = inboxSettings(body);
+      const patch = { ...inboxSettings(body), ...workspaceSettings(body) };
       if (body.agentGitHubAccess !== undefined) {
         if (body.agentGitHubAccess !== "off" && body.agentGitHubAccess !== "read" && body.agentGitHubAccess !== "read-write") {
           throw new HttpError(400, "Velg et gyldig nivå for agenttilgang til GitHub.");
