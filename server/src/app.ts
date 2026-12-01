@@ -13,6 +13,7 @@ import { localFolder, LOCAL_PANEL } from "./paths.ts";
 import { localBrowserAddress } from "./browser-address.ts";
 import { EventLog } from "./agent/events.ts";
 import { Runner } from "./agent/runner.ts";
+import { AcpCatalog, forwardableMcp } from "./drivers/acp/catalog.ts";
 import { DirectApiDriver } from "./drivers/direct.ts";
 import { DriverRegistry } from "./drivers/registry.ts";
 import { TaskBoard } from "./agent/tasks.ts";
@@ -135,22 +136,50 @@ async function startAppWithClaim(
   const configDirs = new ConfigDirs(options.configDir ?? defaultGlobalConfigDir(), config.dataDir);
 
   const knownSecrets = () => [security.token, ...secrets.values(), ...store.providers().flatMap(p => apiKeyFor(p, secrets) ?? [])];
-  const env = () => {
-    const providers = store.providers();
-    return childEnv({
-      names: providers.flatMap((p) => (p.apiKeyEnv ? [p.apiKeyEnv] : [])),
-      values: knownSecrets(),
-    });
-  };
+  const scrub = () => ({
+    names: store.providers().flatMap((p) => (p.apiKeyEnv ? [p.apiKeyEnv] : [])),
+    values: knownSecrets(),
+  });
+  const env = () => childEnv(scrub());
 
   let hub: Hub;
   let api: Api;
   let sideQuestions: SideQuestions | undefined;
+  let acp: AcpCatalog | undefined;
+  const drivers = new DriverRegistry();
+  let refreshingDrivers = false;
+  let refreshRequested = false;
+  let forceRefresh = false;
+  const refreshDrivers = async (force = false) => {
+    refreshRequested = true;
+    forceRefresh ||= force;
+    if (refreshingDrivers) return;
+    refreshingDrivers = true;
+    try {
+      while (refreshRequested) {
+        refreshRequested = false;
+        const force = forceRefresh;
+        forceRefresh = false;
+        if (force) await drivers.discoverAll(); // A probe already in progress may have read old peer metadata.
+        const available = await drivers.discoverAll({ force });
+        publish({ type: "drivers.changed", drivers: available });
+      }
+    } catch {
+      // Discovery may be interrupted by app shutdown.
+    } finally {
+      refreshingDrivers = false;
+    }
+  };
   const publish = (message: ServerMessage) => {
-    if (message.type === "thread.reset" || message.type === "thread.deleted") sideQuestions?.invalidateThread(message.threadId);
+    if (message.type === "thread.reset" || message.type === "thread.deleted") {
+      sideQuestions?.invalidateThread(message.threadId);
+      void acp?.closeSession(message.threadId).catch(() => undefined);
+    }
+    if (message.type === "settings.changed" && acp?.update(message.settings.customAcpAgents)) void refreshDrivers();
     hub.broadcast(message);
   };
   const threadChanged = (threadId: string) => {
+    if (acp?.sync()) void refreshDrivers();
     const thread = store.thread(threadId);
     if (thread) publish({ type: "thread.changed", thread });
   };
@@ -273,11 +302,19 @@ async function startAppWithClaim(
   onFail(() => mcp.close());
   const hooks: Hooks = new Hooks({ dataDir: config.dataDir, env, homeDir: options.homeDir, changed: () => publish({ type: "hooks.changed", state: hooks.state() }) });
   onFail(() => hooks.close());
-  const drivers = new DriverRegistry();
   drivers.register(new DirectApiDriver(store));
+  const acpCatalog = acp = new AcpCatalog(drivers, {
+    dataDir: config.dataDir,
+    commandTimeoutMs: config.commandTimeoutMs,
+    scrub,
+    permissionCap: (id) => store.thread(id)?.permissionCap ?? null,
+    mcpServers: async (request, cap) => request.permissionMode === "full" && (!cap || cap === "full") && !request.planMode
+      ? forwardableMcp(mcp.snapshot().servers, scrub()) : [],
+    availabilityChanged: () => void refreshDrivers(true),
+  });
+  acpCatalog.update(store.settings().customAcpAgents);
+  onFail(() => acpCatalog.close());
   onFail(() => drivers.closeAll());
-  // External probes can take seconds (version checks, auth); never hold up startup for them.
-  void drivers.discoverAll().then((available) => publish({ type: "drivers.changed", drivers: available }), () => undefined);
 
   const runner = new Runner({
     drivers,
@@ -453,6 +490,7 @@ async function startAppWithClaim(
   });
   const { port } = server.address() as AddressInfo;
   security.setPort(port);
+  void refreshDrivers();
 
   // After listen, so a second server on a busy port cannot touch the first one's runs.
   runner.recover();
@@ -492,6 +530,7 @@ async function startAppWithClaim(
       await cleanup(() => hooks.close());
       await cleanup(() => runner.shutdown());
       await cleanup(() => drivers.closeAll());
+      await cleanup(() => acpCatalog.close());
       await cleanup(() => mcp.close());
       await cleanup(() => uiMods.close());
       await cleanup(() => chatWorkspace.ready);
