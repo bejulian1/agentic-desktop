@@ -144,6 +144,8 @@ export interface UpdateAsset {
   sha256?: string;
 }
 
+export const UPDATE_LOG_LIMIT = 200;
+
 export interface UpdateItemStatus {
   id: string;
   kind: UpdateTargetKind;
@@ -151,12 +153,15 @@ export interface UpdateItemStatus {
   installedVersion: string | null;
   latestVersion: string | null;
   updateAvailable: boolean;
-  status: "idle" | "checking" | "up-to-date" | "available" | "updating" | "error";
+  status: "idle" | "checking" | "up-to-date" | "available" | "updating" | "skipped" | "error";
   releaseUrl?: string;
   releaseNotes?: string;
   assets?: UpdateAsset[];
   checkedAt?: number;
   error?: string;
+  reason?: string;
+  logs?: string[];
+  logSequence?: number;
   canAutoUpdate: boolean;
 }
 
@@ -1674,6 +1679,7 @@ export type ServerMessage =
   | { type: "project.watch-state"; projectId: string; directories: string[]; watching: boolean }
   | { type: "script.state"; state: ProjectScriptRunState }
   | { type: "updates.changed"; items: UpdateItemStatus[] }
+  | { type: "updates.log"; id: string; line: string; sequence: number }
   | { type: "terminal.drawer-started"; projectId: string; tab: DrawerTerminal }
   | { type: "playtest.state"; state: PlaytestState }
   | { type: "terminal.opened"; terminalId: string; projectId: string; title: string; replay: string; surface?: "drawer" }
