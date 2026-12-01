@@ -45,26 +45,31 @@ export class DriverRegistry {
   listings(): DriverListing[] {
     return [...this.entries.values()].map(({ driver, availability }) => {
       const { id, kind, name, description, capabilities } = driver;
-      return { id, kind, name, description, capabilities, availability: availability ?? null };
+      return { id, kind, name, description, capabilities: availability?.capabilities ?? capabilities, availability: availability ?? null };
     });
   }
 
   discoverAll({ force = false }: { force?: boolean } = {}): Promise<DriverAvailability[]> {
     this.lifetime.signal.throwIfAborted();
     if (this.discovery) return this.discovery;
-    const pending = [...this.entries.values()].filter(({ availability }) =>
-      force || !availability || Date.now() - availability.checkedAt >= DEFAULT_TTL_MS);
+    const seen = new Set<Entry>();
+    const collect = () => [...this.entries.values()].filter((entry) => !seen.has(entry) &&
+      (force || !entry.availability || Date.now() - entry.availability.checkedAt >= DEFAULT_TTL_MS));
+    const pending = collect();
     const cached = () => [...this.entries.values()].flatMap(({ availability }) => availability ? [availability] : []);
     if (!pending.length) return Promise.resolve(cached());
     const discover = async () => {
-      const worker = async () => {
-        for (let entry = pending.shift(); entry && !this.lifetime.signal.aborted; entry = pending.shift()) {
+      const worker = async (batch: Entry[]) => {
+        for (let entry = batch.shift(); entry && !this.lifetime.signal.aborted; entry = batch.shift()) {
+          seen.add(entry);
           if (entry.lifetime.signal.aborted) continue;
           const found = await this.probe(entry);
           if (this.entries.get(entry.driver.id) === entry) entry.availability = found;
         }
       };
-      await Promise.allSettled(Array.from({ length: Math.min(DISCOVERY_CONCURRENCY, pending.length) }, worker));
+      for (let batch = pending; batch.length && !this.lifetime.signal.aborted; batch = collect()) {
+        await Promise.allSettled(Array.from({ length: Math.min(DISCOVERY_CONCURRENCY, batch.length) }, () => worker(batch)));
+      }
       return cached();
     };
     this.discovery = discover().finally(() => { this.discovery = undefined; });
@@ -105,7 +110,7 @@ export class DriverRegistry {
         signal.addEventListener("abort", abort, { once: true });
       });
       const result = await Promise.race([interrupted, driver.discover(signal)]);
-      return { ...result, id, kind, name, description, capabilities, checkedAt: Date.now() };
+      return { ...result, id, kind, name, description, checkedAt: Date.now() };
     } catch {
       return { id, kind, name, description, capabilities, checkedAt: Date.now(), installed: false,
         authState: "error", models: [], error: "Driver discovery failed" };
