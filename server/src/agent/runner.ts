@@ -199,6 +199,8 @@ interface ToolLoop {
 
 export interface RunnerDeps {
   drivers?: DriverRegistry;
+  /** True while the harness behind an external driver is being updated (UpdateRegistry.isUpdating). */
+  harnessUpdating?: (driverId: string) => boolean;
   checkpointCreated?: (checkpoint: TurnCheckpoint) => void;
   github?: GitHub;
   prWatches?: PrWatches;
@@ -387,7 +389,9 @@ export class Runner {
     if (!thread || thread.archived || thread.temporary) return "unavailable";
     if (this.closing || this.active.has(threadId) || thread.pendingApprovals || thread.pendingQuestions ||
       this.store.queuedJobs<Job>(threadId).length) return "busy";
-    this.resolveModel(thread);
+    const driver = this.externalDriver(thread);
+    if (driver && this.harnessUpdating(driver)) return "busy";
+    if (!driver) this.resolveModel(thread);
     const job = this.buildJob(thread, { text });
     job.contextKey = this.contextKey(thread);
     this.start(thread, job);
@@ -402,8 +406,10 @@ export class Runner {
     if (this.closing) throw new HttpError(503, "Serveren stopper");
     const job = this.buildJob(thread, input);
     this.assertCheckpointIdle(thread);
-    if (this.externalDriver(thread)) {
+    const driver = this.externalDriver(thread);
+    if (driver) {
       if (job.kind !== "message" || input.review || input.skill) throw new HttpError(400, "Ugyldig modus");
+      this.assertHarnessIdle(driver);
     } else this.resolveModel(modelId ? { ...thread, modelId } : thread);
     const contextKey = this.contextKey(thread);
     job.contextKey = contextKey;
@@ -1053,6 +1059,7 @@ export class Runner {
 
   private start(thread: Thread, job: Job): void {
     const driver = this.externalDriver(thread);
+    if (driver) this.assertHarnessIdle(driver);
     this.prepareChatHistory(thread);
     let heldPrompt: Block[] | undefined;
     if (job.kind !== "compact") {
@@ -1165,6 +1172,16 @@ export class Runner {
     const driver = this.deps.drivers?.get(thread.engineId);
     if (!driver || driver.kind === "direct") throw new HttpError(409, "Fant ikke leverandøren");
     return driver;
+  }
+
+  private harnessUpdating(driver: AgentDriver): boolean {
+    return this.deps.harnessUpdating?.(driver.id) ?? false;
+  }
+
+  // The other half of UpdateRegistry's lock, which skips a harness with an active run: an
+  // update replaces the harness's files, so no turn may start on it in the meantime.
+  private assertHarnessIdle(driver: AgentDriver): void {
+    if (this.harnessUpdating(driver)) throw new HttpError(409, "Agenten oppdateres nå. Prøv igjen når oppdateringen er ferdig.");
   }
 
   private assertSteeringEditable(threadId: string, messageId: string): void {
@@ -1429,6 +1446,8 @@ export class Runner {
       return;
     }
     if (next.from && thread.projectId && this.runningAgentThreads(thread.projectId) >= MAX_AGENT_THREADS) return;
+    const driver = this.externalDriver(thread);
+    if (driver && this.harnessUpdating(driver)) return;
     this.store.dequeue<Job>(thread.id);
     this.start(thread, next);
   }

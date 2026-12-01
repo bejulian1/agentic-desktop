@@ -16,7 +16,7 @@ import { AgentIcon } from "./ModelMenu";
 import { Appearance, LanguageRow, StartScreenPreference } from "./settings/general";
 import { Group, Page, Row } from "./settings/parts";
 import { Shortcuts } from "./settings/shortcuts";
-import { UpdatesSettings } from "./settings/updates";
+import { UpdatesSection } from "./settings/UpdatesSection";
 
 const driversTitle = () => t("Agenter & motorer (ACP / Pi)");
 const generalTitle = () => t("Generelt og oppdateringer");
@@ -25,7 +25,7 @@ function AcpGeneral() {
   return <Page title={generalTitle()}>
     <Group title={t("Språk")}><LanguageRow /></Group>
     <Group title={t("Oppstart")}><StartScreenPreference /></Group>
-    <UpdatesSettings />
+    <UpdatesSection />
   </Page>;
 }
 

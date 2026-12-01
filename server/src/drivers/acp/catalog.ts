@@ -6,8 +6,12 @@ import type { DriverRegistry } from "../registry.ts";
 import type { AcpMcpServer } from "./client.ts";
 import { AcpAgentDriver, findExecutable, type AcpAdapter, type AcpDriverOptions } from "./driver.ts";
 
+// Commands match the binaries in updates/harnesses.ts, so «Oppdater» updates what runs here.
 export const BUILT_IN_ACP_ADAPTERS: readonly AcpAdapter[] = [
-  { id: "acp:claude-code", name: "Claude Code", command: "claude-code-acp", authHint: "Sign in with Claude Code on this machine." },
+  {
+    id: "acp:claude-code", name: "Claude Code", command: "claude-agent-acp", fallbackCommands: ["claude-code-acp"],
+    authHint: "Sign in with Claude Code on this machine.",
+  },
   { id: "acp:codex", name: "Codex", command: "codex-acp", authHint: "Sign in with Codex on this machine." },
   { id: "acp:gemini", name: "Gemini CLI", command: "gemini", args: ["--acp"], authHint: "Sign in with Gemini CLI on this machine." },
   { id: "acp:opencode", name: "OpenCode", command: "opencode", args: ["acp"], authHint: "Configure a provider in OpenCode on this machine." },
@@ -29,7 +33,10 @@ export class AcpCatalog {
   update(custom: readonly CustomAcpAgentConfig[] = []): boolean {
     const configs = new Map(BUILT_IN_ACP_ADAPTERS.map((adapter) => [adapter.id, adapter]));
     for (const config of custom) {
-      configs.set(config.id, { ...configs.get(config.id), ...config });
+      const builtIn = configs.get(config.id);
+      // Fallbacks belong to the built-in command; a different command replaces them.
+      const fallbacks = builtIn && builtIn.command !== config.command ? { fallbackCommands: undefined } : {};
+      configs.set(config.id, { ...builtIn, ...config, ...fallbacks });
     }
     if (JSON.stringify([...configs]) === JSON.stringify([...this.configs])) return false;
     this.configs = configs;

@@ -53,7 +53,7 @@ function message(h: Harness, thread: Thread, text: string, attachments?: unknown
 test("ACP catalog discovers without running the custom executable and applies settings changes", async (t) => {
   const { h, trace } = await fixture(t);
   const discovered = await h.api<DriverAvailability[]>("POST", "/api/drivers/discover");
-  for (const [id, command] of [["claude-code", "claude-code-acp"], ["codex", "codex-acp"], ["gemini", "gemini"], ["opencode", "opencode"]]) {
+  for (const [id, command] of [["claude-code", "claude-agent-acp"], ["codex", "codex-acp"], ["gemini", "gemini"], ["opencode", "opencode"]]) {
     assert.equal(discovered.find((driver) => driver.id === "acp:" + id)?.command, command);
   }
   assert.equal(discovered.find(({ id }) => id === ENGINE)?.installed, true);

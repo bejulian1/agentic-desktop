@@ -39,6 +39,8 @@ test("separate workspaces, ACP agent setup and model selection, and live checkpo
   const direct = await h.api<Thread>("POST", "/api/threads", { projectId: project.id, title: "Direct API fixture" });
   const started = Promise.withResolvers<DriverTurnRequest>();
   const finish = Promise.withResolvers<void>();
+  // The fixtures stand in for the built-in adapters of the same ids.
+  for (const id of ["acp:codex", "acp:gemini"]) await h.app.drivers.unregister(id);
   h.app.drivers.register(testDriver("acp:codex", "Codex fixture", "ready", async (request, sink, signal) => {
     writeFileSync(file, "after checkpoint\n");
     writeFileSync(added, "new file\n");
@@ -85,7 +87,8 @@ test("separate workspaces, ACP agent setup and model selection, and live checkpo
     await waitFor(() => h.app.store.settings().showStartScreenOnLaunch === false, "launch preference cleared");
     await h.api("POST", "/api/drivers/discover");
     await page.locator(".workspace-driver-status").getByText("Klar", { exact: true }).waitFor();
-    await page.locator(".workspace-driver-status").getByText("Ikke installert", { exact: true }).waitFor();
+    // The built-in adapters that are not installed here are listed too.
+    await page.locator(".workspace-driver-status").getByText("Ikke installert", { exact: true }).first().waitFor();
     await page.getByRole("checkbox", { name: "Vis denne startskjermen ved oppstart" }).check();
     await page.getByRole("button", { name: "Åpne ACP & Pi" }).click();
     await switcher.getByText("ACP & Pi", { exact: true }).waitFor();
@@ -111,13 +114,17 @@ test("separate workspaces, ACP agent setup and model selection, and live checkpo
     ]);
     await nav.getByRole("button", { name: "Generelt og oppdateringer" }).click();
     await settings.getByRole("switch", { name: "Vis startskjerm ved oppstart" }).waitFor();
+    // The shared update section: app and external harnesses, with the startup check.
+    await settings.getByRole("button", { name: "Sjekk for oppdateringer", exact: true }).waitFor();
+    await settings.getByRole("heading", { name: "Eksterne agenter og harnesses (ACP / Pi)" }).waitFor();
+    await settings.getByRole("switch", { name: "Sjekk for oppdateringer ved oppstart" }).waitFor();
     assert.equal(await settings.getByRole("button", { name: "Åpne appen i" }).count(), 0);
     await nav.getByRole("button", { name: "Agenter & motorer (ACP / Pi)" }).click();
     const discover = page.waitForResponse((response) => response.url().endsWith("/api/drivers/discover") && response.ok());
     await settings.getByRole("button", { name: "Søk etter agenter", exact: true }).click();
     await discover;
     await settings.getByText("Klar", { exact: true }).waitFor();
-    await settings.getByText("Ikke installert", { exact: true }).waitFor();
+    await settings.getByText("Ikke installert", { exact: true }).first().waitFor();
     await settings.getByRole("switch", { name: "Aktiver Codex fixture" }).check();
     await waitFor(() => h.app.store.settings().enabledExternalDrivers?.includes("acp:codex") === true, "driver enabled");
 

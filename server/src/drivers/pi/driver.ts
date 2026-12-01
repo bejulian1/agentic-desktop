@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { constants, closeSync, fstatSync, openSync, readSync } from "node:fs";
+import { accessSync, constants, closeSync, fstatSync, openSync, readSync, statSync } from "node:fs";
 import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
@@ -8,6 +8,7 @@ import type { DriverAvailability, DriverCapabilities, DriverModelInfo } from "..
 import { renderTranscript } from "../../agent/context.ts";
 import type { EnvScrub } from "../../env.ts";
 import { sanitizedChildEnv } from "../../rpc/jsonrpc-stdio.ts";
+import { managedHarnessFile } from "../../updates/npm-harness.ts";
 import type { AgentDriver, DriverEventSink, DriverPrompt, DriverTurnRequest, DriverTurnResult } from "../types.ts";
 import { PiRpcClient, model, record, type PiRecord } from "./client.ts";
 import { dialogId } from "./extension-ui.ts";
@@ -26,6 +27,8 @@ export interface PiAgentDriverOptions {
   scrub?: () => EnvScrub;
   idleTtlMs?: number;
   commandTimeoutMs?: number;
+  /** Home of the app's managed harness installs (updates/npm-harness.ts); an updated Pi there wins over PATH. */
+  harnessHome?: string;
 }
 
 interface Session {
@@ -274,7 +277,7 @@ export class PiAgentDriver implements AgentDriver {
   }
 
   private processOptions() {
-    const command = this.options.command ?? (process.env.AD_PI_COMMAND || "pi");
+    const command = this.options.command ?? (process.env.AD_PI_COMMAND || this.managedCommand() || "pi");
     let args = this.options.args;
     if (!args && process.env.AD_PI_ARGS) {
       const parsed: unknown = JSON.parse(process.env.AD_PI_ARGS);
@@ -284,6 +287,17 @@ export class PiAgentDriver implements AgentDriver {
       args = parsed;
     }
     return { command, args: args ?? [], env: this.options.env, scrub: this.options.scrub?.() };
+  }
+
+  private managedCommand(): string | undefined {
+    if (!this.options.harnessHome) return undefined;
+    const file = managedHarnessFile("pi", this.options.harnessHome, process.env);
+    try {
+      accessSync(file, constants.X_OK);
+      return statSync(file).isFile() ? file : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   private async selectModel(client: PiRpcClient, selected: string, state: PiRecord, signal: AbortSignal): Promise<void> {

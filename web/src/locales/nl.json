@@ -5045,5 +5045,6 @@
   "Kunne ikke lese installert versjon.": "De geïnstalleerde versie kon niet worden gelezen.",
   "Oppdater alle": "Alles bijwerken",
   "Sjekk for oppdateringer ved oppstart": "Bij het opstarten controleren op updates",
-  "Vis logg": "Logboek tonen"
+  "Vis logg": "Logboek tonen",
+  "Agenten oppdateres nå. Prøv igjen når oppdateringen er ferdig.": "De agent wordt bijgewerkt. Probeer het opnieuw wanneer de update klaar is."
 }

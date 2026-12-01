@@ -90,6 +90,7 @@ export interface App {
   store: Store;
   runner: Runner;
   drivers: DriverRegistry;
+  updates: UpdateRegistry;
   browser: BrowserManager;
   web: WebBrowser;
   terminals: Terminals;
@@ -307,7 +308,9 @@ async function startAppWithClaim(
   const hooks: Hooks = new Hooks({ dataDir: config.dataDir, env, homeDir: options.homeDir, changed: () => publish({ type: "hooks.changed", state: hooks.state() }) });
   onFail(() => hooks.close());
   drivers.register(new DirectApiDriver(store));
-  drivers.register(new PiAgentDriver({ ...options.piDriver, scrub }));
+  // Drivers run the harness an update installed under this home (updates/npm-harness.ts).
+  const harnessHome = options.homeDir ?? os.homedir();
+  drivers.register(new PiAgentDriver({ harnessHome, ...options.piDriver, scrub }));
   const acpCatalog = acp = new AcpCatalog(drivers, {
     dataDir: config.dataDir,
     commandTimeoutMs: config.commandTimeoutMs,
@@ -316,6 +319,7 @@ async function startAppWithClaim(
     mcpServers: async (request, cap) => request.permissionMode === "full" && (!cap || cap === "full") && !request.planMode
       ? forwardableMcp(mcp.snapshot().servers, scrub()) : [],
     availabilityChanged: () => void refreshDrivers(true),
+    harnessHome,
   });
   acpCatalog.update(store.settings().customAcpAgents);
   onFail(() => acpCatalog.close());
@@ -348,6 +352,7 @@ async function startAppWithClaim(
   onFail(() => prGuides.close());
   const runner = new Runner({
     drivers,
+    harnessUpdating: (driverId) => updates.isUpdating(driverId),
     checkpointCreated: (checkpoint) => publish({ type: "checkpoint.created", checkpoint }),
     github,
     prWatches,
@@ -427,7 +432,6 @@ async function startAppWithClaim(
   });
   onFail(() => hub.close());
   updates.register(new AppReleaseProvider(config.webDist));
-  const harnessHome = options.homeDir ?? os.homedir();
   registerHarnessUpdates(updates, { home: harnessHome, env: () => ({ ...env(), HOME: harnessHome }), secrets: knownSecrets });
   api = new Api({
     drivers,
@@ -604,6 +608,7 @@ async function startAppWithClaim(
     store,
     runner,
     drivers,
+    updates,
     browser,
     web,
     terminals,

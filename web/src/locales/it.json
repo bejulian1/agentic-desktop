@@ -5045,5 +5045,6 @@
   "Kunne ikke lese installert versjon.": "Impossibile leggere la versione installata.",
   "Oppdater alle": "Aggiorna tutti",
   "Sjekk for oppdateringer ved oppstart": "Controlla gli aggiornamenti all’avvio",
-  "Vis logg": "Mostra registro"
+  "Vis logg": "Mostra registro",
+  "Agenten oppdateres nå. Prøv igjen når oppdateringen er ferdig.": "L’agente è in fase di aggiornamento. Riprova al termine dell’aggiornamento."
 }

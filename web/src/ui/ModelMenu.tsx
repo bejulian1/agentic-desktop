@@ -240,7 +240,8 @@ export function AcpModelMenu(props: {
   onManage: () => void;
   children: JSX.Element;
 }) {
-  const [tab, setTab] = createSignal<string | null>(props.engineId ?? drivers()[0]?.id ?? null);
+  // Built-in adapters are listed even when missing; open on one that is installed, else the empty state.
+  const [tab, setTab] = createSignal<string | null>(props.engineId ?? drivers().find((driver) => driver.availability?.installed)?.id ?? null);
   const [query, setQuery] = createSignal("");
   const pickable = (driver: DriverListing) =>
     driverReady(driver) && driverEnabled(driver.id) && (!props.fixedEngine || driver.id === props.engineId);
@@ -307,7 +308,8 @@ export function AcpModelMenu(props: {
           {/* Nothing to pick yet: say so where the models would be, with the way to the agent settings. */}
           <Show when={tab() === null && !query().trim() && !drivers().some(pickable)}>
             <div class="acp-model-empty" role="status" data-testid="acp-model-empty">
-              <Show when={!drivers().length}><p class="model-none">{t("Ingen eksterne agenter funnet.")}</p></Show>
+              {/* The built-in adapters are always listed, so this means none of them is installed. */}
+              <Show when={!drivers().some((driver) => driver.availability?.installed)}><p class="model-none">{t("Ingen eksterne agenter funnet.")}</p></Show>
               <button type="button" class="btn btn-small btn-primary" onClick={props.onManage}>{t("Sett opp agenter i Innstillinger")}</button>
             </div>
           </Show>

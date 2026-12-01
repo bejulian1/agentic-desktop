@@ -4,6 +4,7 @@ import path from "node:path";
 import type { CustomAcpAgentConfig, DriverAvailability, DriverCapabilities, PermissionMode } from "../../../../shared/protocol.ts";
 import type { EnvScrub } from "../../env.ts";
 import { sanitizedChildEnv } from "../../rpc/jsonrpc-stdio.ts";
+import { managedHarnessFile } from "../../updates/npm-harness.ts";
 import type { AgentDriver, DriverEventSink, DriverTurnRequest } from "../types.ts";
 import { AcpClient, type AcpMcpServer, type AcpPeerInfo } from "./client.ts";
 
@@ -11,6 +12,8 @@ const DEFAULT_IDLE_TTL_MS = 10 * 60 * 1000;
 
 export interface AcpAdapter extends CustomAcpAgentConfig {
   authHint?: string;
+  /** Older names of the adapter's executable, tried after `command`. */
+  fallbackCommands?: readonly string[];
 }
 
 export interface AcpDriverOptions {
@@ -21,6 +24,8 @@ export interface AcpDriverOptions {
   permissionCap?(threadId: string): PermissionMode | null;
   mcpServers?(request: DriverTurnRequest, cap: PermissionMode | null): Promise<AcpMcpServer[]>;
   availabilityChanged?(): void;
+  /** Home of the app's managed harness installs (updates/npm-harness.ts); they win over PATH. */
+  harnessHome?: string;
 }
 
 interface Workspace {
@@ -93,11 +98,12 @@ export class AcpAgentDriver implements AgentDriver {
   async discover(signal: AbortSignal): Promise<DriverAvailability> {
     const { id, kind, name, capabilities, adapter, peer } = this;
     const env = sanitizedChildEnv(adapter.env, this.options.scrub());
-    const command = await findExecutable(adapter.command, env.PATH, signal);
+    const found = await this.resolveCommand(env, signal);
+    const command = found?.file;
     signal.throwIfAborted();
     return {
       id, kind, name, installed: !!command,
-      command: adapter.command, version: command ? peer.version ?? null : null,
+      command: found?.name ?? adapter.command, version: command ? peer.version ?? null : null,
       authState: command ? peer.authState ?? "ready" : "not-installed",
       authHint: adapter.authHint ?? "Sign in with the configured agent CLI on this machine.",
       models: command ? peer.models ?? [] : [],
@@ -148,7 +154,7 @@ export class AcpAgentDriver implements AgentDriver {
         signal.throwIfAborted();
         const scrub = this.options.scrub();
         const env = sanitizedChildEnv(this.adapter.env, scrub);
-        const command = await findExecutable(this.adapter.command, env.PATH, signal);
+        const command = (await this.resolveCommand(env, signal))?.file;
         if (!command) throw new Error("The configured ACP adapter executable is unavailable");
         signal.throwIfAborted();
         client = workspace.client = new AcpClient({
@@ -170,6 +176,22 @@ export class AcpAgentDriver implements AgentDriver {
     }
     // A prompt that acknowledged cancellation leaves the connection reusable.
     signal.throwIfAborted();
+  }
+
+  // The app's managed install of a bare command (what «Oppdater» installs) comes first, then PATH.
+  private async resolveCommand(env: Record<string, string>, signal: AbortSignal): Promise<{ name: string; file: string } | undefined> {
+    const names = [this.adapter.command, ...this.adapter.fallbackCommands ?? []];
+    const home = this.options.harnessHome;
+    if (home) {
+      for (const name of names.filter((name) => name && !/[/\\\0]/.test(name))) {
+        const file = await findExecutable(managedHarnessFile(name, home, env), undefined, signal);
+        if (file) return { name, file };
+      }
+    }
+    for (const name of names) {
+      const file = await findExecutable(name, env.PATH, signal);
+      if (file) return { name, file };
+    }
   }
 
   private updatePeer(update: AcpPeerInfo): void {

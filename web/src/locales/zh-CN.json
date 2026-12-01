@@ -5045,5 +5045,6 @@
   "Kunne ikke lese installert versjon.": "无法读取已安装的版本。",
   "Oppdater alle": "全部更新",
   "Sjekk for oppdateringer ved oppstart": "启动时检查更新",
-  "Vis logg": "显示日志"
+  "Vis logg": "显示日志",
+  "Agenten oppdateres nå. Prøv igjen når oppdateringen er ferdig.": "正在更新此代理。请在更新完成后重试。"
 }

@@ -5045,5 +5045,6 @@
   "Kunne ikke lese installert versjon.": "インストール済みのバージョンを読み取れませんでした。",
   "Oppdater alle": "すべて更新",
   "Sjekk for oppdateringer ved oppstart": "起動時にアップデートを確認",
-  "Vis logg": "ログを表示"
+  "Vis logg": "ログを表示",
+  "Agenten oppdateres nå. Prøv igjen når oppdateringen er ferdig.": "エージェントを更新しています。更新が完了してから、もう一度お試しください。"
 }
