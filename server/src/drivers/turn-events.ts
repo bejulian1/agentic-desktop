@@ -121,6 +121,9 @@ export function driverTurnEvents(options: Options) {
       if (safe) tool.output(safe);
     },
     onToolFinish: (tool) => { if (valid()) finishTool(tool); },
+    onNotice: (text) => {
+      if (valid() && text.trim()) append({ type: "text.delta", runId, messageId: randomUUID(), text: redact.text(text).slice(0, 8000) });
+    },
     onPlanUpdate: (plan) => {
       if (!valid()) return;
       store.updateThread(threadId, { plan: plan === null ? null : redact.text(plan).slice(0, 8000) });

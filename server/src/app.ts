@@ -15,6 +15,7 @@ import { EventLog } from "./agent/events.ts";
 import { Runner } from "./agent/runner.ts";
 import { DirectApiDriver } from "./drivers/direct.ts";
 import { DriverRegistry } from "./drivers/registry.ts";
+import { PiAgentDriver, type PiAgentDriverOptions } from "./drivers/pi/driver.ts";
 import { TaskBoard } from "./agent/tasks.ts";
 import { Turns } from "./agent/turns.ts";
 import { BrowserManager } from "./browser.ts";
@@ -72,6 +73,7 @@ export interface AppOptions extends Partial<Config> {
   // a MemoryKeyring, so they never reach the user's real keyring.
   keyring?: Keyring;
   modelContextLookup?: ModelContextLookup; // dependency injection for isolated tests
+  piDriver?: Omit<PiAgentDriverOptions, "scrub">;
 }
 
 export interface App {
@@ -135,13 +137,14 @@ async function startAppWithClaim(
   const configDirs = new ConfigDirs(options.configDir ?? defaultGlobalConfigDir(), config.dataDir);
 
   const knownSecrets = () => [security.token, ...secrets.values(), ...store.providers().flatMap(p => apiKeyFor(p, secrets) ?? [])];
-  const env = () => {
+  const scrubChildEnv = () => {
     const providers = store.providers();
-    return childEnv({
+    return {
       names: providers.flatMap((p) => (p.apiKeyEnv ? [p.apiKeyEnv] : [])),
       values: knownSecrets(),
-    });
+    };
   };
+  const env = () => childEnv(scrubChildEnv());
 
   let hub: Hub;
   let api: Api;
@@ -275,6 +278,7 @@ async function startAppWithClaim(
   onFail(() => hooks.close());
   const drivers = new DriverRegistry();
   drivers.register(new DirectApiDriver(store));
+  drivers.register(new PiAgentDriver({ ...options.piDriver, scrub: scrubChildEnv }));
   onFail(() => drivers.closeAll());
   // External probes can take seconds (version checks, auth); never hold up startup for them.
   void drivers.discoverAll().then((available) => publish({ type: "drivers.changed", drivers: available }), () => undefined);
