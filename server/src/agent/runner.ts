@@ -51,6 +51,7 @@ import { coerceArgs, describeParams, resolveToolName } from "./args.ts";
 import { githubPrompt, KODE_ABILITIES, verifyCommands } from "./prompt.ts";
 import { GITHUB_TOOLS, GITHUB_TOOL_NAMES, projectGitHubRepo } from "./github-tools.ts";
 import type { GitHub } from "../github.ts";
+import type { PrWakeResult, PrWatches } from "../pr-watch.ts";
 import { overlay, overridePrefix, skillLines, type LayerVars, type OverlaidLayer } from "./prompt-overrides.ts";
 import type { ConfigDirs } from "../config-dirs.ts";
 import type { TaskBoard } from "./tasks.ts";
@@ -200,6 +201,7 @@ export interface RunnerDeps {
   drivers?: DriverRegistry;
   checkpointCreated?: (checkpoint: TurnCheckpoint) => void;
   github?: GitHub;
+  prWatches?: PrWatches;
   pullLinked?: (threadId: string) => void;
   uiMods?:UiMods;
   hooks?: Hooks; // the user's hooks (server/src/hooks.ts); the runner only calls them
@@ -376,6 +378,20 @@ export class Runner {
 
   send(threadId: string, input: SendInput): { messageId: string; queued: boolean; steer: boolean } {
     return this.prepareSend(threadId, input)();
+  }
+
+  // Auto-wake from a PR watch. It never interrupts: a thread that is working or waiting for the
+  // user answers "busy" and the watch tries again later.
+  wakeForPull(threadId: string, text: string): PrWakeResult {
+    const thread = this.store.thread(threadId);
+    if (!thread || thread.archived || thread.temporary) return "unavailable";
+    if (this.closing || this.active.has(threadId) || thread.pendingApprovals || thread.pendingQuestions ||
+      this.store.queuedJobs<Job>(threadId).length) return "busy";
+    this.resolveModel(thread);
+    const job = this.buildJob(thread, { text });
+    job.contextKey = this.contextKey(thread);
+    this.start(thread, job);
+    return "started";
   }
 
   // Resolve attachments/skills and model before a rewind removes history. The returned dispatch
@@ -704,7 +720,8 @@ export class Runner {
     if (!tools.includes("github_repos")) return;
     const github = this.deps.github!;
     const repo = projectGitHubRepo(project);
-    return githubPrompt(github.agentStatus().login, repo && github.redactForAgent(repo) === repo ? repo : undefined, tools.includes("github_repo_create"));
+    return githubPrompt(github.agentStatus().login, repo && github.redactForAgent(repo) === repo ? repo : undefined,
+      tools.includes("github_repo_create"), tools.includes("watch_pull_request"));
   }
 
   // The tools themselves, with what each lets the agent do (Tool.can): the system prompt's
@@ -728,7 +745,9 @@ export class Runner {
     if (project.id === LOCAL_PANEL) for (const tool of CODE_TOOLS) if (/^(?:thread_(?:models|list|create|send|wait|cancel)$|task_|browser_)/.test(tool.def.name)) hidden.add(tool.def.name);
     if (thread.worktreePath || !agentBrowserAllowed(this.store.settings(), project)) for (const tool of CODE_TOOLS) if (tool.def.name.startsWith("browser_")) hidden.add(tool.def.name);
     const githubAccess = this.githubAccess(thread);
-    const github = githubAccess === "off" ? [] : GITHUB_TOOLS.filter(tool => tool.kind === "read" || githubAccess === "read-write");
+    const github = githubAccess === "off" ? [] : GITHUB_TOOLS.filter(tool =>
+      (tool.kind === "read" || githubAccess === "read-write") &&
+      (!thread.planMode || READ_ONLY_TOOLS.has(tool.def.name)));
     return [...CODE_TOOLS.filter((t) => !hidden.has(t.def.name) && (!thread.planMode || READ_ONLY_TOOLS.has(t.def.name))),
       ...github, ...mods, ...this.mcpTools(thread)];
   }
@@ -2107,6 +2126,7 @@ export class Runner {
       modelId: active.model!.id,
       maxResultChars: resultBudget(active.model),
       github,
+      prWatches: this.deps.prWatches,
       githubAllowed: github && (() => {
         const current = this.store.thread(threadId);
         return !!current && githubAllowed(current);

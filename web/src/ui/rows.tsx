@@ -5,6 +5,7 @@ import { language, localizedFormat, plural, t } from "../lib/i18n";
 import { createContext, createEffect, createMemo, createResource, createSignal, For, on, onCleanup, onMount, Show, useContext } from "solid-js";
 import { cancelFrameTask, frameDeadline, onNextFrame } from "../lib/frame";
 import { formatTokens } from "../lib/format";
+import { prWatchMessage } from "../lib/pr-watch";
 import { get, post } from "../lib/api";
 import { observeWhile, visibleSignal, whileVisible } from "../lib/visible";
 import { motionOff } from "./Motion";
@@ -1045,6 +1046,8 @@ function RowKind(props: { row: Row; onThread: (id: string) => void }) {
       return null;
     case "notice":
       return <NoticeView row={row} />;
+    case "pr-watch":
+      return <div class="row row-line" data-row="pr-watch"><IconEye size={14} /> {prWatchMessage(row.activity)}</div>;
     case "work":
       return <WorkView row={row} />;
     case "steps":

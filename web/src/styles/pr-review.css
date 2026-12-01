@@ -1,0 +1,89 @@
+.github-pr-watch,
+.github-pr-watch label,
+.github-pr-guide-actions,
+.github-pr-guide-meta,
+.github-pr-guide-file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.github-pr-watch {
+  min-width: 0;
+  font-size: 12px;
+}
+
+.github-pr-watch .input,
+.github-pr-watch-thread .input {
+  width: auto;
+  max-width: 100%;
+  min-height: 28px;
+  padding: 3px 6px;
+  font-size: inherit;
+}
+
+.github-pr-watch-error {
+  flex-basis: 100%;
+  color: var(--danger);
+}
+
+.github-pr-watch-thread {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-block: 12px;
+}
+
+.github-pr-badge {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: var(--radius-full);
+  background: var(--surface-3);
+  color: var(--text);
+  font-size: var(--text-xs);
+}
+
+.github-pr-badge:is([data-state="paused"], [data-risk="medium"]) {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.github-pr-badge:is([data-state="active"], [data-risk="low"]) {
+  background: var(--add-bg);
+  color: var(--add-text);
+}
+.github-pr-badge:is([data-state="error"], [data-risk="high"]) {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.github-pr-guide {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.github-pr-guide :is(p, ul, h3) {
+  margin: 0;
+}
+
+.github-pr-guide-section {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.github-pr-guide-section ul {
+  display: grid;
+  gap: 8px;
+  padding-inline-start: 18px;
+}
+
+.github-pr-guide-file span {
+  color: var(--text-2);
+  font-size: 12px;
+}

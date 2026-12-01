@@ -21,6 +21,7 @@ import { guardPath, PathError, SENSITIVE_HOME_PATHS } from "../paths.ts";
 import type { ImageData, ToolDef } from "../providers/types.ts";
 import type { Skill, SkillStore } from "../skills.ts";
 import type { GitHub } from "../github.ts";
+import type { PrWatches } from "../pr-watch.ts";
 import type { LinkedPr } from "../../../shared/protocol.ts";
 import { GITHUB_TOOLS } from "./github-tools.ts";
 import { checkSkillInput, renderSkill, renderSkillFile } from "../skills.ts";
@@ -115,6 +116,7 @@ export interface ToolContext {
   maxResultChars?: number; // smaller than MAX_RESULT_CHARS for models with a small context window
   web?: WebAccess; // round 13: web search and pages, when the thread has a way to search
   github?: GitHub;
+  prWatches?: PrWatches;
   githubAllowed?: () => boolean;
   linkPull?: (pull: LinkedPr) => boolean;
 }

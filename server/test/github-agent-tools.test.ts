@@ -14,7 +14,8 @@ const PR = { number: 42, title: "Fix the build", body: "PR body", state: "open",
   base: { ref: "main" }, head: { ref: "feature", sha: SHA } };
 const REPO = { full_name: "acme/rakett", private: true, default_branch: "main", description: "Space app", updated_at: "2026-11-18T09:00:00Z" };
 const READ = ["github_repos", "github_pr_list", "github_pr_read", "github_issue_list", "github_issue_read", "github_ci_logs"];
-const WRITE = ["github_repo_create", "github_repo_clone", "github_pr_create", "github_pr_comment", "github_pr_merge", "github_issue_create", "github_issue_comment"];
+const WRITE = ["github_repo_create", "github_repo_clone", "github_pr_create", "github_pr_comment", "github_pr_merge", "github_issue_create", "github_issue_comment",
+  "watch_pull_request", "unwatch_pull_request"];
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: ["ignore", "pipe", "pipe"] }).toString().trim();
 
 function payload(req: IncomingMessage, next: (body: any) => void) {
@@ -136,7 +137,7 @@ test("Kode GitHub context, reads, approvals, PR linking and authenticated clone"
     }
     const events = await h.finished(thread.id, runs + 1);
     const request = llm.requests[requestIndex].body;
-    const tools = (request.tools ?? []).map((tool: any) => tool.function.name).filter((name: string) => name.startsWith("github_"));
+    const tools = (request.tools ?? []).map((tool: any) => tool.function.name).filter((name: string) => name.startsWith("github_") || WRITE.includes(name));
     const prompt = request.messages.find((message: any) => message.role === "system").content;
     assert.ok(!JSON.stringify({ events, request }).includes(GOOD_TOKEN));
     return { thread, events, approvals, tools, prompt, results: ofType(events, "tool.finished") };
@@ -191,6 +192,19 @@ test("Kode GitHub context, reads, approvals, PR linking and authenticated clone"
   assert.deepEqual(off.tools, []);
   assert.doesNotMatch(off.prompt, /# GitHub/);
   await h.api("PATCH", "/api/settings", { agentGitHubAccess: "read-write" });
+
+  const watched = await turn(project.id, [
+    ["watch_pull_request", { url: "https://github.com/ACME/rakett/pull/42", mode: "auto-wake" }],
+    ["unwatch_pull_request", { number: 42 }],
+  ], { approve: true });
+  assert.deepEqual(watched.results.map(result => result.status), ["done", "done"]);
+  const [watch, removed] = watched.results.map(result => JSON.parse(result.result!));
+  assert.equal(watch.mode, "auto-wake");
+  assert.equal(watch.repo, "acme/rakett");
+  assert.equal(watch.threadId, watched.thread.id);
+  assert.equal(removed.removed, true);
+  assert.deepEqual(await h.api("GET", `/api/github/watches?threadId=${watched.thread.id}`), []);
+  assert.equal(h.app.store.thread(watched.thread.id)?.linkedPr?.number, 42);
   assert.deepEqual((await turn(null, [], { mode: "chat" })).tools, []);
   const planWrite = await turn(project.id, writeAttempt, { plan: true });
   assert.equal(planWrite.results[0].status, "error");
@@ -215,6 +229,14 @@ test("Kode GitHub context, reads, approvals, PR linking and authenticated clone"
   const linked = h.app.store.thread(changed.thread.id)!;
   assert.deepEqual(linked.linkedPr, { repo: "acme/rakett", number: 45, url: "https://github.com/acme/rakett/pull/45" });
   await socket.waitFor(msg => msg.type === "thread.changed" && msg.thread.id === changed.thread.id && msg.thread.linkedPr?.number === 45);
+
+  // A comment the thread posts on its watched PR is counted, so it cannot come back as review feedback.
+  const own = await turn(project.id, [
+    ["watch_pull_request", { number: 42 }],
+    ["github_pr_comment", { number: 42, body: "On it" }],
+  ], { approve: true });
+  assert.deepEqual(own.results.map(result => result.status), ["done", "done"]);
+  assert.equal(h.app.store.prWatches(own.thread.id)[0].ownComments, 1);
 
   const created = await turn(empty.id, [["github_repo_create", { name: "new-project", connectCurrentFolder: true }]], { approve: true });
   assert.match(created.approvals[0].title, /private.*new-project.*connect/);

@@ -7,6 +7,7 @@ import { closeSkills } from "./skills-workspace";
 import { createStore, reconcile } from "solid-js/store";
 import { applyAppIcon } from "../lib/app-icon";
 import { t, lookupMessage, language } from "../lib/i18n";
+import { prWatchMessage } from "../lib/pr-watch";
 import type {
   Bootstrap,
   BuildInfo,
@@ -14,6 +15,7 @@ import type {
   ModelConfig,
   Mode,
   PlaytestState,
+  PrWatch,
   Project,
   ProjectOrder,
   ProviderConfig,
@@ -45,6 +47,7 @@ interface AppState {
   playtest: Record<string, PlaytestState>;
   keyring: KeyringStatus | null; // round 14 (SPEC 30.1): where API keys are kept
   secretRequests: SecretRequest[];
+  prWatches: PrWatch[];
 }
 
 export const [app, setApp] = createStore<AppState>({
@@ -61,6 +64,7 @@ export const [app, setApp] = createStore<AppState>({
   playtest: {},
   keyring: null,
   secretRequests: [],
+  prWatches: [],
 });
 
 interface UiPrefs {
@@ -343,11 +347,20 @@ export function report(err: unknown): void {
 
 let receivedSecretRequests = false;
 
+let prWatchRevision = 0;
+
+export function updatePrWatchFromResponse(revision: number, id: string, watch?: PrWatch): void {
+  if (prWatchRevision !== revision) return;
+  setApp("prWatches", reconcile([...app.prWatches.filter(item => item.id !== id), ...(watch ? [watch] : [])]));
+}
+export const currentPrWatchRevision = () => prWatchRevision;
+
 export function applyBootstrap(boot: Bootstrap): void {
   if(boot.uiMods)setUiMods(boot.uiMods);
   if (boot.mcp) setMcpState(boot.mcp);
   // Each socket starts with a current snapshot. An HTTP response can arrive after a newer update.
   if (!receivedSecretRequests) setApp("secretRequests", reconcile(boot.secretRequests ?? []));
+  if (!prWatchRevision) setApp("prWatches", reconcile(boot.prWatches ?? []));
   setApp({
     build: boot.build,
     hostname: boot.hostname?.trim() ?? "",
@@ -369,6 +382,11 @@ export function applyBootstrap(boot: Bootstrap): void {
 }
 
 export function wireServerEvents(): void {
+  on("pr-watch.changed", ({ watches, activity }) => {
+    prWatchRevision++;
+    setApp("prWatches", reconcile(watches));
+    if (activity) toast(prWatchMessage(activity), "info");
+  });
   on("secret.requests", ({ requests }) => {
     receivedSecretRequests = true;
     setApp("secretRequests", reconcile(requests));

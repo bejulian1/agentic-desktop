@@ -1,4 +1,4 @@
-import { validPullReference } from "../../../shared/linked-pr.ts";
+import { parsePullUrl, validPullReference } from "../../../shared/linked-pr.ts";
 import { GitHub, GitHubError, parseGitHubUrl, readGitHubRemote } from "../github.ts";
 import { checkGitHubConnectFolder, connectGitHubFolder, githubCloneTarget } from "../github-git.ts";
 import { LOCAL_PANEL } from "../paths.ts";
@@ -408,13 +408,21 @@ function postComment(kind: "pull" | "issue") {
     { repo: repoField, number: numberField, body: str }, ["number", "body"],
     (input, ctx) => ({ ...reference(input, ctx), body: text(input.body, "body", 65_536) }),
     ({ repo, number }) => `Comment on ${kind === "pull" ? "pull request" : "issue"} ${repo}#${number}`,
-    async ({ repo, number, body }, _ctx, client) => {
+    async ({ repo, number, body }, ctx, client) => {
       const route = `/repos/${repo}/issues/${number}`;
       const target = await client.get(kind === "pull" ? `/repos/${repo}/pulls/${number}` : route);
       if (!validPullReference(repo, target?.number) || (kind === "issue" && target.pull_request)) {
         throw new Error(kind === "issue" ? "This number is a pull request. Use github_pr_comment." : "GitHub did not return a valid pull request.");
       }
-      return { repo, number, comment: comment(await client.post(`${route}/comments`, { body })) };
+      // The thread's own comment must not come back as review feedback and wake it again.
+      const watches = kind === "pull" ? ctx.prWatches : undefined;
+      watches?.ownComment(ctx.thread.id, repo, number, true);
+      try {
+        return { repo, number, comment: comment(await client.post(`${route}/comments`, { body })) };
+      } catch (error) {
+        watches?.ownComment(ctx.thread.id, repo, number, false);
+        throw error;
+      }
     }, "exec");
 }
 
@@ -442,7 +450,35 @@ const createIssue = tool("github_issue_create", "Create an issue in a GitHub rep
   async ({ repo, ...input }, ctx, client) =>
     itemResult(await client.post(`/repos/${repo}/issues`, input), repo, "issue", ctx.github!.web), "exec");
 
+const watchModes = ["notify", "auto-wake"] as const;
+const watchFields = { repo: repoField, number: numberField, url: { ...str, description: "Full GitHub pull request URL, in place of repo and number." } };
+
+function watchReference(input: Input, ctx: ToolContext) {
+  if (input.url === undefined) return reference(input, ctx);
+  if (input.repo !== undefined || input.number !== undefined) throw new Error("Provide a URL or repo and number.");
+  const pull = parsePullUrl(text(input.url, "url", 500));
+  if (!pull) throw new Error("Provide a valid GitHub pull request URL.");
+  return { repo: pull.repo, number: pull.number };
+}
+
+const watchPr = tool("watch_pull_request", "Persistently watch a pull request from this thread. Notify mode reports changes. Auto-wake mode can resume this thread when CI fails, feedback arrives, or GitHub detects a merge conflict. Enable auto-wake only when the user requests it.",
+  { ...watchFields, mode: { ...str, enum: watchModes } }, [],
+  (input, ctx) => ({ ...watchReference(input, ctx), mode: input.mode === undefined ? undefined : choice(input.mode, "mode", watchModes, "notify") }),
+  ({ repo, number, mode }) => `Watch ${repo}#${number}${mode ? ` in ${mode} mode` : ""} from this thread`,
+  async ({ repo, number, mode }, ctx) => {
+    if (!ctx.prWatches) throw new Error("PR watches are unavailable.");
+    return ctx.prWatches.create(ctx.thread.id, repo, number, mode);
+  }, "exec");
+
+const unwatchPr = tool("unwatch_pull_request", "Remove this thread's persistent watch for a pull request.",
+  watchFields, [], watchReference,
+  ({ repo, number }) => `Stop watching ${repo}#${number} from this thread`,
+  async ({ repo, number }, ctx) => {
+    if (!ctx.prWatches) throw new Error("PR watches are unavailable.");
+    return { removed: ctx.prWatches.unwatch(ctx.thread.id, repo, number) };
+  }, "exec");
+
 export const GITHUB_TOOLS = [repos, list("pull"), readPr, list("issue"), readIssue, ciLogs,
-  createRepo, cloneRepoTool, createPr, postComment("pull"), mergePr, createIssue, postComment("issue")];
+  createRepo, cloneRepoTool, createPr, postComment("pull"), mergePr, createIssue, postComment("issue"), watchPr, unwatchPr];
 
 export const GITHUB_TOOL_NAMES = new Set(GITHUB_TOOLS.map(tool => tool.def.name));

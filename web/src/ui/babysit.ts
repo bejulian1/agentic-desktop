@@ -1,167 +1,163 @@
-import { t } from "../lib/i18n";
-import { parsePullUrl, pullWatchVersion } from "../../../shared/linked-pr";
-import type { PullWatchStatus, RunStatus, RunWatchStatus, Thread } from "../../../shared/protocol";
-import { ApiError, get, post } from "../lib/api";
+import { parsePullUrl, pullKey } from "../../../shared/linked-pr";
+import type { GitHubScope, LinkedPr, PrWatch, RunStatus, RunWatchStatus, Thread } from "../../../shared/protocol";
+import { ApiError, get } from "../lib/api";
+import { lookupMessage, t } from "../lib/i18n";
+import { prWatchMode, prWatchStatus } from "../lib/pr-watch";
 import { toast } from "../state/app";
+import { removePrWatch, savePrWatch } from "../state/pr-watch";
 
-type Target =
-  | { kind: "task"; threadId: string; title: string; run?: RunWatchStatus }
-  | { kind: "pr"; number: number; repo?: string; projectId?: string; threadId?: string; pull?: PullWatchStatus };
-type Watch = { target: Target; timer?: ReturnType<typeof setTimeout>; problem?: string; stopped?: boolean };
+type TaskWatch = {
+  threadId: string;
+  title: string;
+  run?: RunWatchStatus;
+  timer?: ReturnType<typeof setTimeout>;
+  problem?: string;
+  stopped?: boolean;
+};
+type Status = { title: string; text?: string; rows?: Array<[string, string]>; link?: { url: string; label: string } };
 
-let active: Watch | null = null;
-let latest: Watch | null = null;
+let activeTask: TaskWatch | null = null;
+let latestTask: TaskWatch | null = null;
 
 const RUN_LABELS: Record<RunStatus, string> = {
   get running() { return t("Kjører"); }, get done() { return t("Ferdig"); }, get error() { return t("Feil"); }, get stopped() { return t("Stoppet"); }, get interrupted() { return t("Avbrutt"); },
 };
-const CHECK_LABELS = {
-  get ERROR() { return t("Feil"); }, get FAILURE() { return t("Feilet"); }, get SUCCESS() { return t("Bestått"); }, get EXPECTED() { return t("Venter på sjekker"); }, get PENDING() { return t("Pågår"); },
-};
-const REVIEW_LABELS = {
-  get APPROVED() { return t("Godkjent"); }, get CHANGES_REQUESTED() { return t("Endringer ønsket"); }, get REVIEW_REQUIRED() { return t("Gjennomgang kreves"); },
-};
+const TASK_INTERVAL = 5000;
+const title = () => t("Babysit");
 
-function label(target: Target): string {
-  if (target.kind === "task") return target.title;
-  return target.repo ? `${target.repo} #${target.number}` : `PR #${target.number}`;
+function scheduleTask(watch: TaskWatch, delay = TASK_INTERVAL): void {
+  watch.timer = setTimeout(() => void pollTask(watch), Math.min(delay, 2_147_483_647));
 }
 
-function pullState(pull: PullWatchStatus): string {
-  if (pull.state === "MERGED") return t("Flettet");
-  if (pull.state === "CLOSED") return t("Lukket");
-  return pull.draft ? t("Utkast") : t("Åpen");
-}
-
-function checks(pull: PullWatchStatus): string {
-  return pull.checks ? CHECK_LABELS[pull.checks] : t("Ingen sjekker rapportert");
-}
-
-function review(pull: PullWatchStatus): string {
-  return pull.review ? REVIEW_LABELS[pull.review] : t("Ingen samlet beslutning rapportert");
-}
-
-function schedule(watch: Watch, delay: number): void {
-  watch.timer = setTimeout(() => void poll(watch), Math.min(delay, 2_147_483_647));
-}
-
-async function poll(watch: Watch, first = false): Promise<void> {
-  const target = watch.target;
-  const delay = target.kind === "task" ? 5_000 : 60_000;
+async function pollTask(watch: TaskWatch, first = false): Promise<void> {
   try {
-    if (target.kind === "task") {
-      const request = target.run ? `?run=${encodeURIComponent(target.run.id)}` : "";
-      const { run } = await get<{ run: RunWatchStatus | null }>(`/api/threads/${encodeURIComponent(target.threadId)}/run-watch${request}`);
-      if (active !== watch) return;
-      if (!run || (first && run.status !== "running")) {
-        watch.problem = t("Tråden har ingen aktiv kjøring. Start en melding før du bruker /babysit.");
-        active = null;
-        return;
-      }
-      target.run = run;
-      if (run.status !== "running") {
-        watch.problem = undefined;
-        active = null;
-        toast(`«${target.title}» · ${RUN_LABELS[run.status]}`, run.status === "error" ? "error" : "info");
-        return;
-      }
-    } else {
-      const query = new URLSearchParams({ number: String(target.number) });
-      if (target.repo) query.set("repo", target.repo);
-      else if (target.projectId) query.set("project", target.projectId);
-      const pull = target.threadId
-        ? await post<PullWatchStatus>("/api/github/pull-watch", {
-          threadId: target.threadId, number: String(target.number), repo: target.repo, projectId: target.projectId,
-          link: first, previous: target.pull && pullWatchVersion(target.pull),
-        })
-        : await get<PullWatchStatus>(`/api/github/pull-watch?${query}`);
-      if (active !== watch) return;
-      const previous = target.pull;
-      target.pull = pull;
-      target.repo = pull.repo;
-      if (previous && pullWatchVersion(previous) !== pullWatchVersion(pull)) {
-        toast(t("{target} · {state} · CI: {checks} · Gjennomgang: {review}", { target: label(target), state: pullState(pull), checks: checks(pull).toLowerCase(), review: review(pull).toLowerCase() }), "info");
-      }
-      if (pull.state !== "OPEN") {
-        watch.problem = undefined;
-        active = null;
-        return;
-      }
+    const request = watch.run ? `?run=${encodeURIComponent(watch.run.id)}` : "";
+    const { run } = await get<{ run: RunWatchStatus | null }>(`/api/threads/${encodeURIComponent(watch.threadId)}/run-watch${request}`);
+    if (activeTask !== watch) return;
+    if (!run || (first && run.status !== "running")) {
+      watch.problem = t("Tråden har ingen aktiv kjøring. Start en melding før du bruker /babysit.");
+      activeTask = null;
+      return;
     }
+    watch.run = run;
     watch.problem = undefined;
+    if (run.status !== "running") {
+      activeTask = null;
+      toast(`«${watch.title}» · ${RUN_LABELS[run.status]}`, run.status === "error" ? "error" : "info");
+      return;
+    }
   } catch (error) {
-    if (active !== watch) return;
+    if (activeTask !== watch) return;
     const message = error instanceof Error ? error.message : t("Kunne ikke hente status.");
     watch.problem = message;
     const retry = error instanceof ApiError && (error.status === 0 || error.status === 429 ||
       (error.status >= 500 && error.body?.code !== "bad-token"));
     if (first || !retry) {
-      active = null;
-      if (!first) toast(t("Oppfølgingen av {target} stoppet. {message}", { target: label(target), message }));
+      activeTask = null;
+      if (!first) toast(t("Oppfølgingen av {target} stoppet. {message}", { target: watch.title, message }));
       return;
     }
     const retryAt = error.body?.resetAt;
-    schedule(watch, typeof retryAt === "number" ? Math.max(delay, retryAt - Date.now()) : delay);
+    scheduleTask(watch, typeof retryAt === "number" ? Math.max(TASK_INTERVAL, retryAt - Date.now()) : TASK_INTERVAL);
     return;
   }
-  schedule(watch, delay);
+  scheduleTask(watch);
 }
 
-function status(): { title: string; text?: string; rows?: Array<[string, string]>; link?: { url: string; label: string } } {
-  const title = t("Babysit");
-  if (!latest) return { title, text: t("Ingen oppfølging ennå. Bruk /babysit for en aktiv tråd eller /babysit pr med en GitHub-lenke.") };
-  const { target, stopped, problem } = latest;
-  const stage = active ? t("Følger") : stopped ? t("Stoppet av deg") : problem ? t("Stoppet") : t("Avsluttet");
-  const rows: Array<[string, string]> = [[stage, label(target)]];
-  if (target.kind === "task" && target.run) rows.push([t("Kjøring"), RUN_LABELS[target.run.status]]);
-  if (target.kind === "pr" && target.pull) {
-    const pull = target.pull;
-    rows.push([t("Tittel"), pull.title], ["PR", pullState(pull)], ["CI", checks(pull)], [t("Gjennomgang"), review(pull)]);
+function taskStatus(): Status {
+  const watch = latestTask;
+  if (!watch) return { title: title(), text: t("Ingen oppfølging ennå. Bruk /babysit for en aktiv tråd eller /babysit pr med en GitHub-lenke.") };
+  const stage = activeTask ? t("Følger") : watch.stopped ? t("Stoppet av deg") : watch.problem ? t("Stoppet") : t("Avsluttet");
+  const rows: Array<[string, string]> = [[stage, watch.title]];
+  if (watch.run) rows.push([t("Kjøring"), RUN_LABELS[watch.run.status]]);
+  if (watch.problem) rows.push([t("Status kunne ikke hentes"), watch.problem]);
+  return { title: title(), rows };
+}
+
+const watchLabel = (watch: PrWatch) => `${watch.repo} #${watch.number}`;
+
+function watchStatus(watches: PrWatch[]): Status {
+  const rows: Array<[string, string]> = [];
+  for (const watch of watches) {
+    rows.push([watchLabel(watch), `${prWatchMode(watch.mode)} · ${prWatchStatus(watch.status)}`]);
+    if (watch.error) rows.push([t("Status kunne ikke hentes"), lookupMessage(watch.error)]);
   }
-  if (problem) rows.push([t("Status kunne ikke hentes"), problem]);
-  const link = target.kind === "pr" && target.pull ? { url: target.pull.url, label: t("Åpne på GitHub") } : undefined;
-  return { title, rows, link };
+  const url = watches.length === 1 ? watches[0].url : undefined;
+  return { title: title(), rows, link: url ? { url, label: t("Åpne på GitHub") } : undefined };
 }
 
-function pullTarget(arg: string, projectId: string | null, threadId: string | undefined): Target | null {
-  const number = /^#?([1-9]\d{0,9})$/.exec(arg);
-  if (number && projectId) return { kind: "pr", number: Number(number[1]), projectId, threadId };
+async function pullTarget(arg: string, thread: Thread, projectId: string | null): Promise<LinkedPr | null> {
+  if (!arg) return thread.linkedPr ?? null;
   const pull = parsePullUrl(arg);
-  return pull ? { kind: "pr", repo: pull.repo, number: pull.number, threadId } : null;
+  if (pull) return pull;
+  const match = /^#?([1-9]\d{0,9})$/.exec(arg);
+  if (!match) return null;
+  const number = Number(match[1]);
+  if (thread.linkedPr?.number === number) return thread.linkedPr;
+  if (!projectId) return null;
+  const scopes = await get<GitHubScope[]>("/api/github/projects");
+  const repo = scopes.find(scope => scope.id === projectId)?.repo;
+  return repo ? { repo, number } : null;
 }
 
-export async function babysit(arg: string, thread: Thread | undefined, projectId: string | null) {
+export async function babysit(arg: string, thread: Thread | undefined, projectId: string | null): Promise<Status> {
   const [command, ...rest] = arg.trim().split(/\s+/);
-  switch (command.toLowerCase()) {
-    case "status":
-      if (!rest.length) return status();
-      break;
-    case "stop":
-      if (rest.length) break;
-      if (!active) return { title: t("Babysit"), text: t("Ingen aktiv oppfølging å stoppe.") };
-      clearTimeout(active.timer);
-      active.stopped = true;
-      active.problem = undefined;
-      active = null;
-      return status();
-    case "":
-    case "task":
-    case "pr": {
-      if (command.toLowerCase() !== "pr" && rest.length) break;
-      let target: Target | null;
-      if (command.toLowerCase() === "pr") {
-        target = pullTarget(rest.join(" "), projectId, thread?.temporary ? undefined : thread?.id);
-        if (!target) return { title: t("Babysit"), text: t("Oppgi en GitHub-PR-lenke, eller bruk /babysit pr #14 i et Kode-prosjekt.") };
-      } else {
-        if (!thread) return { title: t("Babysit"), text: t("Start en kjøring i denne tråden først.") };
-        target = { kind: "task", threadId: thread.id, title: thread.title };
+  const savedThread = thread && !thread.temporary ? thread : undefined;
+  const watchesForThread = () => savedThread
+    ? get<PrWatch[]>(`/api/github/watches?${new URLSearchParams({ threadId: savedThread.id })}`) : Promise.resolve([]);
+  try {
+    switch (command.toLowerCase()) {
+      case "status": {
+        if (rest.length) break;
+        const watches = await watchesForThread();
+        return watches.length ? watchStatus(watches) : taskStatus();
       }
-      if (active) return { title: t("Babysit"), text: t("Følger allerede {target}. Bruk /babysit status eller /babysit stop.", { target: label(active.target) }) };
-      const watch = { target };
-      latest = active = watch;
-      await poll(watch, true);
-      return status();
+      case "stop": {
+        const watches = await watchesForThread();
+        if (rest.length && savedThread) {
+          const pull = await pullTarget(rest.join(" "), savedThread, projectId);
+          const watch = pull && watches.find(item => pullKey(item) === pullKey(pull));
+          if (watch) {
+            await removePrWatch(watch);
+            return { title: title(), rows: [[t("Stoppet av deg"), watchLabel(watch)]] };
+          }
+          return { title: title(), text: t("Fant ikke PR-overvåkingen.") };
+        }
+        if (activeTask && (!savedThread || activeTask.threadId === savedThread.id || !watches.length)) {
+          clearTimeout(activeTask.timer);
+          activeTask.stopped = true;
+          activeTask.problem = undefined;
+          activeTask = null;
+          return taskStatus();
+        }
+        if (watches.length > 1) return { title: title(), text: t("Bruk /babysit stop med PR-nummer eller GitHub-lenke.") };
+        if (watches.length === 1) {
+          await removePrWatch(watches[0]);
+          return { title: title(), rows: [[t("Stoppet av deg"), watchLabel(watches[0])]] };
+        }
+        return { title: title(), text: t("Ingen aktiv oppfølging å stoppe.") };
+      }
+      case "pr": {
+        if (!savedThread) return { title: title(), text: t("Åpne eller start en tråd for å overvåke PR-en.") };
+        const autoWake = rest.at(-1) === "--auto-wake";
+        const reference = (autoWake ? rest.slice(0, -1) : rest).join(" ");
+        const pull = await pullTarget(reference, savedThread, projectId);
+        if (!pull) return { title: title(), text: t("Oppgi en GitHub-PR-lenke, eller bruk /babysit pr #14 i et Kode-prosjekt.") };
+        return watchStatus([await savePrWatch(savedThread.id, pull, autoWake ? "auto-wake" : undefined)]);
+      }
+      case "":
+      case "task": {
+        if (rest.length) break;
+        if (!thread) return { title: title(), text: t("Start en kjøring i denne tråden først.") };
+        if (activeTask) return { title: title(), text: t("Følger allerede {target}. Bruk /babysit status eller /babysit stop.", { target: activeTask.title }) };
+        const watch = { threadId: thread.id, title: thread.title };
+        latestTask = activeTask = watch;
+        await pollTask(watch, true);
+        return taskStatus();
+      }
     }
+  } catch (error) {
+    return { title: title(), text: error instanceof Error ? error.message : t("Kunne ikke hente status.") };
   }
-  return { title: t("Babysit"), text: t("Bruk /babysit task, /babysit pr, /babysit status eller /babysit stop.") };
+  return { title: title(), text: t("Bruk /babysit task, /babysit pr, /babysit status eller /babysit stop.") };
 }

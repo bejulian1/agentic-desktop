@@ -378,7 +378,7 @@ export async function githubLabels(github: GitHub, scopes: GitHubScope[], projec
   return [...result.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export async function githubDetail(github: GitHub, ref: GitHubReference, scopes: GitHubScope[], refresh: boolean): Promise<GitHubDetail> {
+export async function githubDetail(github: GitHub, ref: GitHubReference, scopes: GitHubScope[], refresh: boolean, withChecks = true): Promise<GitHubDetail> {
   const reader = await github.reader(refresh);
   const { repo, kind, number } = ref;
   const raw = await reader.get(`/repos/${repo}/${kind === "pull" ? "pulls" : "issues"}/${number}`) as any;
@@ -389,15 +389,16 @@ export async function githubDetail(github: GitHub, ref: GitHubReference, scopes:
   };
   if (kind === "pull") {
     const [owner, name] = repo.split("/");
-    const result = await graphql(reader, `query PullDetail {
+    const result = withChecks ? await graphql(reader, `query PullDetail {
       repository(owner:${JSON.stringify(owner)},name:${JSON.stringify(name)}) {
         pullRequest(number:${number}) { ${CHECKS} }
       }
-    }`);
-    const pull = result.repository?.pullRequest;
+    }`) : undefined;
+    const pull = result?.repository?.pullRequest;
     detail.checks = checkState(pull?.statusCheckRollup?.state);
     detail.pull = {
       base: text(raw.base?.ref, 255), head: text(raw.head?.ref, 255), review: reviewState(pull?.reviewDecision),
+      headSha: /^[a-f0-9]{40}$/i.test(raw.head?.sha) ? raw.head.sha.toLowerCase() : undefined,
       checks: asArray(pull?.statusCheckRollup?.contexts?.nodes).flatMap(check => {
         const name = text(check?.name ?? check?.context, 255);
         const status = text(check?.conclusion || check?.status || check?.state, 50);

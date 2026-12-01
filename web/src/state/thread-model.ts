@@ -8,6 +8,7 @@ import type {
   Attachment,
   ChangedFile,
   ChatFile,
+  PrWatchActivity,
   QueueSnapshot,
   RunStatus,
   ThreadEvent,
@@ -207,7 +208,12 @@ export interface QuestionRow extends RowBase {
   closed: boolean;
 }
 
-export type Row = QuestionRow | UserRow | TextRow | ThinkingRow | ToolRow | ApprovalRow | ChangesRow | CompactedRow | SpawnedRow | NoticeRow | WorkRow | StepsRow | AgentsRow | SummaryRow | ModelChangeRow | HookRow | UnsentRow;
+export interface PrWatchRow extends RowBase {
+  kind: "pr-watch";
+  activity: PrWatchActivity;
+}
+
+export type Row = QuestionRow | UserRow | TextRow | ThinkingRow | ToolRow | ApprovalRow | ChangesRow | CompactedRow | SpawnedRow | NoticeRow | WorkRow | StepsRow | AgentsRow | SummaryRow | ModelChangeRow | HookRow | UnsentRow | PrWatchRow;
 
 // Kode: what the current run has going, for the small box under the conversation. Changed only
 // by events that start or end something, never by tokens.
@@ -331,6 +337,7 @@ class Folder {
   private pendingModelChange: ModelChangeRow | null = null;
   private modelChanges = 0;
   private hookRows = 0;
+  private watchRows = 0;
   private steps: StepsRow | null = null; // the open group of steps
   private agents: AgentsRow | null = null; // threads made in this run
   private runStats = { commands: 0, files: 0, additions: 0, deletions: 0, turnId: null as string | null };
@@ -612,6 +619,9 @@ class Folder {
         return;
       case "usage":
         this.usage = event.usage;
+        return;
+      case "pr-watch.activity":
+        this.add({ ...base(`pr-watch-${++this.watchRows}`), kind: "pr-watch", activity: event.activity });
         return;
       case "run.finished":
         this.finishText();

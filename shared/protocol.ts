@@ -1141,6 +1141,7 @@ export type ThreadEvent =
   | { type: "turn.reverted"; turnId: string }
   | { type: "context.compacted"; runId: string; beforeTokens: number; afterTokens: number }
   | { type: "usage"; runId: string; usage: Usage }
+  | { type: "pr-watch.activity"; activity: PrWatchActivity }
   // The provider said wait (429, 5xx): the run tries again after waitMs. attempt counts from 1.
   | { type: "run.retrying"; runId: string; attempt: number; maxAttempts: number; waitMs: number; reason: string }
   // A hook (Innstillinger → Hooks) that stopped something, added feedback or context, or failed.
@@ -1299,6 +1300,7 @@ export interface Bootstrap {
   uiMods?: UiModsState;
   mcp?: McpState; // MCP servers, masked (shared/mcp.ts)
   secretRequests?: SecretRequest[];
+  prWatches?: PrWatch[];
   build: BuildInfo;
   settings: Settings;
   projects: Project[];
@@ -1647,6 +1649,7 @@ export type ServerMessage =
   | { type: "drivers.changed"; drivers: DriverAvailability[] }
   | {type:"ui-mods.changed";state:UiModsState}
   | { type: "secret.requests"; requests: SecretRequest[] }
+  | { type: "pr-watch.changed"; watches: PrWatch[]; activity?: PrWatchActivity }
   | { type: "mcp.changed"; state: McpState }
   | { type: "hooks.changed"; state: HooksState }
   | { type: "thread.event"; envelope: ThreadEventEnvelope; historyRevision?: number }
@@ -1706,6 +1709,55 @@ export interface PullWatchStatus extends LinkedPr {
   head: string;
   checks: "EXPECTED" | "PENDING" | "SUCCESS" | "ERROR" | "FAILURE" | null;
   review: "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED" | null;
+}
+
+export type PrWatchMode = "notify" | "auto-wake";
+export type PrWatchStatus = "active" | "paused" | "settled" | "error";
+export interface PrWatch extends LinkedPr {
+  id: string;
+  threadId: string;
+  projectId: string | null;
+  mode: PrWatchMode;
+  status: PrWatchStatus;
+  lastHeadSha?: string | null;
+  lastChecks?: string | null;
+  lastRequiredChecks?: string | null;
+  lastState?: string | null;
+  lastCommentCount?: number;
+  lastReviewCount?: number;
+  ownComments?: number; // comments this thread posted itself and the watch has not counted yet
+  pendingWake?: PrWatchChange[]; // auto-wake reasons waiting for the thread to be idle
+  lastReview?: PullWatchStatus["review"];
+  lastMergeable?: string | null;
+  lastCheckedAt?: number | null;
+  nextPollAt?: number | null;
+  error?: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type PrWatchChange = "ci-failed" | "checks-passed" | "required-checks-passed" | "review-feedback" | "conflict" | "merged" | "closed";
+export interface PrWatchActivity extends LinkedPr {
+  threadId: string;
+  changes: PrWatchChange[];
+}
+
+export interface PrReviewGuideSection {
+  title: string;
+  rationale: string;
+  files: Array<{ path: string; role: string; focusLines?: string; notes: string }>;
+}
+
+export interface PrReviewGuide {
+  repo: string;
+  number: number;
+  headSha: string;
+  summary: string;
+  riskLevel: "low" | "medium" | "high";
+  checklist: string[];
+  sections: PrReviewGuideSection[];
+  createdAt: number;
+  modelId?: string;
 }
 
 export interface RunWatchStatus {
@@ -1773,6 +1825,7 @@ export interface GitHubDetail extends GitHubRow {
   pull?: {
     base: string;
     head: string;
+    headSha?: string;
     review: PullWatchStatus["review"];
     checks: Array<{ name: string; status: string }>;
   };

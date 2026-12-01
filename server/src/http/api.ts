@@ -2,6 +2,8 @@ import { languages } from "../../../shared/i18n.ts";
 import { BUILTIN_COMMANDS } from "../../../shared/slash-commands.ts";
 import { parsePullUrl, pullKey, validPullReference } from "../../../shared/linked-pr.ts";
 import { validateSnoozedUntil, type ThreadInbox } from "../thread-inbox.ts";
+import type { PrReviewGuides } from "../pr-guide.ts";
+import type { PrWatches } from "../pr-watch.ts";
 import { transcribe } from '../dictation.ts';
 import { Schedules } from '../schedules.ts';
 import type {UiMods} from "../ui-mods.ts";
@@ -127,6 +129,8 @@ export const HANDLED = Symbol("handled");
 export interface ApiDeps {
   drivers: DriverRegistry;
   github: GitHub;
+  prGuides: PrReviewGuides;
+  prWatches: PrWatches;
   threadInbox: ThreadInbox;
   uiMods?:UiMods;
   hooks?: Hooks; // Innstillinger → Hooks (hooks-routes.ts)
@@ -479,6 +483,7 @@ export class Api {
       uiMods:this.deps.uiMods?.snapshot(),
       mcp: this.deps.mcp?.snapshot(),
       secretRequests: runner.secretInputs.snapshot(),
+      prWatches: this.deps.prWatches.list(),
       build: loadBuildInfo(this.deps.webDist),
       hostname: hostname(),
       settings: store.settings(),

@@ -213,6 +213,22 @@ export function redactGitHubText(text: string, token?: string): string {
     .replace(/(https?:\/\/)[^/\s"'<>@]+@(?=(?:www\.)?github\.com(?:[/:\s"'<>]|$))/gi, "$1");
 }
 
+export interface PullWatchSnapshot extends PullWatchStatus {
+  commentCount?: number;
+  reviewCount?: number;
+  mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN" | null;
+  requiredChecks: "SUCCESS" | "FAILURE" | "PENDING" | null;
+}
+
+function rateLimitReset(headers: Headers): number | undefined {
+  const retry = headers.get("retry-after");
+  const seconds = Number(retry);
+  const retryAt = !retry ? 0 : Number.isFinite(seconds) ? Date.now() + seconds * 1000 : Date.parse(retry);
+  const reset = Number(headers.get("x-ratelimit-reset")) * 1000;
+  const next = Math.max(Number.isFinite(retryAt) ? retryAt : 0, !retry || headers.get("x-ratelimit-remaining") === "0" ? reset || 0 : 0);
+  return next > 0 ? next : undefined;
+}
+
 export class GitHub {
   private secrets: Secrets;
   private base: string;
@@ -521,32 +537,44 @@ export class GitHub {
     return out;
   }
 
-  async pullWatch(repo: string, number: number): Promise<PullWatchStatus> {
+  async pullWatch(repo: string, number: number): Promise<PullWatchStatus>;
+  async pullWatch(repo: string, number: number, signal: AbortSignal): Promise<PullWatchSnapshot>;
+  async pullWatch(repo: string, number: number, signal?: AbortSignal): Promise<PullWatchStatus | PullWatchSnapshot> {
     if (!validPullReference(repo, number)) {
       throw new GitHubError("other", "Bruk et gyldig GitHub-repo og PR-nummer.", 400);
     }
     const [owner, name] = repo.split("/");
+    const revision = this.revision;
     const token = await this.token();
-    if (!token) throw new GitHubError("not-connected", "Koble til GitHub i Innstillinger for å følge en pull request.", 409);
+    if (!token || revision !== this.revision) throw new GitHubError("not-connected", "Koble til GitHub i Innstillinger for å følge en pull request.", 409);
+    this.useCredential(token);
+    const contextFields = signal ? `contexts(first: 100) {
+      pageInfo { hasNextPage }
+      nodes {
+        ... on CheckRun { conclusion isRequired(pullRequestNumber: $number) }
+        ... on StatusContext { state isRequired(pullRequestNumber: $number) }
+      }
+    }` : "";
     const query = `query PullWatch($owner: String!, $name: String!, $number: Int!) {
       repository(owner: $owner, name: $name) {
         pullRequest(number: $number) {
-          title state isDraft headRefOid reviewDecision statusCheckRollup { state }
+          title state isDraft headRefOid reviewDecision
+          ${signal ? "mergeable reviews(first: 1, states: [APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED]) { totalCount }" : ""}
+          statusCheckRollup { state ${contextFields} }
         }
       }
     }`;
     const request = JSON.stringify({ query, variables: { owner, name, number } });
-    const { body, headers } = await this.request("/graphql", token, true, undefined, request);
+    const { body } = await this.request("/graphql", token, true, undefined, request, { signal });
     const response = body as { data?: { repository?: { pullRequest?: {
       title?: unknown; state?: unknown; isDraft?: unknown; headRefOid?: unknown;
-      reviewDecision?: unknown; statusCheckRollup?: { state?: unknown } | null;
+      reviewDecision?: unknown; mergeable?: unknown; reviews?: { totalCount?: unknown };
+      statusCheckRollup?: { state?: unknown; contexts?: {
+        pageInfo?: { hasNextPage?: boolean };
+        nodes?: Array<{ isRequired?: boolean; conclusion?: string; state?: string } | null>;
+      } } | null;
     } | null } | null }; errors?: Array<{ type?: string }> } | null;
     if (response?.errors?.length) {
-      if (response.errors.some(error => error.type === "RATE_LIMITED")) {
-        const reset = Number(headers.get("x-ratelimit-reset"));
-        const resetAt = Number.isFinite(reset) && reset > 0 ? reset * 1000 : undefined;
-        throw new GitHubError("rate-limit", "GitHub har nådd grensen for antall forespørsler.", 429, resetAt);
-      }
       if (response.errors.some(error => error.type === "FORBIDDEN" || error.type === "NOT_FOUND")) {
         throw new GitHubError("not-found", "Fant ikke PR-en, eller GitHub-tokenet mangler lesetilgang til PR, sjekker eller status.", 404);
       }
@@ -564,7 +592,34 @@ export class GitHub {
         (reviewDecision !== null && reviewDecision !== "APPROVED" && reviewDecision !== "CHANGES_REQUESTED" && reviewDecision !== "REVIEW_REQUIRED")) {
       throw new GitHubError("other", "GitHub svarte med en ukjent PR-status.", 502);
     }
-    return { repo, number, title, url: `${this.web}/${owner}/${name}/pull/${number}`, state, head, draft, checks: checks ?? null, review: reviewDecision };
+    const result: PullWatchStatus = { repo, number, title, url: `${this.web}/${owner}/${name}/pull/${number}`, state, head, draft, checks: checks ?? null, review: reviewDecision };
+    if (!signal) return result;
+    if (!/^[0-9a-f]{40}$/i.test(head)) throw new GitHubError("other", "GitHub svarte uten full PR-status.", 502);
+    const count = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+    // Reviews and inline comments are different collections. The REST pull gives the
+    // total inline comment count including replies on older review threads.
+    const raw = state === "OPEN" ? await this.cached(`/repos/${repo}/pulls/${number}`, token, true, undefined, signal) as {
+      comments?: unknown; review_comments?: unknown; head?: { sha?: string };
+    } | null : null;
+    signal.throwIfAborted();
+    if (revision !== this.revision) throw new GitHubError("not-connected", NOT_CONNECTED, 409);
+    const comments = count(raw?.comments);
+    const reviewComments = count(raw?.review_comments);
+    const contexts = statusCheckRollup?.contexts;
+    const required = contexts?.nodes?.flatMap(node => node?.isRequired ? [node.conclusion ?? node.state] : []) ?? [];
+    const acceptable = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
+    const failed = new Set(["FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED", "CANCELLED", "STALE", "STARTUP_FAILURE"]);
+    const requiredChecks = required.some(state => state && failed.has(state)) ? "FAILURE"
+      : contexts?.pageInfo?.hasNextPage ? "PENDING"
+      : !required.length ? null
+      : required.every(state => state && acceptable.has(state)) ? "SUCCESS" : "PENDING";
+    const { mergeable } = pull;
+    return {
+      ...result, requiredChecks,
+      mergeable: mergeable === "MERGEABLE" || mergeable === "CONFLICTING" || mergeable === "UNKNOWN" ? mergeable : null,
+      commentCount: raw?.head?.sha === head && comments !== undefined && reviewComments !== undefined ? comments + reviewComments : undefined,
+      reviewCount: count(pull.reviews?.totalCount),
+    };
   }
 
   private async loadAccount(token: string, identity: string): Promise<GitHubStatus | undefined> {
@@ -580,13 +635,13 @@ export class GitHub {
 
   // A conditional request with the last ETag: GitHub answers 304, which does not count against the
   // rate limit. Within CACHE_MS the cached answer is used without asking at all.
-  private async cached(pathAndQuery: string, token: string, refresh: boolean, query?: string): Promise<unknown> {
+  private async cached(pathAndQuery: string, token: string, refresh: boolean, query?: string, signal?: AbortSignal): Promise<unknown> {
     const key = query ?? pathAndQuery;
     const revision = this.revision;
     const identity = credentialIdentity(token);
     const hit = identity === this.cacheIdentity ? this.cache.get(key) : undefined;
     if (hit && !refresh && Date.now() - hit.at < CACHE_MS) return hit.body;
-    const { body, headers, notModified } = await this.request(pathAndQuery, token, true, hit?.etag ?? undefined, query);
+    const { body, headers, notModified } = await this.request(pathAndQuery, token, true, hit?.etag ?? undefined, query, { signal });
     const value = notModified && hit ? hit.body : body;
     if (revision === this.revision && identity === this.cacheIdentity) {
       if (this.cache.size >= 200) this.cache.delete(this.cache.keys().next().value!);
@@ -619,7 +674,7 @@ export class GitHub {
   }
 
   private async request(pathAndQuery: string, token: string, stored: boolean, etag?: string, query?: string, options?: RequestOptions): Promise<{ body: unknown; headers: Headers; notModified: boolean }> {
-    const res = await this.response(pathAndQuery, token, query === undefined ? options : { method: "POST", json: query }, etag);
+    const res = await this.response(pathAndQuery, token, query === undefined ? options : { method: "POST", json: query, signal: options?.signal }, etag);
     if (res.status === 304) return { body: null, headers: res.headers, notModified: true };
     const text = await readLimited(res);
     let body: unknown = null;
@@ -630,18 +685,14 @@ export class GitHub {
     }
     if (res.ok) {
       if (pathAndQuery === "/graphql" && Array.isArray((body as any)?.errors) && (body as any).errors.some((error: any) => error?.type === "RATE_LIMITED")) {
-        const reset = Number(res.headers.get("x-ratelimit-reset"));
-        throw new GitHubError("rate-limit", "GitHub har nådd grensen for antall forespørsler.", 429, reset > 0 ? reset * 1000 : undefined);
+        throw new GitHubError("rate-limit", "GitHub har nådd grensen for antall forespørsler.", 429, rateLimitReset(res.headers));
       }
       return { body, headers: res.headers, notModified: false };
     }
     const message = typeof (body as any)?.message === "string" ? String((body as any).message).slice(0, 200) : "";
     const remaining = res.headers.get("x-ratelimit-remaining");
-    const reset = Number(res.headers.get("x-ratelimit-reset"));
-    const retryAfter = Number(res.headers.get("retry-after"));
-    if (res.status === 429 || (res.status === 403 && (remaining === "0" || /rate limit/i.test(message)))) {
-      const resetAt = Number.isFinite(reset) && reset > 0 ? reset * 1000 : Number.isFinite(retryAfter) && retryAfter > 0 ? Date.now() + retryAfter * 1000 : undefined;
-      throw new GitHubError("rate-limit", "GitHub har nådd grensen for antall forespørsler.", 429, resetAt);
+    if (res.status === 429 || (res.status === 403 && (remaining === "0" || res.headers.has("retry-after") || /rate limit/i.test(message)))) {
+      throw new GitHubError("rate-limit", "GitHub har nådd grensen for antall forespørsler.", 429, rateLimitReset(res.headers));
     }
     if (res.status === 401) {
       throw new GitHubError("bad-token", stored ? "GitHub godtar ikke lenger tokenet. Det kan være utløpt eller trukket tilbake." : "GitHub godtok ikke tokenet. Sjekk at det er limt inn helt.", stored ? 502 : 400);

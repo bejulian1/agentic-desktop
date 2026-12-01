@@ -32,6 +32,8 @@ import type {
   PermissionMode,
   Project,
   ProjectScript,
+  PrReviewGuide,
+  PrWatch,
   ReasoningEffort,
   ProviderKind,
   RunStatus,
@@ -337,6 +339,22 @@ export class Store {
   // Columns added after the first release. ADD COLUMN is cheap and keeps old databases working.
   private migrate(): void {
     this.db.exec(`CREATE TABLE IF NOT EXISTS schedules (id TEXT PRIMARY KEY, project_id TEXT REFERENCES projects(id) ON DELETE CASCADE, model_id TEXT NOT NULL REFERENCES models(id) ON DELETE CASCADE, data TEXT NOT NULL)`);
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS pr_watches (
+        id TEXT PRIMARY KEY,
+        thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+        repo TEXT NOT NULL COLLATE NOCASE,
+        number INTEGER NOT NULL,
+        data TEXT NOT NULL,
+        UNIQUE (thread_id, repo, number)
+      );
+      CREATE TABLE IF NOT EXISTS pr_review_guides (
+        repo TEXT NOT NULL COLLATE NOCASE,
+        number INTEGER NOT NULL,
+        head_sha TEXT NOT NULL,
+        data TEXT NOT NULL,
+        PRIMARY KEY (repo, number, head_sha)
+      );`);
     const columns = (table: string) => new Set((this.db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name));
     const add = (table: string, column: string, type: string) => {
       if (!columns(table).has(column)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
@@ -434,6 +452,35 @@ export class Store {
 
   deleteSchedule(id: string) { this.q('DELETE FROM schedules WHERE id=?').run(id); }
   setScheduleNotice(id: string, unread: boolean) { this.q('UPDATE threads SET schedule_notice=? WHERE id=?').run(Number(unread), id); }
+
+  prWatches(threadId?: string): PrWatch[] {
+    const rows = threadId === undefined
+      ? this.q("SELECT w.data, t.project_id FROM pr_watches w JOIN threads t ON w.thread_id=t.id ORDER BY w.rowid").all()
+      : this.q("SELECT w.data, t.project_id FROM pr_watches w JOIN threads t ON w.thread_id=t.id WHERE w.thread_id=? ORDER BY w.rowid").all(threadId);
+    return rows.map(row => ({ ...JSON.parse(String(row.data)), projectId: row.project_id }));
+  }
+
+  prWatch(id: string): PrWatch | undefined {
+    const row = this.q("SELECT w.data, t.project_id FROM pr_watches w JOIN threads t ON w.thread_id=t.id WHERE w.id=?").get(id);
+    return row && { ...JSON.parse(String(row.data)), projectId: row.project_id };
+  }
+
+  savePrWatch(watch: PrWatch): void {
+    this.q(`INSERT INTO pr_watches (id, thread_id, repo, number, data) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET data=excluded.data`).run(watch.id, watch.threadId, watch.repo, watch.number, JSON.stringify(watch));
+  }
+
+  deletePrWatch(id: string): void { this.q("DELETE FROM pr_watches WHERE id=?").run(id); }
+
+  prReviewGuide(repo: string, number: number, headSha: string): PrReviewGuide | null {
+    const row = this.q("SELECT data FROM pr_review_guides WHERE repo=? AND number=? AND head_sha=?").get(repo, number, headSha);
+    return row ? JSON.parse(String(row.data)) : null;
+  }
+
+  savePrReviewGuide(guide: PrReviewGuide): void {
+    this.q(`INSERT INTO pr_review_guides (repo, number, head_sha, data) VALUES (?, ?, ?, ?)
+      ON CONFLICT(repo, number, head_sha) DO UPDATE SET data=excluded.data`).run(guide.repo, guide.number, guide.headSha, JSON.stringify(guide));
+  }
 
   private storedSettings(): Settings {
     const row = this.q("SELECT value FROM meta WHERE key = 'settings'").get() as { value: string } | undefined;

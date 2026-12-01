@@ -1,4 +1,5 @@
-import { createEffect, createMemo, createResource, createSignal, For, on, onCleanup, onMount, Show, type Accessor, type JSX } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, createUniqueId, For, on, onCleanup, onMount, Show, type Accessor, type JSX } from "solid-js";
+import { pullKey } from "../../../shared/linked-pr";
 import type {
   DiffLineInfo, GitHubComment, GitHubDetail, GitHubFile, GitHubFilters, GitHubItem, GitHubKind, GitHubPage,
   GitHubCliStatus, GitHubReference, GitHubRow, GitHubScope, GitHubStatus, GitHubView, Thread,
@@ -7,7 +8,8 @@ import { ApiError, del, get, post, put } from "../lib/api";
 import { relativeTime } from "../lib/format";
 import { plural, t } from "../lib/i18n";
 import { handleCopyClick, lex, renderBlocks } from "../markdown/render";
-import { app, currentProject, report, setApp, setSettingsOpen, settingsOpen } from "../state/app";
+import { app, currentProject, report, scope, setApp, setSettingsOpen, settingsOpen } from "../state/app";
+import { gridFor } from "../state/grid";
 import { deliverToComposer } from "../state/composer-delivery";
 import { closeGitHubRoom, githubRoom } from "../state/nav";
 import { showGitHubDetail } from "../state/github";
@@ -15,6 +17,8 @@ import { createThreadFor, openThread } from "../state/navigate";
 import { setStudioOpen } from "../state/studio";
 import { confirmDialog, promptDialog } from "./dialogs";
 import { githubTitle } from "./GitHubNavigation";
+import GitHubPrReviewGuide from "./GitHubPrReviewGuide";
+import GitHubPrWatch from "./GitHubPrWatch";
 import { errorTitle, githubReferenceUrl, githubStateTitle, IconDraft, IconPullRequest, resetText } from "./GitHubShared";
 import { IconBack, IconBookmark, IconChat, IconCheck, IconChevronDown, IconClose, IconCompose, IconGitHub, IconIssue, IconReload, IconSearch, IconSort, IconTrash } from "./icons";
 import { Popover } from "./Popover";
@@ -422,10 +426,13 @@ function ChangedFile(props: { file: GitHubFile }) {
   );
 }
 
-const DETAIL_TABS = ["timeline", "files"] as const;
+const DETAIL_TABS = ["timeline", "files", "guide"] as const;
 type DetailTab = (typeof DETAIL_TABS)[number];
 
-function DetailRoom(props: { reference: GitHubReference; revision?: number; onStart?: (thread: Thread) => void }) {
+function DetailRoom(props: { reference: GitHubReference; revision?: number; threadId?: string | null; onStart?: (thread: Thread) => void }) {
+  const tabsId = createUniqueId();
+  const tabId = (tab: DetailTab) => `${tabsId}-${tab}`;
+  const panelId = `${tabsId}-panel`;
   const [part, setPart] = createSignal<DetailTab>("timeline");
   const [detail, { refetch }] = createResource<Result<GitHubDetail>, { reference: GitHubReference; revision?: number }>(
     () => ({ reference: props.reference, revision: props.revision }),
@@ -434,6 +441,16 @@ function DetailRoom(props: { reference: GitHubReference; revision?: number; onSt
   const comments = usePages<GitHubComment>(() => !!detail()?.value && githubReferenceUrl("comments", props.reference));
   const files = usePages<GitHubFile>(() => part() === "files" && githubReferenceUrl("files", props.reference));
   const [starting, setStarting] = createSignal(false);
+  const [watchThreadId, setWatchThreadId] = createSignal<string>();
+  const watchThreads = createMemo(() => {
+    const key = pullKey(props.reference);
+    const focused = props.threadId ?? gridFor(scope()).focusedThreadId();
+    const matching = new Set(app.prWatches.filter(watch => pullKey(watch) === key).map(watch => watch.threadId));
+    const candidates = Object.values(app.threads).filter(thread => thread && !thread.temporary && !thread.archived &&
+      (thread.id === focused || matching.has(thread.id) || (thread.linkedPr && pullKey(thread.linkedPr) === key)));
+    return candidates.sort((a, b) => Number(b.id === focused) - Number(a.id === focused) || b.updatedAt - a.updatedAt);
+  });
+  const watchThread = () => watchThreads().find(thread => thread.id === watchThreadId()) ?? watchThreads()[0];
 
   const start = async (item: GitHubDetail, projectId: string) => {
     if (starting()) return;
@@ -485,6 +502,16 @@ function DetailRoom(props: { reference: GitHubReference; revision?: number; onSt
             </div>
           </div>
           <Show when={item().pull}>{pull => <>
+            <div class="github-pr-watch-thread">
+              <Show when={watchThread()} fallback={<span class="muted">{t("Åpne eller start en tråd for å overvåke PR-en.")}</span>}>{thread => <>
+                <Show when={watchThreads().length > 1}>
+                  <select class="input" aria-label={t("Tråd")} onChange={event => setWatchThreadId(event.currentTarget.value)}>
+                    <For each={watchThreads()}>{candidate => <option value={candidate.id} selected={thread().id === candidate.id}>{candidate.title}</option>}</For>
+                  </select>
+                </Show>
+                <GitHubPrWatch threadId={thread().id} pull={item()} />
+              </>}</Show>
+            </div>
             <div class="github-pull-summary">
               <span><span aria-hidden="true"><code>{pull().base}</code> ← <code>{pull().head}</code></span><span class="sr-only">{t("Fra {head} til {base}", { head: pull().head, base: pull().base })}</span></span>
               <span>{reviewTitle(pull().review)}</span>
@@ -499,32 +526,37 @@ function DetailRoom(props: { reference: GitHubReference; revision?: number; onSt
             <div class="segmented" role="tablist" aria-label={t("PR-detaljer")} onKeyDown={event => {
               let next: DetailTab;
               if (event.key === "Home") next = "timeline";
-              else if (event.key === "End") next = "files";
-              else if (event.key === "ArrowLeft" || event.key === "ArrowRight") next = part() === "timeline" ? "files" : "timeline";
+              else if (event.key === "End") next = "guide";
+              else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                const delta = event.key === "ArrowRight" ? 1 : -1;
+                next = DETAIL_TABS[(DETAIL_TABS.indexOf(part()) + DETAIL_TABS.length + delta) % DETAIL_TABS.length];
+              }
               else return;
               event.preventDefault();
               setPart(next);
-              event.currentTarget.querySelector<HTMLButtonElement>(`#github-tab-${next}`)?.focus();
+              document.getElementById(tabId(next))?.focus();
             }}>
               <For each={DETAIL_TABS}>{tab => (
-                <button type="button" id={`github-tab-${tab}`} class="segment" role="tab" aria-selected={part() === tab}
-                  aria-controls="github-detail-panel" tabIndex={part() === tab ? 0 : -1} onClick={() => setPart(tab)}>
-                  {tab === "timeline" ? t("Samtale") : t("Filer")}
+                <button type="button" id={tabId(tab)} class="segment" role="tab" aria-selected={part() === tab}
+                  aria-controls={panelId} tabIndex={part() === tab ? 0 : -1} onClick={() => setPart(tab)}>
+                  {tab === "timeline" ? t("Samtale") : tab === "files" ? t("Filer") : t("Gjennomgangsguide")}
                 </button>
               )}</For>
             </div>
           </>}</Show>
-          <div class="github-detail-tabpanel" id="github-detail-panel" role={item().pull ? "tabpanel" : undefined}
-            aria-labelledby={item().pull ? `github-tab-${part()}` : undefined}>
-            <Show when={part() === "timeline"} fallback={
-              <>
-                <Show when={files.error()}>{error => <Failure error={error()} retry={() => files.next() ? files.more() : files.refresh()} />}</Show>
-                <Show when={files.loading() && !files.items().length}><SkeletonRows label={t("Henter…")} /></Show>
-                <Show when={!files.loading() && !files.error() && !files.items().length}><p class="muted">{t("Ingen endrede filer.")}</p></Show>
-                <For each={files.items()}>{file => <ChangedFile file={file} />}</For>
-                <PageMore page={files} />
-              </>
-            }>
+          <div class="github-detail-tabpanel" id={panelId} role={item().pull ? "tabpanel" : undefined}
+            aria-labelledby={item().pull ? tabId(part()) : undefined}>
+            <Show when={part() === "guide" && (item().pull?.headSha ?? pullKey(item()))} keyed>
+              {_revision => <GitHubPrReviewGuide pull={item()} />}
+            </Show>
+            <Show when={part() === "files"}>
+              <Show when={files.error()}>{error => <Failure error={error()} retry={() => files.next() ? files.more() : files.refresh()} />}</Show>
+              <Show when={files.loading() && !files.items().length}><SkeletonRows label={t("Henter…")} /></Show>
+              <Show when={!files.loading() && !files.error() && !files.items().length}><p class="muted">{t("Ingen endrede filer.")}</p></Show>
+              <For each={files.items()}>{file => <ChangedFile file={file} />}</For>
+              <PageMore page={files} />
+            </Show>
+            <Show when={part() === "timeline"}>
               <article class="github-detail-body">
                 <Show when={item().body} fallback={<p class="muted">{t("Ingen beskrivelse.")}</p>}>
                   <Markdown body={item().body} />

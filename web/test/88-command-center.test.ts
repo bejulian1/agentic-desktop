@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import type { PullWatchStatus, Thread } from "../../shared/protocol.ts";
+import type { PrWatch, Thread } from "../../shared/protocol.ts";
 import { flow, send, threadItem, waitFor } from "./harness.ts";
 
 flow("Kommandoguiden: navngitt tråd, gjenåpning, søk og bekreftet nytt svar", async (h) => {
@@ -41,41 +41,51 @@ flow("Kommandoguiden: navngitt tråd, gjenåpning, søk og bekreftet nytt svar",
   assert.equal((await threads()).find((thread) => thread.id === named.id)?.title, "Søndagsplan");
 });
 
-flow("Babysit: GitHub-oppfølging varsler om endringer og avslutter etter fletting", async (h) => {
+flow("Babysit oppretter, viser og fjerner serverens PR-overvåking", async h => {
   const { page } = h;
-  const title = '<img src=x onerror="alert(1)">';
-  const pull: PullWatchStatus = {
-    repo: "acme/rakett", number: 42, title, url: "https://github.com/acme/rakett/pull/42",
-    state: "OPEN", draft: false, head: "a".repeat(40), checks: "PENDING", review: "REVIEW_REQUIRED",
+  const thread = await h.createThread(null);
+  await threadItem(page, thread.id).locator(".thread-text").click();
+  const watch: PrWatch = {
+    id: "watch-42", threadId: thread.id, projectId: null, repo: "acme/rakett", number: 42,
+    url: "https://github.com/acme/rakett/pull/42", mode: "auto-wake", status: "active", createdAt: Date.now(), updatedAt: Date.now(),
   };
-  const queries: string[] = [];
-  await page.route("**/api/github/pull-watch?*", async (route) => {
-    queries.push(new URL(route.request().url()).search);
-    await route.fulfill({ json: pull });
+  let saved = false;
+  const calls: string[] = [];
+  await page.route(/\/api\/github\/watches(?:\/[^/?]+)?(?:\?.*)?$/, async route => {
+    const method = route.request().method();
+    calls.push(method);
+    if (method === "POST") {
+      assert.deepEqual(route.request().postDataJSON(), { threadId: thread.id, repo: watch.repo, number: watch.number, mode: "auto-wake" });
+      saved = true;
+      return route.fulfill({ json: watch });
+    }
+    if (method === "DELETE") {
+      assert.ok(new URL(route.request().url()).pathname.endsWith(watch.id));
+      saved = false;
+      return route.fulfill({ json: { removed: true } });
+    }
+    assert.equal(new URL(route.request().url()).searchParams.get("threadId"), thread.id);
+    return route.fulfill({ json: saved ? [watch] : [] });
   });
-  await page.clock.install();
+  const obsoleteCalls: string[] = [];
+  await page.route("**/api/github/pull-watch**", route => {
+    obsoleteCalls.push(route.request().url());
+    return route.fulfill({ status: 410, json: {} });
+  });
+
   const card = page.getByRole("dialog", { name: "Babysit" });
   const close = () => card.getByRole("button", { name: "Lukk", exact: true }).click();
-  await send(page, `/babysit pr ${pull.url}`);
-  await card.getByText(title, { exact: true }).waitFor();
-  assert.equal(await card.locator("img").count(), 0);
-  assert.equal(await card.getByRole("link", { name: "Åpne på GitHub" }).getAttribute("href"), pull.url);
-  assert.equal(new URLSearchParams(queries[0]).get("repo"), "acme/rakett");
+  await send(page, `/babysit pr ${watch.url} --auto-wake`);
+  await card.getByText("Auto-vekk · Aktiv", { exact: true }).waitFor();
+  assert.equal(await card.getByRole("link", { name: "Åpne på GitHub" }).getAttribute("href"), watch.url);
   await close();
-  pull.checks = "SUCCESS";
-  pull.review = "APPROVED";
-  await page.clock.fastForward(60_001);
-  await page.getByText(/acme\/rakett #42 · Åpen · CI: bestått · Gjennomgang: godkjent/).waitFor();
+  await h.reload();
+  watch.status = "settled";
   await send(page, "/babysit status");
-  await card.getByText("Bestått", { exact: true }).waitFor();
+  await card.getByText("Auto-vekk · Avsluttet", { exact: true }).waitFor();
   await close();
-  pull.state = "MERGED";
-  await page.clock.fastForward(60_001);
-  await page.getByText(/acme\/rakett #42 · Flettet/).waitFor();
-  await send(page, "/babysit status");
-  await card.getByText("Avsluttet", { exact: true }).waitFor();
-  await close();
-  await page.clock.fastForward(120_000);
-  assert.equal(queries.length, 3);
-  assert.deepEqual((await h.api("GET", "/api/bootstrap")).threads, []);
+  await send(page, "/babysit stop");
+  await card.getByText("Stoppet av deg", { exact: true }).waitFor();
+  assert.deepEqual(calls, ["POST", "GET", "GET", "DELETE"]);
+  assert.deepEqual(obsoleteCalls, []);
 });

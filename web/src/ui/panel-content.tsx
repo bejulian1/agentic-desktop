@@ -192,7 +192,7 @@ export function ToolView(props: { tool: PanelTab; projectId: string | null; thre
                 <Match when={props.tool === "browser"}><BrowserPanel projectId={projectId} head={props.head} sharedTabs={props.sharedTabs} visible={props.visible} /></Match>
                 <Match when={props.tool === "team"}><TeamPanel projectId={projectId} /></Match>
                 <Match when={props.tool === "overview"}><OverviewPanel projectId={projectId} threadId={props.threadId} /></Match>
-                <Match when={props.tool === "github"}><GitHubPanel projectId={projectId} /></Match>
+                <Match when={props.tool === "github"}><GitHubPanel projectId={projectId} threadId={props.threadId} /></Match>
                 <Match when={props.tool === "session"}><Session threadId={props.threadId} /></Match>
               </Switch>
             )}
