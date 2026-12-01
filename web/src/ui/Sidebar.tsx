@@ -579,6 +579,10 @@ const CONNECTION: Record<string, string> = {
 };
 
 
+export function ConnectionDot() {
+  return <span class="connection-dot" data-testid="connection" data-state={connection()} title={CONNECTION[connection()]} />;
+}
+
 // The profile at the bottom of the sidebar opens this menu: the profile page, Settings, the
 // shortcuts and help.
 const THEMES: Array<{ id: "light" | "dark" | "system"; label: string }> = [
@@ -676,7 +680,7 @@ export function ProfileMenu(props: { rail?: boolean }) {
       >
         <span class="avatar avatar-small" aria-hidden="true">
           {initials(app.settings.profileName)}
-          <span class="connection-dot" data-testid="connection" data-state={connection()} title={CONNECTION[connection()]} />
+          <ConnectionDot />
         </span>
         <Show when={!props.rail}>
           <span class="profile-text">
@@ -1329,7 +1333,7 @@ export function Sidebar() {
       </Show>
       <div class="sidebar-foot">
         <Show when={!isAcpWorkspace()}><ProfileMenu /></Show>
-        <WorkspaceSwitcher />
+        <WorkspaceSwitcher status={isAcpWorkspace() ? <ConnectionDot /> : undefined} />
         {/* Named by text, not aria-label, so it does not match a search for the label "Sti". The tip
             and the page it opens follow the mode (SPEC 21.2). */}
         <button

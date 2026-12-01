@@ -1,5 +1,5 @@
 import { localizedFormat, plural, t } from "../lib/i18n";
-import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, Show } from "solid-js";
 import { get, post } from "../lib/api";
 import { diffLines, hunks, lineChangeCounts } from "../lib/diff";
 import type { ChangedFile, DiffLayout, DiffScope, GitDiffResponse, InlineDiffComment, SummaryTurnChanges, TurnCheckpoint, TurnDiff } from "../../../shared/protocol";
@@ -140,6 +140,7 @@ function Checkpoints(props: { threadId: string; onRewind: () => void }) {
   const [pending, setPending] = createSignal(false);
   const running = () => app.threads[props.threadId]?.running === true;
   const url = `/api/threads/${props.threadId}/checkpoints`;
+  const listId = createUniqueId();
   let active = true;
   let sequence = 0;
 
@@ -180,6 +181,8 @@ function Checkpoints(props: { threadId: string; onRewind: () => void }) {
       if (active) props.onRewind();
     } catch (err) {
       report(err);
+      // A checkpoint that is gone, or a run that started meanwhile: show what is there now.
+      if (active) void load();
     } finally {
       setPending(false);
     }
@@ -196,11 +199,11 @@ function Checkpoints(props: { threadId: string; onRewind: () => void }) {
       <ul>
         <For each={checkpoints()}>{(checkpoint) => (
           <li data-testid="turn-checkpoint">
-            <div>
+            <div id={`${listId}-${checkpoint.turnId}`}>
               <time datetime={new Date(checkpoint.createdAt).toISOString()}>{checkpointDate.format(checkpoint.createdAt)}</time>
               <span class="muted">{checkpoint.summary ?? plural(checkpoint.fileCount, "{count} fil", "{count} filer")}</span>
             </div>
-            <button type="button" class="btn btn-small" disabled={pending() || running()} title={running() ? t("Tråden kjører") : undefined}
+            <button type="button" class="btn btn-small" aria-describedby={`${listId}-${checkpoint.turnId}`} disabled={pending() || running()} title={running() ? t("Tråden kjører") : undefined}
               onClick={() => void rewind(checkpoint)}>{t("Spol tilbake")}</button>
           </li>
         )}</For>

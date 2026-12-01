@@ -12,6 +12,7 @@ import {
 import { confirmDialog } from "./dialogs";
 import { GitHubSettings } from "./GitHubSettings";
 import { IconBack, IconCode, IconCpu, IconGitHub, IconKeyboard, IconPalette, IconSettings } from "./icons";
+import { AgentIcon } from "./ModelMenu";
 import { Appearance, LanguageRow, StartScreenPreference } from "./settings/general";
 import { Group, Page, Row } from "./settings/parts";
 import { Shortcuts } from "./settings/shortcuts";
@@ -40,7 +41,9 @@ export function AcpSettings(props: { archived: () => JSX.Element }) {
   let page!: HTMLDivElement;
   let body!: HTMLDivElement;
   let back!: HTMLButtonElement;
-  const active = () => tabs().find((tab) => tab.id === settingsOpen()) ?? tabs()[0];
+  // Om Agentic Desktop in the Help menu asks for "about": the version stands with the updates here.
+  const wanted = () => settingsOpen() === "about" ? "general" : settingsOpen();
+  const active = () => tabs().find((tab) => tab.id === wanted()) ?? tabs()[0];
   const close = () => setSettingsOpen(null);
   onCleanup(rememberFocus());
   onMount(() => {
@@ -90,6 +93,9 @@ export function AcpSettings(props: { archived: () => JSX.Element }) {
 
 type AgentDraft = { original?: CustomAcpAgentConfig; name: string; command: string; args: string };
 
+// One argument per line. A blank line is a stray Enter, not an empty argument for the agent.
+const parseArgs = (text: string): string[] => text.split(/\r?\n/).filter((line) => line.trim());
+
 function AgentSettings() {
   const custom = () => app.settings.customAcpAgents ?? [];
   const [draft, setDraft] = createSignal<AgentDraft>();
@@ -128,7 +134,7 @@ function AgentSettings() {
     const id = original?.id ?? `acp:custom:${crypto.randomUUID()}`;
     const agent: CustomAcpAgentConfig = {
       ...original, id, name, command,
-      args: args === original?.args?.join("\n") ? original.args : args ? args.split(/\r?\n/) : [],
+      args: args === original?.args?.join("\n") ? original.args : parseArgs(args),
     };
     const values = original ? custom().map((item) => item.id === id ? agent : item) : [...custom(), agent];
     const enabled = app.settings.enabledExternalDrivers ?? [];
@@ -161,7 +167,8 @@ function AgentSettings() {
       }>
         <Show when={driverError()}><p class="setting" role="alert">{driverError()}</p></Show>
         <For each={builtIns()} fallback={<p class="setting muted">{t("Ingen eksterne agenter funnet.")}</p>}>{(driver) =>
-          <Row label={driver.name} icon={IconCpu} class="acp-driver-row" badge={<span class="pill">{driverStatus(driver)}</span>}
+          <Row label={driver.name} icon={(icon) => <AgentIcon driver={driver} size={icon.size} />} class="acp-driver-row"
+            badge={<span class="pill" data-state={driver.availability?.authState}>{driverStatus(driver)}</span>}
             text={<>
               <Show when={driver.availability?.command}><code dir="ltr">{driver.availability!.command}</code></Show>
               <Show when={driver.availability?.authHint}><span>{driver.availability!.authHint}</span></Show>
@@ -175,7 +182,8 @@ function AgentSettings() {
         <button type="button" class="btn btn-small" disabled={saving() || !!draft()} onClick={() => begin()}>{t("Legg til ACP-agent")}</button>
       }>
         <For each={custom()}>{(agent) =>
-          <Row label={agent.name} class="acp-driver-row" badge={<span class="pill">{driverStatus(driverFor(agent.id))}</span>}
+          <Row label={agent.name} icon={(icon) => <AgentIcon driver={driverFor(agent.id)} size={icon.size} />} class="acp-driver-row"
+            badge={<span class="pill" data-state={driverFor(agent.id)?.availability?.authState}>{driverStatus(driverFor(agent.id))}</span>}
             text={<><code dir="ltr">{[agent.command, ...(agent.args ?? [])].map((part) => /\s/.test(part) ? JSON.stringify(part) : part).join(" ")}</code>
               <Show when={driverFor(agent.id)?.availability?.authHint}>{(hint) => <span>{hint()}</span>}</Show>
               <Show when={driverFor(agent.id)?.availability?.error}>{(message) => <span>{message()}</span>}</Show></>}>
@@ -184,11 +192,13 @@ function AgentSettings() {
             <button type="button" class="btn btn-small btn-quiet-danger" disabled={saving()} onClick={() => void remove(agent)}>{t("Fjern")}</button>
           </Row>
         }</For>
+        <Show when={!custom().length && !draft()}><p class="setting muted">{t("Ingen ennå.")}</p></Show>
         <Show when={draft()}>{(current) =>
           <form class="acp-agent-form" onSubmit={(event) => { event.preventDefault(); void submit(current()); }}>
             <label class="field">{t("Navn")}<input class="input" required maxLength={200} disabled={saving()} value={current().name} onInput={(event) => setDraft({ ...current(), name: event.currentTarget.value })} /></label>
             <label class="field">{t("Kommando")}<input class="input" required maxLength={4096} spellcheck={false} disabled={saving()} value={current().command} onInput={(event) => setDraft({ ...current(), command: event.currentTarget.value })} /></label>
             <label class="field">{t("Argumenter, ett per linje")}<textarea class="input" rows={3} spellcheck={false} disabled={saving()} value={current().args} onInput={(event) => setDraft({ ...current(), args: event.currentTarget.value })} /></label>
+            <Show when={error()}><p class="form-error" role="alert">{error()}</p></Show>
             <div class="row-actions">
               <button type="submit" class="btn btn-small btn-primary" disabled={saving() || !current().name.trim() || !current().command.trim()}>{t("Lagre")}</button>
               <button type="button" class="btn btn-small btn-quiet" disabled={saving()} onClick={() => { setDraft(undefined); setError(""); }}>{t("Avbryt")}</button>
@@ -196,7 +206,7 @@ function AgentSettings() {
           </form>
         }</Show>
       </Group>
-      <Show when={error()}><p class="welcome-result" role="alert">{error()}</p></Show>
+      <Show when={!draft() && error()}><p class="form-error" role="alert">{error()}</p></Show>
     </Page>
   );
 }

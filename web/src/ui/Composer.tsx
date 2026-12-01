@@ -2178,7 +2178,9 @@ export function Composer(props: {
             ref={textarea}
             rows={1}
             placeholder={locked() ? t("Mappen mangler. Velg mappen på nytt for å skrive her.") : kode() ? "" : enterNewline() ? t("Spør om hva som helst ({shortcut} sender)", { shortcut: displayKeys("Mod+Enter") }) : t("Spør om hva som helst")}
-            aria-placeholder={locked() || !kode() ? undefined : enterNewline()
+            aria-placeholder={locked() || !kode() ? undefined : acp()
+              ? enterNewline() ? t("Spør om hva som helst ({shortcut} sender)", { shortcut: displayKeys("Mod+Enter") }) : t("Spør om hva som helst")
+              : enterNewline()
               ? t("Spør om hva som helst. / for kommandoer, @ for filer, $ for skills. {shortcut} sender.", { shortcut: displayKeys("Mod+Enter") })
               : t("Spør om hva som helst. / for kommandoer, @ for filer, $ for skills.")}
             aria-label={t("Melding")}
@@ -2222,7 +2224,8 @@ export function Composer(props: {
               no boxes around the keys; in a narrow pane it ends in an ellipsis instead of wrapping. */}
           <Show when={kode() && !hasText() && !locked()}>
             <div class="composer-hint" aria-hidden="true" data-testid="composer-hint">
-              <span class="hint-main">{t("Spør om hva som helst. @ filer, $ skills, / kommandoer")}</span>
+              {/* External agents take no app commands or skills, so the line does not offer them. */}
+              <span class="hint-main">{acp() ? t("Spør om hva som helst") : t("Spør om hva som helst. @ filer, $ skills, / kommandoer")}</span>
               <Show when={enterNewline()}>
                 <span class="hint-send">{t("{shortcut} sender", { shortcut: displayKeys("Mod+Enter") })}</span>
               </Show>

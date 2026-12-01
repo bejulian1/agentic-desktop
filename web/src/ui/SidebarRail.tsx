@@ -22,7 +22,8 @@ import { enterMode, enterStudio } from "./ModeSwitch";
 import { ProjectGlyph } from "./ProjectGlyph";
 import { ChatProjectGlyph } from "./ChatProjectGlyph";
 import { preloadSettings } from "./lazy-views";
-import { Notifications, ProfileMenu } from "./Sidebar";
+import { ConnectionDot, Notifications, ProfileMenu } from "./Sidebar";
+import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 import { IconArtifact, IconChat, IconCode, IconPin, IconSearch, IconSettings, IconSidebar, IconSpark, IconStudio } from "./icons";
 
 const tip = (name: string, keys?: string) => (keys && keysFor(keys) ? `${name} (${displayKeys(keysFor(keys))})` : name);
@@ -111,6 +112,7 @@ export function SidebarRail() {
         <Notifications rail />
         <button type="button" class="icon-button rail-button" aria-label={t("Innstillinger")} title={tip(t("Innstillinger for {mode}", { mode: code() ? t("Kode") : t("Chat") }), "settings.open")} onClick={() => setSettingsOpen(isAcpWorkspace() ? "drivers" : code() ? "code" : "chat")} onPointerEnter={preloadSettings} onFocus={preloadSettings}><IconSettings size={16} /></button>
         <GitHubNavigation rail />
+        <WorkspaceSwitcher rail status={isAcpWorkspace() ? <ConnectionDot /> : undefined} />
         <Show when={!isAcpWorkspace()}><ProfileMenu rail /></Show>
       </div>
     </nav>

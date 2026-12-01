@@ -65,9 +65,24 @@ test("separate workspaces, ACP agent setup and model selection, and live checkpo
 
     const switcher = page.getByTestId("workspace-switcher");
     await switcher.click();
+    assert.equal(await page.getByRole("menuitemradio", { name: "Direkte API", exact: true }).getAttribute("aria-checked"), "true");
+    assert.equal(await page.getByRole("menuitemradio", { name: "ACP & Pi", exact: true }).getAttribute("aria-checked"), "false");
     await page.getByRole("menuitem", { name: "Startskjerm", exact: true }).click();
     await page.getByRole("heading", { name: "Direkte API", exact: true }).waitFor();
     await page.getByRole("heading", { name: "Agent-kontrollplan (ACP & Pi)", exact: true }).waitFor();
+    assert.equal(await page.locator('.workspace-card[aria-current="true"]').getByRole("heading").textContent(), "Direkte API");
+    // The launch preference is saved when it changes, so leaving without choosing keeps it.
+    const launch = page.getByRole("checkbox", { name: "Vis denne startskjermen ved oppstart" });
+    await launch.check();
+    await page.getByRole("button", { name: "Tilbake til appen" }).click();
+    await waitFor(() => h.app.store.settings().showStartScreenOnLaunch === true, "launch preference saved without choosing");
+    assert.equal(h.app.store.settings().workspaceKind, "api");
+    assert.equal(h.app.store.settings().workspaceChosen, false);
+    await switcher.click();
+    await page.getByRole("menuitem", { name: "Startskjerm", exact: true }).click();
+    assert.ok(await launch.isChecked());
+    await launch.uncheck();
+    await waitFor(() => h.app.store.settings().showStartScreenOnLaunch === false, "launch preference cleared");
     await h.api("POST", "/api/drivers/discover");
     await page.locator(".workspace-driver-status").getByText("Klar", { exact: true }).waitFor();
     await page.locator(".workspace-driver-status").getByText("Ikke installert", { exact: true }).waitFor();
@@ -77,6 +92,8 @@ test("separate workspaces, ACP agent setup and model selection, and live checkpo
     assert.equal(await modes.count(), 0);
     assert.equal(await sidebar.getByRole("button", { name: /^(Chat|Artifacts|Skills|Studio)$/ }).count(), 0);
     assert.equal(await threadItem(page, direct.id).count(), 0);
+    // The profile button is gone here, so the switcher carries the connection state.
+    await switcher.locator('[data-testid="connection"][data-state="online"]').waitFor({ state: "attached" });
 
     await page.reload();
     const start = page.getByRole("heading", { name: "Velg arbeidsflate" });
@@ -107,7 +124,7 @@ test("separate workspaces, ACP agent setup and model selection, and live checkpo
     await settings.getByRole("button", { name: "Legg til ACP-agent" }).click();
     await settings.getByLabel("Navn", { exact: true }).fill("Custom fixture");
     await settings.getByLabel("Kommando", { exact: true }).fill("acp-fixture-custom");
-    await settings.getByLabel("Argumenter, ett per linje").fill("--stdio\nvalue with spaces");
+    await settings.getByLabel("Argumenter, ett per linje").fill("--stdio\n\nvalue with spaces\n");
     await settings.getByRole("button", { name: "Lagre", exact: true }).click();
     const custom = settings.locator(".setting").filter({ hasText: "Custom fixture" });
     await custom.waitFor();
@@ -129,6 +146,7 @@ test("separate workspaces, ACP agent setup and model selection, and live checkpo
     const projectPicker = page.getByTestId("new-thread-project-picker");
     assert.equal(await projectPicker.getByRole("option", { name: /Ny chat/ }).count(), 0);
     await projectPicker.getByRole("option", { name: new RegExp(project.name) }).click();
+    assert.equal(await page.getByTestId("composer-hint").textContent(), "Spør om hva som helst");
     await page.getByTestId("model-button").click();
     const models = page.getByTestId("model-menu");
     await models.getByText("Codex fixture", { exact: true }).waitFor();
@@ -190,6 +208,49 @@ test("separate workspaces, ACP agent setup and model selection, and live checkpo
     assert.deepEqual(errors, []);
   } finally {
     finish.resolve();
+    await closeChrome(browser);
+    await h.app.close();
+  }
+});
+
+test("ACP workspace without agents points to the agent settings, and the rail switches workspace", { timeout: 60_000 }, async (context) => {
+  const home = tempDir(context, "ad-ui-acp-empty-home-");
+  const webDist = process.env.AD_WEB_DIST ?? path.join(ROOT, "web/dist");
+  assert.ok(existsSync(path.join(webDist, "build-info.json")), "Build the web UI first");
+  const h = await startHarness(context, { webDist, homeDir: home });
+  const project = await h.project(tempDir(context, "ad-ui-acp-empty-project-"));
+  await h.api("PATCH", "/api/settings", { workspaceKind: "acp", workspaceChosen: true, welcomeDone: true });
+
+  const browser = await launchChrome();
+  const errors: string[] = [];
+  try {
+    const page = await browser.newPage({ locale: "nb-NO", viewport: { width: 1480, height: 900 } });
+    watchErrors(page, errors);
+    await page.goto(h.app.link);
+    const sidebar = page.locator(".sidebar");
+    await sidebar.getByRole("button", { name: "Ny tråd", exact: true }).click();
+    await page.getByTestId("new-thread-project-picker").getByRole("option", { name: new RegExp(project.name) }).click();
+    await page.getByTestId("model-button").click();
+    const empty = page.getByTestId("acp-model-empty");
+    await empty.getByText("Ingen eksterne agenter funnet.", { exact: true }).waitFor();
+    await empty.getByRole("button", { name: "Sett opp agenter i Innstillinger" }).click();
+    const settings = page.getByTestId("acp-settings");
+    await settings.getByRole("heading", { name: "Agenter & motorer (ACP / Pi)" }).waitFor();
+    await settings.getByRole("button", { name: "Tilbake til appen" }).click();
+
+    await page.keyboard.press("Control+b");
+    const rail = page.getByTestId("sidebar-rail");
+    await rail.waitFor();
+    assert.equal(await rail.getByRole("group", { name: "Modus" }).count(), 0);
+    await rail.locator('[data-testid="connection"][data-state="online"]').waitFor({ state: "attached" });
+    await rail.getByTestId("workspace-switcher").click();
+    assert.equal(await page.getByRole("menuitemradio", { name: "ACP & Pi", exact: true }).getAttribute("aria-checked"), "true");
+    await page.getByRole("menuitemradio", { name: "Direkte API", exact: true }).click();
+    await rail.getByRole("group", { name: "Modus" }).waitFor();
+    assert.equal(h.app.store.settings().workspaceKind, "api");
+    assert.equal(await rail.locator('[data-testid="connection"]').count(), 1);
+    assert.deepEqual(errors, []);
+  } finally {
     await closeChrome(browser);
     await h.app.close();
   }

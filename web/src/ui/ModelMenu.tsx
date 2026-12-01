@@ -304,6 +304,13 @@ export function AcpModelMenu(props: {
           <Show when={tab() === null && !query().trim() && !rows().length && drivers().some(pickable)}>
             <p class="model-none">{t("Ingen favoritter ennå. Bruk stjernen ved en modell for å legge den til.")}</p>
           </Show>
+          {/* Nothing to pick yet: say so where the models would be, with the way to the agent settings. */}
+          <Show when={tab() === null && !query().trim() && !drivers().some(pickable)}>
+            <div class="acp-model-empty" role="status" data-testid="acp-model-empty">
+              <Show when={!drivers().length}><p class="model-none">{t("Ingen eksterne agenter funnet.")}</p></Show>
+              <button type="button" class="btn btn-small btn-primary" onClick={props.onManage}>{t("Sett opp agenter i Innstillinger")}</button>
+            </div>
+          </Show>
         </div>
         <div class="model-foot">
           <button type="button" class="menu-item model-manage" onClick={props.onManage}>
@@ -325,7 +332,7 @@ export function AcpModelMenu(props: {
               }}>
               <AgentIcon driver={driver} /><span class="menu-stack">
                 <span class="menu-name">{driver.name}</span>
-                <span class="muted">{driverStatus(driver)}</span>
+                <span class="muted acp-status" data-state={driver.availability?.authState}>{driverStatus(driver)}</span>
               </span>
             </button>
           }</For>
