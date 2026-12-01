@@ -13,7 +13,7 @@ import { terminalColors } from "../state/themes";
 import { observeResize } from "../lib/resize";
 import { terminalFont } from "../lib/terminal-font";
 import { on, onOpen, send } from "../lib/socket";
-import { app, LOCAL_SCOPE, mode, report, scope, scopeOf, toast, untitled } from "../state/app";
+import { app, codeScope, LOCAL_SCOPE, mode, report, scope, scopeOf, toast, untitled } from "../state/app";
 import { gridFor } from "../state/grid";
 import { deliverToComposer } from "../state/composer-delivery";
 import { formatTerminalShare } from "../lib/terminal-share";
@@ -175,10 +175,11 @@ function View(props: { projectId: string; tab: Tab }) {
   // Resolve the target at click time too: project switches and pane focus must never send a
   // terminal excerpt to the thread that happened to be focused when the terminal mounted.
   const target = () => {
-    if (mode() !== "code" || scope() !== props.projectId) return undefined;
-    const id = gridFor(props.projectId).focusedThreadId();
+    const key = scope();
+    if (mode() !== "code" || key !== codeScope(props.projectId === LOCAL_SCOPE ? null : props.projectId)) return undefined;
+    const id = gridFor(key).focusedThreadId();
     const thread = id ? app.threads[id] : undefined;
-    return thread?.mode === "code" && scopeOf(thread) === props.projectId ? thread : undefined;
+    return thread?.mode === "code" && scopeOf(thread) === key ? thread : undefined;
   };
   const hint = () => {
     const thread = target();

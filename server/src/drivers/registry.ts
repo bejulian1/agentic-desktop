@@ -1,13 +1,11 @@
-import type { DriverAvailability } from "../../../shared/protocol.ts";
+import type { DriverAvailability, DriverListing } from "../../../shared/protocol.ts";
 import type { AgentDriver } from "./types.ts";
 
 const DEFAULT_TTL_MS = 30_000;
 const DISCOVERY_CONCURRENCY = 4;
 const PROBE_TIMEOUT_MS = 10_000;
 
-export type DriverListing = Pick<AgentDriver, "id" | "kind" | "name" | "description" | "capabilities"> & {
-  availability: DriverAvailability | null;
-};
+export type { DriverListing } from "../../../shared/protocol.ts";
 
 interface Entry {
   driver: AgentDriver;

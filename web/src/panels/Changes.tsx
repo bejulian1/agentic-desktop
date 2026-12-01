@@ -1,9 +1,9 @@
-import { plural, t } from "../lib/i18n";
-import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
+import { localizedFormat, plural, t } from "../lib/i18n";
+import { createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, Show } from "solid-js";
 import { get, post } from "../lib/api";
 import { diffLines, hunks, lineChangeCounts } from "../lib/diff";
-import type { ChangedFile, DiffLayout, DiffScope, GitDiffResponse, InlineDiffComment, SummaryTurnChanges, TurnDiff } from "../../../shared/protocol";
-import { app, report, saveSettings, scope as appScope } from "../state/app";
+import type { ChangedFile, DiffLayout, DiffScope, GitDiffResponse, InlineDiffComment, SummaryTurnChanges, TurnCheckpoint, TurnDiff } from "../../../shared/protocol";
+import { app, report, saveSettings, scope as appScope, toast } from "../state/app";
 import { deliverToComposer } from "../state/composer-delivery";
 import { diffScopeLabel, formatDiffReview, openReviewEditor, reviewDraft, sendingReviews, setSendingReviews, shortDiffSnippet, updateReviewDraft, type InlineDiffEditor } from "../state/diff-review";
 import { gridFor } from "../state/grid";
@@ -12,9 +12,10 @@ import { openMiniEditor, preloadMiniEditor } from "../ui/MiniEditorHooks";
 import { IconChevronDown, IconPencil, IconReload } from "../ui/icons";
 import { selectedTurn, setSelectedTurn } from "../state/panel";
 import { revertTurn } from "../state/project-actions";
-import { on as onMessage } from "../lib/socket";
+import { connection, on as onMessage, onOpen } from "../lib/socket";
 import { FileChangeCounts } from "../ui/FileChangeCounts";
 import { DiffBlock } from "../ui/DiffBlock";
+import { confirmDialog } from "../ui/dialogs";
 
 const LINE_LIMIT = 1500;
 const SCOPES: DiffScope[] = ["turn", "working", "branch"];
@@ -129,6 +130,86 @@ function FileDiff(props: {
 
 function fileSummary(files: ChangedFile[]): string {
   return files.length === 1 ? files[0].path : t("{count} filer", { count: files.length });
+}
+
+const checkpointDate = localizedFormat((locale) => new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "medium" }));
+
+function Checkpoints(props: { threadId: string; onRewind: () => void }) {
+  const [checkpoints, setCheckpoints] = createSignal<TurnCheckpoint[]>([]);
+  const [error, setError] = createSignal(false);
+  const [pending, setPending] = createSignal(false);
+  const running = () => app.threads[props.threadId]?.running === true;
+  const url = `/api/threads/${props.threadId}/checkpoints`;
+  const listId = createUniqueId();
+  let active = true;
+  let sequence = 0;
+
+  const load = async () => {
+    const request = ++sequence;
+    try {
+      const found = await get<TurnCheckpoint[]>(url);
+      if (!active || request !== sequence) return;
+      setCheckpoints(found);
+      setError(false);
+    } catch {
+      if (active && request === sequence) setError(true);
+    }
+  };
+  if (connection() !== "online") void load();
+  onCleanup(onOpen(() => void load()));
+  onCleanup(onMessage("checkpoint.created", ({ checkpoint }) => {
+    if (checkpoint.threadId === props.threadId) void load();
+  }));
+  onCleanup(() => { active = false; });
+
+  const rewind = async (checkpoint: TurnCheckpoint) => {
+    if (running() || pending()) return;
+    setPending(true);
+    try {
+      const confirmed = await confirmDialog({
+        title: t("Spole tilbake til sjekkpunktet?"),
+        text: t("Prosjektfilene tilbakestilles til slik de var før turen. Senere endringer kan overskrives, og nye filer kan bli fjernet."),
+        confirm: t("Spol tilbake"),
+        danger: true,
+      });
+      if (!confirmed || !active || running()) return;
+      const result = await post<{ restoredFiles: string[]; removedFiles: string[] }>(`${url}/${encodeURIComponent(checkpoint.turnId)}/rewind`);
+      toast(t("Sjekkpunkt gjenopprettet. {restored} filer gjenopprettet, {removed} fjernet.", {
+        restored: result.restoredFiles.length,
+        removed: result.removedFiles.length,
+      }), "info");
+      if (active) props.onRewind();
+    } catch (err) {
+      report(err);
+      // A checkpoint that is gone, or a run that started meanwhile: show what is there now.
+      if (active) void load();
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return <Show when={checkpoints().length || error()}>
+    <details class="turn-checkpoints" open>
+      <summary>{t("Sjekkpunkter")}</summary>
+      <Show when={error()}>
+        <div class="file-note" role="status">{t("Kunne ikke hente sjekkpunktene.")}{" "}
+          <button type="button" class="btn btn-small" onClick={() => void load()}>{t("Prøv igjen")}</button>
+        </div>
+      </Show>
+      <ul>
+        <For each={checkpoints()}>{(checkpoint) => (
+          <li data-testid="turn-checkpoint">
+            <div id={`${listId}-${checkpoint.turnId}`}>
+              <time datetime={new Date(checkpoint.createdAt).toISOString()}>{checkpointDate.format(checkpoint.createdAt)}</time>
+              <span class="muted">{checkpoint.summary ?? plural(checkpoint.fileCount, "{count} fil", "{count} filer")}</span>
+            </div>
+            <button type="button" class="btn btn-small" aria-describedby={`${listId}-${checkpoint.turnId}`} disabled={pending() || running()} title={running() ? t("Tråden kjører") : undefined}
+              onClick={() => void rewind(checkpoint)}>{t("Spol tilbake")}</button>
+          </li>
+        )}</For>
+      </ul>
+    </details>
+  </Show>;
 }
 
 export default function ChangesPanel(props: { threadId: () => string | null; projectId?: string }) {
@@ -308,6 +389,9 @@ export default function ChangesPanel(props: { threadId: () => string | null; pro
 
   return (
     <div class="changes-panel" data-testid="changes-panel">
+      <Show when={projectId() && props.threadId()} keyed>
+        {(id) => <Checkpoints threadId={id} onRewind={() => { refreshGit(); reloadTurns?.(); }} />}
+      </Show>
       <Show when={projectId()}>
         <div class="diff-scope-bar">
           <div class="diff-scopes" role="group" aria-label={t("Sammenlign endringer")}>

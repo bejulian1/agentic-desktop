@@ -1,3 +1,4 @@
+import { isAcpWorkspace, threadInWorkspace } from "../state/workspace-kind";
 import { NewThreadProjectButton, SidebarProjectsButton } from "./SidebarProjectPicker";
 // The smart sidebar, chosen in Settings: cards for the threads that need you now (an approval
 // waits, finished and not seen, recently active), and below them three groups that fold: Jobber
@@ -199,7 +200,7 @@ export function SmartSidebar(props: { activeIds: ReadonlySet<string> }) {
   const [results, setResults] = createSignal<Thread[] | null>(null);
   const [filter, setFilterSignal] = createSignal<Filter>(stored<Filter>(FILTER_KEY, "all"));
   const [filterMenu, setFilterMenu] = createSignal<MenuAnchor | null>(null);
-  const archivedCount = createMemo(() => Object.values(app.threads).filter((t) => t?.archived).length);
+  const archivedCount = createMemo(() => Object.values(app.threads).filter((t) => t?.archived && threadInWorkspace(t)).length);
   const [groups, setGroups] = createSignal<Record<string, boolean>>(stored(OPEN_KEY, { working: true }));
   const setFilter = (next: Filter) => {
     setFilterSignal(next);
@@ -236,12 +237,12 @@ export function SmartSidebar(props: { activeIds: ReadonlySet<string> }) {
   };
 
   const all = createMemo(() => {
-    const f = filter();
+    const f = isAcpWorkspace() ? "all" : filter();
     return Object.values(app.threads)
-      .filter((t): t is Thread => listed(t) && !t.archived && (f === "all" || (f === "code" ? t.mode === "code" : t.mode !== "code")))
+      .filter((t): t is Thread => listed(t) && threadInWorkspace(t) && !t.archived && (f === "all" || (f === "code" ? t.mode === "code" : t.mode !== "code")))
       .sort((a, b) => b.updatedAt - a.updatedAt);
   });
-  const inbox = () => app.settings.sidebarGroupBy === "inbox";
+  const inbox = () => (app.settings.sidebarGroupBy ?? (isAcpWorkspace() ? "inbox" : "project")) === "inbox";
   const hideWorking = () => app.settings.hideWorkingThreads === true;
   const workingGroup = () => hideWorking() ? "hiddenWorking" : "working";
   const legacyWorking = (t: Thread) => t.running && !waitingCount(t);
@@ -292,7 +293,7 @@ export function SmartSidebar(props: { activeIds: ReadonlySet<string> }) {
           <IconSearch size={15} />
           <input class="search-input" type="search" placeholder={t("Søk")} aria-label={t("Søk i tråder")} value={query()} onInput={(e) => onSearch(e.currentTarget.value)} onKeyDown={(e) => e.key === "Escape" && onSearch("")} />
         </label>
-        <button
+        <Show when={!isAcpWorkspace()}><button
           type="button"
           class="icon-button"
           classList={{ on: filter() !== "all" }}
@@ -302,7 +303,7 @@ export function SmartSidebar(props: { activeIds: ReadonlySet<string> }) {
           onClick={(e) => setFilterMenu(filterMenu() ? null : { x: 0, y: 0, rect: e.currentTarget.getBoundingClientRect() })}
         >
           <IconFilter size={16} />
-        </button>
+        </button></Show>
         <NewThreadProjectButton class="icon-button" onPick={afterPick} />
         <SidebarProjectsButton class="icon-button" onPick={afterPick} />
         <Show when={filterMenu()}>
@@ -320,7 +321,7 @@ export function SmartSidebar(props: { activeIds: ReadonlySet<string> }) {
         <Show
           when={results() === null}
           fallback={
-            <For each={results()} fallback={<div class="sidebar-empty">{t("Ingen tråder funnet")}</div>}>
+            <For each={results()?.filter(threadInWorkspace)} fallback={<div class="sidebar-empty">{t("Ingen tråder funnet")}</div>}>
               {(t) => <ThreadCard thread={app.threads[t.id] ?? t} active={props.activeIds.has(t.id)} now={now()} />}
             </For>
           }
@@ -367,8 +368,10 @@ export function SmartSidebar(props: { activeIds: ReadonlySet<string> }) {
       {/* With text, not bare icons: what they do should not need a tooltip. */}
       <div class="smart-tools">
         <button type="button" class="smart-tool" title={t("Endringer i tråden, i panelet")} aria-label={t("Endringer")} onClick={() => actions.showTab("changes")}><IconDiff size={14} /><span>{t("Endringer")}</span></button>
+        <Show when={!isAcpWorkspace()}>
         <button type="button" class="smart-tool" title={t("Statistikk på profilsiden")} aria-label={t("Statistikk")} onClick={() => { closeArtifacts(); openProfile(); afterPick(); }}><IconChart size={14} /><span>{t("Statistikk")}</span></button>
         <button type="button" class="smart-tool" title={t("Små programmer i én HTML-fil")} aria-label={t("Artifacts")} onClick={() => { openArtifacts(); afterPick(); }}><IconArtifact size={14} /><span>{t("Artifacts")}</span></button>
+        </Show>
         <span class="sidebar-spacer" />
         {/* Round 14 (SPEC 30.4): the archive, also from the smart sidebar. */}
         <button type="button" class="icon-button smart-archive" title={archivedCount() ? t("Arkiverte tråder ({count})", { count: archivedCount() }) : t("Arkiverte tråder")} aria-label={t("Arkiverte ({count})", { count: archivedCount() })} onClick={() => { openArchive(); afterPick(); }}><IconArchive size={16} /></button>

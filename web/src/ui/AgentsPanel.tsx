@@ -4,6 +4,7 @@ import { get } from "../lib/api";
 import { relativeTime } from "../lib/format";
 import { t } from "../lib/i18n";
 import { app, modelName } from "../state/app";
+import { externalModelLabel, isAcpWorkspace, threadInWorkspace } from "../state/workspace-kind";
 import { openThread } from "../state/navigate";
 import { STATE_LABEL, threadState } from "../state/thread-status";
 import { IconUsers } from "./icons";
@@ -13,7 +14,7 @@ export default function AgentsPanel(props: { projectId: string | null; threadId:
   const groups = createMemo(() => {
     const threadId = props.threadId();
     const projectId = props.projectId;
-    const agents = Object.values(app.threads).filter((thread) => thread?.origin === "agent" && !thread.archived && !thread.temporary
+    const agents = Object.values(app.threads).filter((thread) => thread?.origin === "agent" && threadInWorkspace(thread) && !thread.archived && !thread.temporary
       && thread.id !== threadId && ((threadId && thread.parentThreadId === threadId) || (projectId && thread.projectId === projectId)));
     agents.sort((a, b) => Number(b.running) - Number(a.running) || b.updatedAt - a.updatedAt);
     const children = agents.filter((agent) => agent.parentThreadId === threadId);
@@ -52,7 +53,7 @@ export default function AgentsPanel(props: { projectId: string | null; threadId:
                   <IconUsers size={16} />
                   <span class="thread-panel-content">
                     <span class="thread-panel-title">{agent.title}</span>
-                    <span class="thread-panel-meta">{t("Team-agent · {name}", { name: modelName(agent.modelId) })} · {relativeTime(agent.updatedAt)}</span>
+                    <span class="thread-panel-meta">{t("Team-agent · {name}", { name: isAcpWorkspace() ? externalModelLabel(agent.engineId, agent.modelId) : modelName(agent.modelId) })} · {relativeTime(agent.updatedAt)}</span>
                     <Show when={previews.latest?.[agent.id]}>{(preview) => <span class="thread-panel-preview">{preview()}</span>}</Show>
                   </span>
                   <span class="thread-panel-status" data-state={threadState(agent)}>{state(agent)}</span>

@@ -1,3 +1,4 @@
+import { isAcpWorkspace } from "./workspace-kind";
 import { t } from "../lib/i18n";
 import { studioOpen, setStudioOpen, studioAgentOpen, setStudioAgentOpen } from "./studio";
 // What the menu bar, the shortcuts and the commands do. One place, so they cannot drift apart.
@@ -35,14 +36,14 @@ const codeProject = () => (mode() === "code" ? currentProject()?.id ?? null : nu
 export const actions = {
   // In Kode without a project the new thread is on Denne datamaskinen, not in Chat.
   newThread: () => void newThreadIn(codeProject(), mode() === "code"),
-  newChat: () => void newThreadIn(null),
+  newChat: () => { if (!isAcpWorkspace()) void newThreadIn(null); },
   newPane: () => {
     if (mode() === "chat" && chatProjectPageId()) return;
     const key = scope();
     if (key) gridFor(key).addPane();
   },
   openFolder: () => setFolderPickerOpen(true),
-  settings: (section = "general") => setSettingsOpen(section),
+  settings: (section = isAcpWorkspace() ? "drivers" : "general") => setSettingsOpen(section),
   searchThreads: () => {
     if (!sidebarOpen()) setSidebarOpen(true);
     setSearchOpen(true);
@@ -62,6 +63,7 @@ export const actions = {
   toggleSummary: () => setPinnedSummary(!pinnedSummary()),
   toggleTerminalDrawer,
   toggleMode: () => {
+    if (isAcpWorkspace()) return;
     if (mode() === "chat") { setStudioOpen(false); setMode("code"); }
     else if (!studioOpen()) { setMode("code"); setStudioOpen(true); }
     else { setStudioOpen(false); setMode("chat"); }
@@ -73,7 +75,7 @@ export const actions = {
   theme: (theme: "light" | "dark" | "system") => saveSettings({ theme }).catch(report),
   shortcuts: () => setInfoDialog("shortcuts"),
   commands: () => setInfoDialog("commands"),
-  skills: openSkills,
+  skills: () => { if (!isAcpWorkspace()) openSkills(); },
   scheduled: () => setInfoDialog("scheduled"),
   about: () => setSettingsOpen("about"),
   rename: async () => {

@@ -1,3 +1,4 @@
+import { isAcpWorkspace } from "../state/workspace-kind";
 // What the side panel shows, for the single panel (RightPanel.tsx) and for stacked panels
 // (PanelStack.tsx, round 12): the start page with the tools, and each tool's own view.
 //
@@ -106,7 +107,7 @@ export function PanelHome(props: { projectId: string | null }) {
     for (const server of servers().filter((s) => s.projectId === id && s.url !== play?.url)) {
       out.push({ key: `s:${server.id}`, label: t("Server · {port}", { port: server.port }), hint: hostOf(server.url), title: `${server.command}\n${server.url}`, kind: "server", open: () => openServer(server) });
     }
-    for (const artifact of artifacts().filter((a) => a.projectId === id).slice(0, 6)) {
+    for (const artifact of isAcpWorkspace() ? [] : artifacts().filter((a) => a.projectId === id).slice(0, 6)) {
       out.push({ key: `a:${artifact.id}`, label: artifact.title, hint: t("Artifact"), title: artifact.title, kind: "artifact", open: () => go(id, artifact.previewUrl) });
     }
     return out.slice(0, 6);

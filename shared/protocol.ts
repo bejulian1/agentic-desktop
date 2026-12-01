@@ -354,6 +354,7 @@ export interface ProjectConfig {
 }
 
 export type WorkspaceKind = "api" | "acp";
+export const ACP_LAYOUT_PREFIX = "acp:";
 export type EngineKind = "direct" | "acp" | "pi";
 
 export interface CustomAcpAgentConfig {
@@ -399,6 +400,10 @@ export interface DriverAvailability {
   checkedAt: number;
   error?: string;
 }
+
+export type DriverListing = Pick<DriverAvailability, "id" | "kind" | "name" | "description" | "capabilities"> & {
+  availability: DriverAvailability | null;
+};
 
 export interface TurnCheckpoint {
   turnId: string;

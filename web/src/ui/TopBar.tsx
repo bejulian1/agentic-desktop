@@ -1,3 +1,5 @@
+import { workspaceMenuEntries } from "./WorkspaceSwitcher";
+import { externalModelLabel, isAcpWorkspace, threadWorkspaceKind } from "../state/workspace-kind";
 import { language, t } from "../lib/i18n";
 import {setModsOpen} from "../state/ui-mods";
 import {IconPalette} from "./icons";
@@ -144,7 +146,7 @@ function ThreadTitle() {
         >
           <div class="title-card" role="dialog" aria-label={t("Tråden")} onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setOpen(false); more?.focus({ preventScroll: true }); } }}>
               <dl class="title-card-facts" data-testid="title-details">
-                <dt>{t("Modell")}</dt><dd>{modelName(itemThread().modelId)} · {effort()}</dd>
+                <dt>{t("Modell")}</dt><dd>{threadWorkspaceKind(itemThread()) === "acp" ? externalModelLabel(itemThread().engineId, itemThread().modelId) : modelName(itemThread().modelId)} · {effort()}</dd>
                 <Show when={itemThread().mode === "code" && itemThread().projectId}>
                   <dt>{t("Tillatelser")}</dt><dd>{itemThread().permissionCap ? t("{mode} (høyst {permission})", { mode: PERMISSION_LABELS()[app.projects[itemThread().projectId!]?.permissionMode ?? "ask"], permission: PERMISSION_LABELS()[itemThread().permissionCap!] }) : PERMISSION_LABELS()[app.projects[itemThread().projectId!]?.permissionMode ?? "ask"]}</dd>
                 </Show>
@@ -270,6 +272,8 @@ function MoreMenu() {
     }
     if (out.length) out.push("sep");
     out.push(
+      ...workspaceMenuEntries(),
+      "sep",
       { label: t("Kommandopalett"), icon: IconTerminal, keys: "palette.open", run: () => openPalette() },
       { label: t("Hurtigtaster"), icon: IconKeyboard, keys: "help.shortcuts", run: actions.shortcuts },
     );
@@ -459,7 +463,7 @@ export function TopBar() {
         {/* With the sidebar open the left column is only as wide as the sidebar, so the crumb stands
             where the main area starts instead, with room for the project's whole name. */}
         <Show when={sidebarOpen()}><StartCrumb /></Show>
-        <Show when={!topbarMinimal()}><ModeSwitch class="topbar-mode" /></Show>
+        <Show when={!isAcpWorkspace() && !topbarMinimal()}><ModeSwitch class="topbar-mode" /></Show>
         <Show when={skillsOpen()}><span class="topbar-title-button" data-testid="topbar-workspace-title">{t("Skills")}</span></Show>
         <ThreadCrumb />
         <ThreadTitle />
@@ -471,12 +475,12 @@ export function TopBar() {
         {/* v1.4.1: the project is named once, at the left (StartCrumb or ThreadCrumb), not here too. */}
         <Show when={mode() === "code" && project()}>
           <Show when={!away() && project()?.id} keyed>{(id) => <ProjectScriptRunner projectId={id} />}</Show>
-          <Show when={running() > 0}>
+          <Show when={!isAcpWorkspace() && running() > 0}>
             <button type="button" class="top-chip danger" data-testid="stop-all" title={t("Stopper alle tråder i prosjektet")} aria-label={t("Stopp alt ({count})", { count: running() })} onClick={() => stopAll(project()!.id).catch(report)}>
               <IconStop size={12} /><span class="hide-small">{t("Stopp alt")}</span><span class="count">{running()}</span>
             </button>
           </Show>
-          <Show
+          <Show when={!isAcpWorkspace()}><Show
             when={!playing()}
             fallback={
               <button
@@ -492,7 +496,7 @@ export function TopBar() {
             }
           >
             <button type="button" class="icon-button" title={t("Playtest: start prosjektet og åpne det i Nettleser-panelet")} aria-label={t("Playtest")} onClick={() => startPlaytest(project()!.id)}><IconPlay /></button>
-          </Show>
+          </Show></Show>
         </Show>
         <Show when={mode() === "code" && !away() && pinnedSummary()}><PinnedSummary thread={focusedThread()} /></Show>
         <PaneButtons />
@@ -570,7 +574,7 @@ function StartCrumb() {
       <nav class="topbar-crumb" aria-label={t("Hvor du er")} data-testid="topbar-crumb">
         <span class="crumb-mode">
           <Show when={mode() === "code"} fallback={<><IconChat size={14} />{t("Chat")}</>}>
-            <Show when={studioOpen()} fallback={<><IconCode size={14} />{t("Kode")}</>}><IconStudio size={14} />{t("Kode Studio")}</Show>
+            <Show when={studioOpen()} fallback={<><IconCode size={14} />{isAcpWorkspace() ? t("ACP & Pi") : t("Kode")}</>}><IconStudio size={14} />{t("Kode Studio")}</Show>
           </Show>
         </span>
         <Show when={mode() === "code"}>
