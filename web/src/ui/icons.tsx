@@ -50,6 +50,10 @@ export const IconWarn = (p: P) => <Svg {...p}><path d="M8 2.5 14 13H2zM8 6.5v3M8
 export const IconBrain = (p: P) => <Svg {...p}><path d="M8 13.5c-3 0-5.5-2.2-5.5-5.5S5 2.5 8 2.5s5.5 2.2 5.5 5.5c0 1.2-.3 2.2-.9 3.1l.4 2.4-2.4-.5c-.8.3-1.7.5-2.6.5Z" /></Svg>;
 export const IconBranch = (p: P) => <Svg {...p}><circle cx="4.5" cy="3.5" r="1.5" /><circle cx="4.5" cy="12.5" r="1.5" /><circle cx="11.5" cy="5.5" r="1.5" /><path d="M4.5 5v6M11.5 7c0 2.5-3 2.5-7 3" /></Svg>;
 export const IconAt = (p: P) => <Svg {...p}><circle cx="8" cy="8" r="2.5" /><path d="M10.5 5.5v3.25a1.75 1.75 0 0 0 3.5 0V8a6 6 0 1 0-2.4 4.8" /></Svg>;
+export const IconChevronUp = (p: P) => <Svg {...p}><path d="m4 10 4-4 4 4" /></Svg>;
+export const IconArrowUp = (p: P) => <Svg {...p}><path d="M8 13V3.5M3.75 7.5 8 3.25l4.25 4.25" /></Svg>;
+// Exploration: a compass, for a run that only looked around (reading, searching, the web).
+export const IconCompass = (p: P) => <Svg {...p}><circle cx="8" cy="8" r="5.75" /><path d="m10.5 5.5-1.4 3.6-3.6 1.4 1.4-3.6z" /></Svg>;
 export const IconArrowDown = (p: P) => <Svg {...p}><path d="M8 3v9.5M3.75 8.5 8 12.75l4.25-4.25" /></Svg>;
 export const IconUser = (p: P) => <Svg {...p}><circle cx="8" cy="5.5" r="2.75" /><path d="M3 13.5c.6-2.6 2.6-3.75 5-3.75s4.4 1.15 5 3.75" /></Svg>;
 // A skill: an open cube, as on the skill chips in answers (markdown/render.ts draws the same one).

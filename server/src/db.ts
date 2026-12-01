@@ -1337,6 +1337,25 @@ export class Store {
     return true;
   }
 
+  // Moves a queued message to another place in its thread's queue, and returns where it landed
+  // (undefined when it has left the queue). The queue keeps its own timestamps, handed out again
+  // in the new order, so a message sent later still lands after all of them.
+  moveQueued<T>(threadId: string, id: string, place: (from: number, payloads: T[]) => number): number | undefined {
+    return this.transaction(() => {
+      const rows = this.q("SELECT id, payload, created_at FROM queue WHERE thread_id = ? ORDER BY created_at, rowid").all(threadId) as Array<{ id: string; payload: string; created_at: number }>;
+      const from = rows.findIndex((row) => row.id === id);
+      if (from === -1) return undefined;
+      const to = Math.max(0, Math.min(rows.length - 1, place(from, rows.map((row) => JSON.parse(row.payload) as T))));
+      if (to === from) return from;
+      const order = [...rows];
+      order.splice(to, 0, ...order.splice(from, 1));
+      // Rows with the same timestamp are told apart by rowid, so they are written again in order.
+      this.q("DELETE FROM queue WHERE thread_id = ?").run(threadId);
+      order.forEach((row, index) => this.q("INSERT INTO queue (id, thread_id, payload, created_at) VALUES (?, ?, ?, ?)").run(row.id, threadId, row.payload, rows[index].created_at));
+      return to;
+    });
+  }
+
   setQueuedDraft(threadId: string, payload: unknown): void {
     this.q("INSERT OR REPLACE INTO queue_drafts (thread_id, payload) VALUES (?, ?)").run(threadId, JSON.stringify(payload));
   }

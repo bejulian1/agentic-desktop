@@ -1,0 +1,117 @@
+/* Stream craft: the small things that make a live Kode turn calm to follow. Exploration as one
+   line, writes that are read at a glance, the status strip under the turn, thinking that folds
+   itself away, the jump from a file name to Filer, and the quick actions on a queued message.
+   Tokens only, in pairs scripts/kontrast.ts checks. Only transform and opacity move. */
+
+/* 1. Exploration: «Utforsket · leste 4 filer, søkte 2 ganger». The word in front carries the line,
+   and what it did follows in the quieter tone of a result. */
+
+.explore-lead { flex: none; color: var(--text-2); font-weight: var(--weight-medium); }
+.explore-parts { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-3); }
+.explore-parts::before { content: "·"; margin: 0 6px; color: var(--text-4); }
+.run-head:hover .explore-lead { color: var(--text); }
+.run-head:hover .explore-parts { color: var(--text-2); }
+.row-run[data-kind="explore"][data-status="running"] > .run-head .step-icon { color: var(--accent-text); }
+
+/* 2. Writes and commands: the file is a name to click, with its folders quiet in front, and the
+   change is a badge with each side in its own colour. */
+
+.tool-file-dir { color: var(--text-3); }
+.tool-file-name { color: var(--text); }
+.tool-file:hover .tool-file-dir, .tool-file:hover .tool-file-name { color: inherit; }
+.row-tool:is([data-kind="edit"], [data-kind="create"], [data-kind="delete"]) .step-text .tool-file {
+  margin-left: 1px; padding: 1px 6px; border-radius: var(--radius-xs); background: var(--surface-2);
+}
+.row-tool[data-kind="delete"] .tool-file-name { text-decoration: line-through; text-decoration-color: var(--text-4); }
+.row-tool[data-kind="command"] .step-target.mono {
+  padding: 1px 6px; border-radius: var(--radius-xs); background: var(--surface-2); color: var(--text-2);
+}
+
+.step-change { display: inline-flex; align-items: center; gap: 3px; font: var(--weight-medium) var(--text-2xs) / 1 var(--font-mono); }
+.change-add, .change-del { display: inline-flex; align-items: center; height: 17px; padding: 0 5px; border-radius: var(--radius-xs); font-variant-numeric: tabular-nums; }
+.change-add { background: var(--add-bg); color: var(--add-text); }
+.change-del { background: var(--del-bg); color: var(--del-text); }
+
+/* 3. The status strip under the turn: the verb, what it is about as a small name, and the turn's
+   clock. The clock's figures all have the same width, so nothing beside it moves as it counts. */
+
+.now-target {
+  margin: 0 1px; padding: 1px 5px; border-radius: var(--radius-xs); background: var(--surface-2); color: var(--text-2);
+  font: var(--text-xs) var(--font-mono);
+}
+.now-line .now-time {
+  min-width: 4ch; padding: 1px 7px; border-radius: var(--radius-full); background: var(--surface-2);
+  color: var(--text-2); font: var(--weight-medium) var(--text-2xs) / 1.6 var(--font-mono);
+  font-variant-numeric: tabular-nums; text-align: center; letter-spacing: 0.01em;
+}
+.now-line[data-state="waiting"] .now-time { background: transparent; color: var(--text-3); }
+
+/* 4. Thinking that opens on its own while the model thinks: a few lines high, holding on to the
+   newest line, and faded at the top where the older lines leave. When the answer starts it fades
+   out and the block is one line again. Pinned open by a click, it is the whole text as before. */
+
+.thinking-text.thinking-live {
+  display: flex; flex-direction: column; justify-content: flex-end; max-height: 5.4em; overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 1.5em);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 1.5em);
+  animation: ad-unfold var(--dur-2) var(--ease-out);
+}
+.thinking-live > .thinking-live-text { flex: none; }
+.thinking-text.thinking-leaving { animation: sc-fold-away 180ms var(--ease-in) forwards; }
+@keyframes sc-fold-away { to { opacity: 0; transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) {
+  .thinking-text.thinking-live, .thinking-text.thinking-leaving { animation: none; }
+}
+:root[data-motion="reduce"] .thinking-text.thinking-live, :root[data-motion="reduce"] .thinking-text.thinking-leaving { animation: none; }
+
+/* 5. Code blocks: the language as a quiet label in the code font with a small mark in front, and
+   a copy button that keeps its width when it turns into «Kopiert». */
+
+.md-code-head .md-lang:not(.md-lang-text) {
+  display: inline-flex; align-items: center; gap: 6px; font: var(--weight-medium) var(--text-2xs) / 1 var(--font-mono);
+  letter-spacing: 0.02em; color: var(--text-3);
+}
+.md-code-head .md-lang:not(.md-lang-text):not(:empty)::before {
+  content: ""; flex: none; width: 5px; height: 5px; border-radius: 50%; background: var(--text-4);
+}
+.md-code-head .md-copy { min-width: 4.6em; justify-content: center; transition: color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out); }
+.md-code-head .md-copy[data-done] { font-weight: var(--weight-medium); }
+.md-code-head .md-copy[data-done]:hover { background: transparent; color: var(--ok); }
+
+/* 6. Filer: the line a file name in the conversation pointed at. */
+
+.file-line {
+  flex: none; margin-right: 6px; padding: 1px 6px; border-radius: var(--radius-full);
+  background: var(--accent-soft); color: var(--accent-text); font: var(--weight-medium) var(--text-2xs) / 1.5 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 7. The queue: each waiting message has its place in front and its actions at the end, one click
+   each. Send nå is the one with a word, since it is the one that changes what the agent does now. */
+
+.composer-wrap > .queue .queue-entry { align-items: center; gap: 6px; }
+.queue-order {
+  flex: none; width: 18px; height: 18px; display: inline-grid; place-items: center; border-radius: var(--radius-full);
+  background: var(--surface-2); color: var(--text-3); font: var(--weight-medium) var(--text-2xs) / 1 var(--font-sans); font-variant-numeric: tabular-nums;
+}
+.queue-entry[data-steer] .queue-order { background: var(--accent-soft); color: var(--accent-text); }
+.queue-entry.editing { background: var(--hover); border-radius: var(--radius-sm); }
+.queue-tag {
+  flex: none; display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: var(--radius-full);
+  background: var(--accent-soft); color: var(--accent-text); font-size: var(--text-2xs); font-weight: var(--weight-medium); white-space: nowrap;
+}
+.queue-actions { flex: none; display: inline-flex; align-items: center; gap: 1px; }
+.composer-wrap > .queue .queue-now { width: 24px; height: 24px; transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out); }
+.composer-wrap > .queue .queue-now:disabled { opacity: 0.5; cursor: default; }
+.composer-wrap > .queue .queue-now:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.composer-wrap > .queue .queue-steer {
+  width: auto; gap: 5px; margin-right: 3px; padding: 0 8px 0 7px; border-radius: var(--radius-full);
+  background: var(--accent-soft); color: var(--accent-text); font-size: var(--text-xs); font-weight: var(--weight-medium); white-space: nowrap;
+}
+.composer-wrap > .queue .queue-steer:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent-text); }
+.composer-wrap > .queue .queue-remove:hover:not(:disabled) { background: var(--danger-soft); color: var(--danger); }
+/* Narrow: Send nå keeps its icon and gives up its word before the message gives up its text. */
+@media (max-width: 720px) {
+  .composer-wrap > .queue .queue-steer > span { display: none; }
+  .composer-wrap > .queue .queue-steer { width: 24px; padding: 0; justify-content: center; margin-right: 0; }
+}

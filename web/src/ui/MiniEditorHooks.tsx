@@ -55,7 +55,13 @@ export function PathLink(props: { path: string }) {
     if (!projectId) return;
     openMiniEditor({ kind: "file", projectId, path: props.path, threadId, source: target.closest(".row") });
   };
-  return <span class="tool-file step-target mono" title={t("Åpne {path} i mini-editoren", { path: props.path })} onClick={open} onPointerEnter={preloadMiniEditor}>{props.path}</span>;
+  // The folders in front are quiet and the name stands out, so a row of steps is read by file name.
+  const cut = () => props.path.lastIndexOf("/") + 1;
+  return (
+    <span class="tool-file step-target mono" title={t("Åpne {path} i mini-editoren", { path: props.path })} onClick={open} onPointerEnter={preloadMiniEditor}>
+      <Show when={cut() > 0}><span class="tool-file-dir">{props.path.slice(0, cut())}</span></Show><span class="tool-file-name">{props.path.slice(cut())}</span>
+    </span>
+  );
 }
 
 export function ToolOpenButton(props: { row: ToolRow }) {

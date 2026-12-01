@@ -1129,7 +1129,8 @@ export type ThreadEvent =
   // Sent while a run is active. A later user.message with the same messageId means it left the queue.
   // steer: goes into the running turn at the next step instead of waiting for the turn to end.
   | { type: "user.queue-removed"; messageId: string }
-  | { type: "user.queued"; messageId: string; text: string; from?: ThreadRef; attachments?: Attachment[]; steer?: boolean; editable?: boolean; steerable?: boolean }
+  // position: the message was moved to this place in the queue (from 0); left out, it keeps its place.
+  | { type: "user.queued"; messageId: string; text: string; from?: ThreadRef; attachments?: Attachment[]; steer?: boolean; editable?: boolean; steerable?: boolean; position?: number }
   | { type: "run.started"; runId: string; modelId: string; model?: AnswerModel }
   | { type: "model.changed"; from: AnswerModel; to: AnswerModel }
   | { type: "text.delta"; runId: string; messageId: string; text: string }
@@ -1610,6 +1611,8 @@ export interface DownloadItem {
 //                                            with steer: true, and as user.message when the turn takes it in.
 // PATCH  /api/threads/:id/queue/:messageId  { steer: boolean } => { messageId, steer }  turns a queued message into a
 //                                            steered one or back; 404 when it has left the queue
+// POST   /api/threads/:id/queue/:messageId/move  { to: "up" | "down" | "top" } => { messageId, position }  moves one of
+//                                            the user's own queued messages; logged as user.queued with its new position
 // GET    /api/memories                      MemoryList  global and every project's
 // POST   /api/memories                      { scope, projectId?, text } => MemoryItem  400 for secrets
 // PUT    /api/memories/:id                  { scope, projectId?, text } => MemoryItem

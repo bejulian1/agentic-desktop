@@ -412,7 +412,12 @@ class Folder {
         // The same messageId again: the message switched between the queue and going in at once.
         const item: QueuedMessage = { messageId: event.messageId, text: event.text, from: event.from, attachments: event.attachments, editable: event.editable, steerable: event.steerable, steer: event.steer === true };
         const at = this.queued.findIndex((q) => q.messageId === event.messageId);
-        this.queued = at === -1 ? [...this.queued, item] : this.queued.map((q, i) => (i === at ? item : q));
+        if (event.position !== undefined) {
+          // «Flytt opp»: the message takes the place the server gave it.
+          const rest = this.queued.filter((q) => q.messageId !== event.messageId);
+          rest.splice(Math.max(0, Math.min(rest.length, event.position)), 0, item);
+          this.queued = rest;
+        } else this.queued = at === -1 ? [...this.queued, item] : this.queued.map((q, i) => (i === at ? item : q));
         return;
       }
       case "history.answer":

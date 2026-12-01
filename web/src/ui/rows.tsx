@@ -27,6 +27,7 @@ import {
 import { ChatTools, UserEdit } from "./ChatTools";
 import { enter, seconds, StepsView, SummaryView, ToolView } from "./steps";
 import { stepSentence } from "./step-words";
+import { ThinkingBody, thinkingFold } from "./thinking-live";
 import { FileChangeCounts } from "./FileChangeCounts";
 import { DiffBlock } from "./DiffBlock";
 import { AnswerModelButton, answerModelBrand, answerModelInfo } from "./AnswerModel";
@@ -486,23 +487,24 @@ function ThinkingView(props: { row: ThinkingRow }) {
 
 function ThinkingFold(props: { row: ThinkingRow }) {
   const { row } = props;
-  const [open, setOpen] = createSignal(false);
+  const summary = () => app.settings.thinkingSummary !== false;
+  const live = createMemo(() => (row.rev(), row.durationMs === null));
+  // Open on its own while the model thinks, folded again when the answer starts (ui/thinking-live.tsx).
+  const fold = thinkingFold(() => live() && summary(), false);
+  const open = () => fold.open();
   const label = createMemo(() => {
     row.rev();
     if (row.durationMs === null) return t("Tenker…");
     return seconds(row.durationMs) ? t("Tenkte i {duration}", { duration: seconds(row.durationMs) }) : t("Tenkte et øyeblikk");
   });
-  const summary = () => app.settings.thinkingSummary !== false;
   return (
-    <div class="row row-thinking" data-row="thinking" data-enter={enter(row.at)}>
-      <button type="button" class="fold" aria-expanded={open()} disabled={!summary()} onClick={() => setOpen(!open())}>
+    <div class="row row-thinking" data-row="thinking" data-live={live() ? "" : undefined} data-enter={enter(row.at)}>
+      <button type="button" class="fold" aria-expanded={open()} disabled={!summary()} onClick={fold.toggle}>
         <Show when={summary()}><span class="fold-chevron" classList={{ open: open() }}><IconChevron size={12} /></span></Show>
         <IconThought size={14} />
         <span class="status-text" classList={{ shimmer: (row.rev(), row.durationMs === null) }} ref={observeWhile(() => (row.rev(), row.durationMs === null))}>{label()}</span>
       </button>
-      <Show when={open() && summary()}>
-        <div class="thinking-text">{(row.rev(), row.text)}</div>
-      </Show>
+      <Show when={summary()}><ThinkingBody fold={fold} text={() => (row.rev(), row.text)} /></Show>
     </div>
   );
 }

@@ -502,8 +502,8 @@ export class Runner {
     return job.kind === "message" && !job.from && !job.skillInstruction && job.modelText.startsWith(job.text) && !job.text.startsWith("/review-changes");
   }
 
-  private logQueued(threadId: string, job: Job): void {
-    this.log.append(threadId, { type: "user.queued", messageId: job.id, text: job.text, ...optional(job), steer: job.steer === true, editable: this.queueEditable(job), steerable: job.kind === "message" && !job.from });
+  private logQueued(threadId: string, job: Job, position?: number): void {
+    this.log.append(threadId, { type: "user.queued", messageId: job.id, text: job.text, ...optional(job), steer: job.steer === true, editable: this.queueEditable(job), steerable: job.kind === "message" && !job.from, ...(position === undefined ? {} : { position }) });
   }
 
   editQueued(threadId: string, messageId: string, text: string): { messageId: string; text: string } {
@@ -521,6 +521,22 @@ export class Runner {
     if (!found || !updated) throw new HttpError(404, "Meldingen er ikke i køen lenger");
     this.logQueued(threadId, updated);
     return { messageId, text };
+  }
+
+  // «Flytt opp» on a queued message: one place earlier, later, or to the front. Only the order
+  // changes; the message keeps its text, attachments and whether it goes into the running turn.
+  moveQueued(threadId: string, messageId: string, to: "up" | "down" | "top"): { messageId: string; position: number } {
+    this.assertSteeringEditable(threadId, messageId);
+    if (!this.store.thread(threadId)) throw new HttpError(404, "Fant ikke tråden");
+    let moved: Job | undefined;
+    const position = this.store.moveQueued<Job>(threadId, messageId, (from, jobs) => {
+      if (jobs[from].from) throw new HttpError(400, "Bare dine egne kømeldinger kan flyttes");
+      moved = jobs[from];
+      return to === "top" ? 0 : to === "up" ? from - 1 : from + 1;
+    });
+    if (position === undefined || !moved) throw new HttpError(404, "Meldingen er ikke i køen lenger");
+    this.logQueued(threadId, moved, position);
+    return { messageId, position };
   }
 
   removeQueued(threadId: string, messageId: string): { messageId: string; text: string; attachments?: Attachment[] } {

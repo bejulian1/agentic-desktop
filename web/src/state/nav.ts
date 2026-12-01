@@ -94,11 +94,12 @@ export function registerOpenedFile(projectId: string, threadId: string | null, f
 }
 
 // A file that should open in the Files panel: from the palette or the Utdata list.
-const [fileRequest, setFileRequest] = createSignal<{ projectId: string; path: string; n: number } | null>(null);
+// line: the line to show and mark, when the file was asked for by a `src/app.ts:42` in an answer.
+const [fileRequest, setFileRequest] = createSignal<{ projectId: string; path: string; line?: number; n: number } | null>(null);
 let requests = 0;
 export { fileRequest };
-export function requestFile(projectId: string, path: string): void {
-  setFileRequest({ projectId, path, n: ++requests });
+export function requestFile(projectId: string, path: string, line?: number): void {
+  setFileRequest({ projectId, path, ...(line ? { line } : {}), n: ++requests });
 }
 
 // A file on Denne datamaskinen that should open in the local Files panel (a file link in a Kode

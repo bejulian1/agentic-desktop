@@ -55,6 +55,16 @@ Steg av samme type etter hverandre i samme gruppe blir én linje som kan foldes 
 
 Mens noe i rekka kjører, står verbet i presens: «Leser 4 filer».
 
+### Utforskning
+
+Å lese filer, se i mapper, søke (`search`, `glob`), søke på nettet, lese en nettside og slå opp i Git eller GitHub endrer ingenting. Slike steg etter hverandre er én rekke også når typene er blandet: «**Utforsket** · leste 4 filer, søkte 2 ganger og så i 1 mappe», med et kompass som ikon. Mens noe i rekka kjører står det «Utforsker». Delene kommer i den rekkefølgen agenten først gjorde hver ting, og settes sammen slik språket skriver en liste. En rekke med bare én type beholder sin egen linje («Leste 6 filer»). `browser_*` handler på en side og er ikke utforskning.
+
+Steg som endrer noe, slås aldri sammen med utforskning. Filen er en brikke med mappene dempet foran navnet, og endringen er et merke med hver side i sin farge: «Endret `demo/app.js` +2 −1».
+
+### Tenking
+
+Mens modellen tenker, åpner tenkingen seg selv som en kort forhåndsvisning av de nyeste linjene (etter 350 ms, så en rask tanke ikke blinker forbi). Når svaret eller neste steg begynner, toner den ut og foldes sammen igjen. Et klikk på linjen er brukerens valg: da blir tenkingen stående slik den ble satt, åpen eller lukket.
+
 ## Status
 
 - **Kjører:** en liten snurre til høyre. Steget selv glimter ikke i Kode; det gjør bare nå-linjen.
@@ -64,7 +74,7 @@ Mens noe i rekka kjører, står verbet i presens: «Leser 4 filer».
 
 ## Nå-linjen og oppsummeringen
 
-- **Nå-linjen** står under turen så lenge den kjører, med glimt-tekst og tiden: «Leser demo/app.js… 4s», «Leser 3 filer…», «Gjør 2 ting samtidig…», «1 underagent jobber…», «Tenker…», «Skriver…», ellers «Jobber…». Venter turen på deg, står det «Venter på deg · Oppretter .env.demo» i rav, uten glimt. Pila viser hva turen har gjort og gjør, med underagentene.
+- **Nå-linjen** står under turen så lenge den kjører, med glimt-tekst og turens klokke: «Leser `app.js`… 0:04», «Leser 3 filer…», «Gjør 2 ting samtidig…», «1 underagent jobber…», «Tenker…», «Skriver svar…», ellers «Jobber…». En fil vises som navnet i kodeskrift, med hele stien ved hover; klokken teller i m:ss med sifre i lik bredde, så linjen står stille mens den går. Venter turen på deg, står det «Venter på deg · Oppretter .env.demo» i rav, uten glimt. Pila viser hva turen har gjort og gjør, med underagentene.
 - **Overskriften** «Jobbet i 1m 2s» kommer over turen når den er ferdig, og folder bort stegene.
 - **Oppsummeringen** kommer etter en tur som gjorde noe: «Ferdig på 1m 2s · 3 filer endret · 2 kommandoer kjørt +40 −3 Endringer ›». Et klikk åpner Endringer på turens endringer. En stoppet tur sier «Stoppet etter …». En feilet tur har feilkortet i stedet.
 
