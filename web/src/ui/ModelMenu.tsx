@@ -33,7 +33,14 @@ function toggleFavorite(id: string): void {
   }
 }
 
-export function ModelMenu(props: { chosen: string | null; onPick: (id: string) => void; onManage: () => void; children: JSX.Element }) {
+export function ModelMenu(props: {
+  chosen: string | null;
+  comparing: string[];
+  allowCompare: boolean;
+  onPick: (id: string, shift: boolean) => void;
+  onManage: () => void;
+  children: JSX.Element;
+}) {
   const listId = `model-list-${createUniqueId()}`;
   const providers = createMemo(() => {
     const modelsByProvider = Map.groupBy(app.models, (model) => model.providerId);
@@ -60,6 +67,9 @@ export function ModelMenu(props: { chosen: string | null; onPick: (id: string) =
     });
   });
   const optionId = (id: string) => `${listId}-${encodeURIComponent(id)}`;
+  const selected = (id: string) => props.allowCompare && props.comparing.length >= 2
+    ? props.comparing.includes(id)
+    : props.chosen === id;
   let search!: HTMLInputElement;
   let list!: HTMLDivElement;
   let frame = 0;
@@ -91,7 +101,7 @@ export function ModelMenu(props: { chosen: string | null; onPick: (id: string) =
     const index = options.findIndex(({ model }) => model.id === active());
     if (event.key === "Enter") {
       event.preventDefault();
-      if (index >= 0) props.onPick(options[index].model.id);
+      if (index >= 0) props.onPick(options[index].model.id, event.shiftKey);
       return;
     }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "d") {
@@ -140,7 +150,7 @@ export function ModelMenu(props: { chosen: string | null; onPick: (id: string) =
           />
         </label>
         <div class="model-list" ref={list}>
-          <div role="listbox" aria-label={t("Modeller")} id={listId}>
+          <div role="listbox" aria-label={t("Modeller")} aria-multiselectable={props.allowCompare} id={listId}>
             <For each={rows()}>{({ provider, model }) => {
               const starred = () => favorites().has(model.id);
               return <div class="model-menu-row" role="presentation">
@@ -151,16 +161,16 @@ export function ModelMenu(props: { chosen: string | null; onPick: (id: string) =
                   id={optionId(model.id)}
                   class="menu-item model-option"
                   classList={{ active: active() === model.id }}
-                  aria-selected={props.chosen === model.id}
+                  aria-selected={selected(model.id)}
                   title={model.model === "mock" ? modelDisplayName(model) : `${model.name} (${model.model})`}
                   onPointerMove={() => setActive(model.id)}
                   onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => props.onPick(model.id)}
+                  onClick={(event) => props.onPick(model.id, event.shiftKey)}
                 >
                   <ProviderIcon brand={providerBrand(provider, model)} size={14} decorative />
                   <span class="menu-name">{modelDisplayName(model)}</span>
                   <Show when={provider.localKind}><span class="model-tools">{modelAllowsTools(model, provider.localKind) ? t("Verktøy på") : t("Verktøy av")}</span></Show>
-                  <span class="menu-check"><Show when={props.chosen === model.id}><IconCheck size={14} /></Show></span>
+                  <span class="menu-check"><Show when={selected(model.id)}><IconCheck size={14} /></Show></span>
                 </button>
                 <button
                   type="button"
@@ -169,7 +179,8 @@ export function ModelMenu(props: { chosen: string | null; onPick: (id: string) =
                   aria-label={t("Favoritt: {model}", { model: modelDisplayName(model) })}
                   aria-pressed={starred()}
                   onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => {
+                  onClick={(event) => {
+                    event.stopPropagation();
                     if (tab() === null) search.focus({ preventScroll: true });
                     toggleFavorite(model.id);
                   }}
@@ -184,6 +195,13 @@ export function ModelMenu(props: { chosen: string | null; onPick: (id: string) =
           </Show>
         </div>
         <div class="model-foot">
+          <Show when={props.allowCompare && app.models.length > 1}>
+            <p class="model-compare-hint">
+              {props.comparing.length >= 2
+                ? t("Sammenlign ({count})", { count: props.comparing.length })
+                : t("Shift+klikk for å sammenligne modeller (maks 4)")}
+            </p>
+          </Show>
           <button type="button" class="menu-item model-manage" onClick={props.onManage}><IconSliders size={15} /><span class="menu-name">{t("Administrer modeller")}</span></button>
         </div>
       </div>

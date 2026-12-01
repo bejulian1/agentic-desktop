@@ -59,7 +59,7 @@ export function runProgram(program: string, args: string[], options: Omit<Comman
       "--ro-bind-try", "/etc/resolv.conf", "/etc/resolv.conf",
       "--ro-bind-try", "/etc/hosts", "/etc/hosts",
       "--bind", options.cwd, options.cwd, "--remount-ro", "/", "--chdir", options.cwd,
-      "", program, ...args,
+      "--", program, ...args,
     ];
     env = { PATH: "/toolchain:/usr/local/bin:/usr/bin:/bin", HOME: "/tmp", LANG: "C.UTF-8" };
   }
