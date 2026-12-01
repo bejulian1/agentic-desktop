@@ -1,5 +1,4 @@
-// Explicit manual Git actions. No shell interpolation, network, commits, forced checkouts,
-// automatic stashes or deletion. Hooks/fsmonitor and credential prompts are disabled.
+// Shared runner for explicit manual Git actions. Hooks, fsmonitor and terminal prompts are disabled.
 import { spawn, type ChildProcess } from "node:child_process";
 import { isUtf8 } from "node:buffer";
 import { constants, existsSync, realpathSync, statSync } from "node:fs";
@@ -28,7 +27,7 @@ type GitChange = {
   newObject?: string;
 };
 type DiffContent = { bytes: Buffer | null; binary?: true; tooLarge?: true };
-type OutputLimit = { truncated?: boolean };
+type OutputLimit = { maxBytes?: number; truncated?: boolean };
 const missing: DiffContent = { bytes: null };
 const opaque: DiffContent = { bytes: null, binary: true };
 const oversized: DiffContent = { bytes: null, tooLarge: true };
@@ -99,9 +98,9 @@ export class GitWorkspace {
     }, 2000));
   }
   private clearStop(child: ChildProcess): void { clearTimeout(this.hardStops.get(child)); this.hardStops.delete(child); }
-  private git(root: string, args: string[], optional?: boolean): Promise<string | null>;
-  private git(root: string, args: string[], optional: boolean, raw: true, limit?: OutputLimit): Promise<Buffer | null>;
-  private git(root: string, args: string[], optional = false, raw = false, limit?: OutputLimit): Promise<string | Buffer | null> {
+  git(root: string, args: string[], optional?: boolean): Promise<string | null>;
+  git(root: string, args: string[], optional: boolean, raw: true, limit?: OutputLimit): Promise<Buffer | null>;
+  git(root: string, args: string[], optional = false, raw = false, limit?: OutputLimit): Promise<string | Buffer | null> {
     if (this.closed) return Promise.reject(new HttpError(503, "Git-arbeidsområdet avsluttes"));
     const env = { ...this.options.env() };
     for (const name of Object.keys(env)) if (/^GIT_/i.test(name)) delete env[name];
@@ -111,14 +110,15 @@ export class GitWorkspace {
       this.children.add(child);
       const out: Buffer[] = [], err: Buffer[] = []; let bytes = 0, failure: Error | null = null;
       const timer = setTimeout(() => { failure = new HttpError(504, "Git brukte for lang tid. Kontroller arbeidsområdet før du prøver igjen."); this.stop(child); }, 30_000);
+      const maxBytes = limit?.maxBytes ?? MAX_GIT_OUTPUT;
       const collect = (list: Buffer[]) => (data: Buffer) => {
         if (limit?.truncated || failure) return;
         bytes += data.length;
-        if (bytes <= MAX_GIT_OUTPUT) list.push(data);
+        if (bytes <= maxBytes) list.push(data);
         else {
           if (list === out && limit) {
             limit.truncated = true;
-            out.push(data.subarray(0, data.length - (bytes - MAX_GIT_OUTPUT)));
+            out.push(data.subarray(0, data.length - (bytes - maxBytes)));
           } else failure = new HttpError(413, "Git-resultatet er for stort");
           this.stop(child);
         }
@@ -280,7 +280,7 @@ export class GitWorkspace {
     const commonDir = guardProjectRoot(realpathSync(path.resolve(root, common)), this.options.dataDir);
     const branch = (await this.git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"], true))?.trim() ?? null;
     const hasCommits = (await this.git(root, ["rev-parse", "--verify", "HEAD"], true)) !== null;
-    const branches = (await this.git(root, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]))!.split("\n").filter(Boolean);
+    const branches = (await this.git(root, ["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"]))!.split("\n").filter(Boolean);
     const dirty = !!(await this.git(root, ["status", "--porcelain=v1", "-z", "--untracked-files=normal"]))?.length;
     const worktrees: GitWorkspaceState["worktrees"] = [];
     const raw = (await this.git(root, ["worktree", "list", "--porcelain", "-z"]))!;
@@ -291,18 +291,19 @@ export class GitWorkspace {
     }
     return { ...empty, repository: true, root, commonDir, branch, detached: hasCommits && !branch, hasCommits, branches, dirty, worktrees, suggestedParent: path.join(path.dirname(root), ".agentic-worktrees") };
   }
-  private async name(root: string, value: unknown): Promise<string> {
+  async branchName(root: string, value: unknown): Promise<string> {
     if (typeof value !== "string" || !/^[^-\s\x00-\x1f\x7f][^\s\x00-\x1f\x7f]{0,119}$/u.test(value)) throw new HttpError(400, "Bruk et grennavn på 1–120 tegn uten mellomrom eller kontrolltegn");
     if ((await this.git(root, ["check-ref-format", "--branch", value], true))?.trim() !== value) throw new HttpError(400, "Ugyldig Git-grennavn");
     return value;
   }
-  private async mutation<T>(project: Project, work: (state: GitWorkspaceState) => Promise<T>, newAgentWorktree = false): Promise<T> {
+  async mutation<T>(project: Project, work: (state: GitWorkspaceState) => Promise<T>, options: { newAgentWorktree?: boolean; allowUnborn?: boolean } = {}): Promise<T> {
     if (this.busy || this.options.rewinding?.()) throw new HttpError(409, "En Git-handling pågår. Vent til den er ferdig.");
     this.busy = true;
     try {
       const state = await this.status(project);
-      if (!state.repository || !state.hasCommits) throw new HttpError(409, "Prosjektet må være et Git-repo med minst én commit");
-      for (const active of newAgentWorktree ? [] : this.options.activeProjects()) {
+      if (!state.repository) throw new HttpError(409, "Prosjektmappen er ikke et Git-repo.");
+      if (!state.hasCommits && !options.allowUnborn) throw new HttpError(409, "Prosjektet må være et Git-repo med minst én commit");
+      for (const active of options.newAgentWorktree ? [] : this.options.activeProjects()) {
         const other = active.id === project.id ? state : await this.status(active);
         if (other.commonDir === state.commonDir) throw new HttpError(409, "En modell jobber i dette repoet. Stopp eller vent til arbeidet er ferdig.");
       }
@@ -311,7 +312,7 @@ export class GitWorkspace {
   }
   switchBranch(project: Project, input: { branch: unknown; create?: boolean; base?: unknown }): Promise<GitWorkspaceState> {
     return this.mutation(project, async (state) => {
-      const branch = await this.name(state.root, input.branch);
+      const branch = await this.branchName(state.root, input.branch);
       if (state.dirty) throw new HttpError(409, "Arbeidsmappen har lokale endringer. Commit eller flytt endringene før grenbytte; appen sletter eller stasher dem ikke.");
       if (input.create) {
         if (state.branches.includes(branch)) throw new HttpError(409, "Grenen finnes allerede");
@@ -326,7 +327,7 @@ export class GitWorkspace {
     });
   }
   private async addWorktree(state: GitWorkspaceState, input: { branch: unknown; path?: unknown; base?: unknown; existing?: boolean }): Promise<string> {
-    const branch = await this.name(state.root, input.branch);
+    const branch = await this.branchName(state.root, input.branch);
     if (input.existing ? !state.branches.includes(branch) : state.branches.includes(branch)) throw new HttpError(409, input.existing ? "Grenen finnes ikke" : "Grenen finnes allerede. Velg en ny gren eller bruk en eksisterende.");
     if (state.worktrees.some((tree) => tree.branch === branch)) throw new HttpError(409, "Grenen er allerede åpen i et arbeidstre");
     const fallback = path.join(state.suggestedParent, `${path.basename(state.root)}-${branch.replaceAll("/", "-")}-${Date.now().toString(36)}`);
@@ -360,6 +361,6 @@ export class GitWorkspace {
         }
         throw error;
       }
-    }, true);
+    }, { newAgentWorktree: true });
   }
 }

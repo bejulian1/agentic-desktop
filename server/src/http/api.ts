@@ -15,6 +15,7 @@ import { GitWorkspace } from "../git-workspace.ts";
 import { driverRoutes, workspaceSettings } from "./driver-routes.ts";
 import type { DriverRegistry } from "../drivers/registry.ts";
 import { gitWorkspaceRoutes } from "./git-workspace-routes.ts";
+import { gitCommitRoutes } from "./git-commit-routes.ts";
 import { cleanName } from "../names.ts";
 import { NativeFolderPicker } from "../native-folder.ts";
 import { spawn } from "node:child_process";
@@ -513,6 +514,7 @@ export class Api {
     this.route("POST", "/api/ws-ticket", () => ({ ticket: security.issueTicket() }));
 
     gitWorkspaceRoutes((method, spec, handler) => this.route(method, spec, handler), this.deps, this.gitWorkspaces, (id) => this.project(id), (id) => this.invalidateFiles(id));
+    gitCommitRoutes((method, spec, handler) => this.route(method, spec, handler), this.deps, this.gitWorkspaces, (id) => this.project(id), (id) => this.invalidateFiles(id));
 
     // Projects
 
