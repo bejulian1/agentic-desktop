@@ -17,9 +17,12 @@ export function driverRoutes(route: Route, { drivers, store, runner, publish }: 
 }
 
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
-const string = (value: unknown): value is string => typeof value === "string" && !value.includes("\0");
+// Settings are saved whole on every change, so bound what a client can put in them.
+const MAX_AGENTS = 64;
+const MAX_ITEMS = 256;
+const string = (value: unknown, max = 4096): value is string => typeof value === "string" && value.length <= max && !value.includes("\0");
 const id = (value: unknown): value is string => string(value) && /^[a-zA-Z0-9][a-zA-Z0-9_:.-]{0,127}$/.test(value);
-const list = (value: unknown): value is string[] => Array.isArray(value) && value.every(string);
+const list = (value: unknown): value is string[] => Array.isArray(value) && value.length <= MAX_ITEMS && value.every((item) => string(item));
 
 export function workspaceSettings(body: Record<string, unknown>): Partial<Settings> {
   const patch: Partial<Settings> = {};
@@ -33,18 +36,19 @@ export function workspaceSettings(body: Record<string, unknown>): Partial<Settin
     patch[field] = body[field];
   }
   if (body.enabledExternalDrivers !== undefined) {
-    if (!Array.isArray(body.enabledExternalDrivers) || !body.enabledExternalDrivers.every(id)) throw new HttpError(400, "Ugyldig verdi.");
+    if (!Array.isArray(body.enabledExternalDrivers) || body.enabledExternalDrivers.length > MAX_ITEMS || !body.enabledExternalDrivers.every(id)) throw new HttpError(400, "Ugyldig verdi.");
     patch.enabledExternalDrivers = [...new Set(body.enabledExternalDrivers)];
   }
   if (body.customAcpAgents !== undefined) {
-    if (!Array.isArray(body.customAcpAgents)) throw new HttpError(400, "Ugyldig verdi.");
+    if (!Array.isArray(body.customAcpAgents) || body.customAcpAgents.length > MAX_AGENTS) throw new HttpError(400, "Ugyldig verdi.");
     const ids = new Set<string>();
     patch.customAcpAgents = body.customAcpAgents.map((agent): CustomAcpAgentConfig => {
       if (!record(agent)) throw new HttpError(400, "Ugyldig verdi.");
       const { id: agentId, name, command, args, env, icon } = agent;
-      if (!id(agentId) || ids.has(agentId) || !string(name) || !name.trim() || !string(command) || !command.trim() ||
-        (args !== undefined && !list(args)) || (icon !== undefined && !string(icon)) ||
-        (env !== undefined && (!record(env) || Object.entries(env).some(([key, value]) => !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(key) || !string(value))))) {
+      if (!id(agentId) || ids.has(agentId) || !string(name, 200) || !name.trim() || !string(command) || !command.trim() ||
+        (args !== undefined && !list(args)) || (icon !== undefined && !string(icon, 65_536)) ||
+        (env !== undefined && (!record(env) || Object.keys(env).length > MAX_ITEMS ||
+          Object.entries(env).some(([key, value]) => !/^[a-zA-Z_][a-zA-Z0-9_]{0,255}$/.test(key) || !string(value, 32_768))))) {
         throw new HttpError(400, "Ugyldig verdi.");
       }
       ids.add(agentId);

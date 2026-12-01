@@ -1066,7 +1066,8 @@ export class Runner {
       runId: randomUUID(),
       model,
       driver,
-      checkpointPath: thread.mode === "code" && thread.projectId ? project?.path : undefined,
+      // Compaction only rewrites the conversation, so it has no files to snapshot.
+      checkpointPath: thread.mode === "code" && thread.projectId && job.kind !== "compact" ? project?.path : undefined,
       threadId: thread.id,
       projectId: thread.projectId,
       workspaceId: project?.id ?? null,
@@ -1085,8 +1086,9 @@ export class Runner {
       mistakes: 0,
       ...(heldPrompt ? { heldPrompt } : {}),
     };
-    this.active.set(thread.id, active);
+    // Before the run is visible: a registry that refuses it must not leave the thread running.
     this.deps.drivers?.markRunActive(driver?.id ?? "direct", thread.id);
+    this.active.set(thread.id, active);
     this.store.createRun({ id: active.runId, threadId: thread.id, modelId, turnId: active.turnId, startSeq: this.store.lastSeq(thread.id) + 1 });
     this.log.append(thread.id, { type: "run.started", runId: active.runId, modelId, model: answerModel });
     this.deps.threadChanged(thread.id);

@@ -276,7 +276,8 @@ async function startAppWithClaim(
   const drivers = new DriverRegistry();
   drivers.register(new DirectApiDriver(store));
   onFail(() => drivers.closeAll());
-  await drivers.discoverAll();
+  // External probes can take seconds (version checks, auth); never hold up startup for them.
+  void drivers.discoverAll().then((available) => publish({ type: "drivers.changed", drivers: available }), () => undefined);
 
   const runner = new Runner({
     drivers,

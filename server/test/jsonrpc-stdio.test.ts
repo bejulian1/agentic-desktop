@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { JsonRpcError, JsonRpcStdioTransport, MAX_LINE, sanitizedChildEnv } from "../src/rpc/jsonrpc-stdio.ts";
+import { JsonLinesStdio, JsonRpcError, JsonRpcStdioTransport, MAX_LINE, sanitizedChildEnv } from "../src/rpc/jsonrpc-stdio.ts";
 
 const peer = String.raw`
 const send = (payload) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...payload }) + "\n");
@@ -114,4 +114,70 @@ test("stdio shuts down the detached process group after EOF and TERM are ignored
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
   }
+});
+
+test("JSON lines stdio frames non-JSON-RPC peers and reports invalid lines", async (t) => {
+  const script = String.raw`
+    process.stdin.setEncoding("utf8");
+    let input = "";
+    process.stdin.on("data", (chunk) => {
+      input += chunk;
+      let end;
+      while ((end = input.indexOf("\n")) !== -1) {
+        const command = JSON.parse(input.slice(0, end));
+        input = input.slice(end + 1);
+        process.stdout.write("not json\n\n");
+        process.stdout.write(JSON.stringify({ type: "response", command: command.type, text: "a b" }).slice(0, 10));
+        setTimeout(() => process.stdout.write(JSON.stringify({ type: "response", command: command.type, text: "a b" }).slice(10) + "\n"), 5);
+      }
+    });
+  `;
+  const messages: unknown[] = [];
+  let invalid = 0;
+  const received = Promise.withResolvers<void>();
+  const io = new JsonLinesStdio({
+    command: process.execPath, args: ["-e", script],
+    onMessage: (message) => { messages.push(message); received.resolve(); },
+    onParseError: () => { invalid++; },
+  });
+  t.after(() => io.close());
+  await io.start();
+  await io.send({ type: "prompt", message: "hi" });
+  await received.promise;
+  assert.deepEqual(messages, [{ type: "response", command: "prompt", text: "a b" }]);
+  assert.equal(invalid, 1);
+  await io.close();
+  assert.equal(io.signal.aborted, true);
+  await assert.rejects(io.send({ type: "late" }));
+});
+
+test("JSON-RPC callback failures stay local and close rejects pending requests", async (t) => {
+  const script = String.raw`
+    process.stdin.setEncoding("utf8");
+    let input = "";
+    process.stdin.on("data", (chunk) => {
+      input += chunk;
+      let end;
+      while ((end = input.indexOf("\n")) !== -1) {
+        const msg = JSON.parse(input.slice(0, end));
+        input = input.slice(end + 1);
+        if (msg.method === "start") process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: 7, method: "fs/read", params: {} }) + "\n");
+        else if (msg.id === 7) process.stdout.write(JSON.stringify({ jsonrpc: "2.0", method: "reply", params: msg }) + "\n");
+      }
+    });
+  `;
+  let closedWith: Error | undefined;
+  const transport = new JsonRpcStdioTransport({ command: process.execPath, args: ["-e", script], onClose: (error) => { closedWith = error; } });
+  t.after(() => transport.close());
+  transport.onRequest("fs/read", () => { throw new Error("private path /home/user/secret"); });
+  const reply = new Promise<unknown>((resolve) => transport.onNotification("reply", resolve));
+  await transport.start();
+  await transport.notify("start");
+  assert.deepEqual(await reply, { jsonrpc: "2.0", id: 7, error: { code: -32603, message: "Internal error" } });
+  const pending = transport.request("never");
+  const closing = transport.close();
+  await assert.rejects(pending, /closed/);
+  await closing;
+  assert.match(closedWith?.message ?? "", /closed/);
+  assert.equal(transport.signal.aborted, true);
 });

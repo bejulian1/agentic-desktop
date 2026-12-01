@@ -13,7 +13,11 @@ An external driver's `startTurn` receives the project or worktree directory, sel
 - Observe the turn's abort signal and settle `startTurn` once the peer has stopped the turn. Implement `cancel` when the protocol offers an explicit stop command. Implement `steer` and advertise the capability if the peer accepts a prompt during a turn. A rejected steering attempt keeps the message in the queue.
 - `discoverAll` shares probes in progress, runs at most four at a time, and caches results for 30 seconds. `activeRunsForDriver` includes the work around the protocol call and remains nonzero until the run finishes. The app closes all registered drivers on shutdown.
 
-`JsonRpcStdioTransport` sends one JSON-RPC object per LF-delimited line. Register inbound handlers before calling `start()`. Pass the app's known credential names and values in `scrub` when setting up the child. Use `close()` to release its pipes and process group.
+`JsonRpcStdioTransport` sends one JSON-RPC object per LF-delimited line. Register inbound handlers before calling `start()`. Inbound requests without a handler get `-32601`. A handler that throws a `JsonRpcError` sends that error, and any other failure is sent as `-32603` without its message. Pass the app's known credential names and values in `scrub` when setting up the child. Use `close()` to release its pipes and process group. Pending requests are rejected when the child exits or the transport closes, and `signal` is aborted with the reason.
+
+For a peer that sends newline-delimited JSON without JSON-RPC 2.0, such as an RPC mode with its own command and event shapes, use `JsonLinesStdio`. It gives the same framing, environment scrubbing, stderr tail and process-group shutdown, and passes each parsed line to `onMessage`.
+
+Startup discovery runs in the background and broadcasts `drivers.changed` when it finishes, so a slow probe never delays the app.
 
 ## HTTP and WebSocket
 

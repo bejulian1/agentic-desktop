@@ -23,7 +23,7 @@ export class JsonRpcError extends Error {
   }
 }
 
-export interface JsonRpcStdioOptions {
+export interface StdioProcessOptions {
   command: string;
   args?: readonly string[];
   cwd?: string;
@@ -32,7 +32,17 @@ export interface JsonRpcStdioOptions {
   scrub?: EnvScrub;
   /** Receives a bounded, redacted tail of complete stderr lines. */
   onStderr?: (tail: string) => void;
+  /** Called once when the transport stops for any reason, before the process group is reaped. */
   onClose?: (error: Error) => void;
+}
+
+export type JsonRpcStdioOptions = StdioProcessOptions;
+
+export interface JsonLinesStdioOptions extends StdioProcessOptions {
+  /** One parsed JSON value per LF-terminated stdout line, in order. */
+  onMessage: (message: unknown) => void;
+  /** A stdout line that is not valid UTF-8 JSON. */
+  onParseError?: () => void;
 }
 
 export function sanitizedChildEnv(extra: Record<string, string> = {}, scrub: EnvScrub = { names: [], values: [] }): Record<string, string> {
@@ -53,9 +63,10 @@ const object = (value: unknown): value is Record<string, unknown> =>
 const validId = (id: unknown): id is JsonRpcId => id === null || typeof id === "string" || Number.isFinite(id);
 const validParams = (params: unknown): params is JsonRpcParams | undefined =>
   params === undefined || object(params) || Array.isArray(params);
+const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 /** Byte framing keeps multibyte UTF-8 and JSON's legal U+2028/U+2029 inside a single line. */
-class Lines {
+export class LineFramer {
   private buffer = Buffer.alloc(0);
   private size = 0;
   private dropping = false;
@@ -107,21 +118,20 @@ class Lines {
   }
 }
 
-/** One transport per process. Register handlers before start() for peers that speak on launch. */
-export class JsonRpcStdioTransport {
+/**
+ * Newline-delimited JSON over a child's stdio, for peers that do not speak JSON-RPC 2.0. Owns the
+ * process: sanitized environment, byte framing, redacted stderr tail and process-group teardown.
+ */
+export class JsonLinesStdio {
   private child?: ChildProcessWithoutNullStreams;
-  private nextId = 1;
-  private pending = new Map<number, Pending>();
-  private requests = new Map<string, RequestHandler>();
-  private notifications = new Map<string, Set<NotificationHandler>>();
   private lifetime = new AbortController();
   private teardown?: Promise<void>;
   private stderr = "";
   private redaction = new RunRedaction();
 
-  private readonly options: JsonRpcStdioOptions;
+  private readonly options: JsonLinesStdioOptions;
 
-  constructor(options: JsonRpcStdioOptions) {
+  constructor(options: JsonLinesStdioOptions) {
     const scrub = options.scrub && { names: [...options.scrub.names], values: [...options.scrub.values] };
     this.options = { ...options, scrub };
     for (const value of scrub?.values ?? []) this.redaction.add(value);
@@ -131,17 +141,19 @@ export class JsonRpcStdioTransport {
   }
 
   get pid(): number | undefined { return this.child?.pid; }
+  /** Aborted with the close reason once the transport stops. */
+  get signal(): AbortSignal { return this.lifetime.signal; }
   tail(): string { return this.stderr; }
 
   async start(): Promise<void> {
-    if (this.child || this.lifetime.signal.aborted) throw new Error("JSON-RPC transport cannot be restarted");
+    if (this.child || this.lifetime.signal.aborted) throw new Error("Stdio transport cannot be restarted");
     const { command, args, cwd, env, scrub } = this.options;
     const child = spawn(command, [...(args ?? [])], {
       cwd, env: sanitizedChildEnv(env, scrub), stdio: "pipe", detached: posix, windowsHide: true,
     });
     this.child = child;
-    const stdout = new Lines(MAX_LINE, (line) => this.receive(line), () => this.disconnect(new Error("JSON-RPC line exceeds the size limit")));
-    const stderr = new Lines(STDERR_TAIL, (line) => this.addStderr(line), () => undefined);
+    const stdout = new LineFramer(MAX_LINE, (line) => this.receive(line), () => this.disconnect(new Error("JSON line exceeds the size limit")));
+    const stderr = new LineFramer(STDERR_TAIL, (line) => this.addStderr(line), () => undefined);
     child.stdout.on("data", (chunk: Buffer) => {
       if (!this.lifetime.signal.aborted) stdout.push(chunk);
     });
@@ -149,7 +161,7 @@ export class JsonRpcStdioTransport {
     child.stderr.once("end", () => stderr.flush());
     child.stdin.on("error", (error) => this.disconnect(error));
     child.on("error", (error) => this.disconnect(error));
-    child.once("exit", (code, signal) => this.disconnect(new Error(`JSON-RPC child exited (${signal ?? code})`)));
+    child.once("exit", (code, signal) => this.disconnect(new Error(`Stdio child exited (${signal ?? code})`)));
     await new Promise<void>((resolve, reject) => {
       const onError = (error: Error) => reject(error);
       child.once("error", onError);
@@ -161,125 +173,40 @@ export class JsonRpcStdioTransport {
     this.lifetime.signal.throwIfAborted();
   }
 
-  async request<T = unknown>(method: string, params?: JsonRpcParams, options: { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<T> {
-    const { signal, timeoutMs = DEFAULT_TIMEOUT } = options;
-    signal?.throwIfAborted();
+  async send(message: object): Promise<void> {
     this.lifetime.signal.throwIfAborted();
-    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2_147_483_647) throw new RangeError("Invalid JSON-RPC request timeout");
-    if (!Number.isSafeInteger(this.nextId)) throw new RangeError("JSON-RPC request IDs exhausted");
-    const id = this.nextId++;
-    return new Promise<T>((resolve, reject) => {
-      const settle = (error: unknown, result?: unknown) => {
-        if (!this.pending.delete(id)) return;
-        clearTimeout(timer);
-        signal?.removeEventListener("abort", onAbort);
-        if (error !== undefined) reject(error);
-        else resolve(result as T);
-      };
-      const onAbort = () => settle(signal?.reason ?? new DOMException("Aborted", "AbortError"));
-      const timer = setTimeout(() => settle(new DOMException(`JSON-RPC request timed out: ${method}`, "TimeoutError")), timeoutMs);
-      this.pending.set(id, { resolve: (result) => settle(undefined, result), reject: (error) => settle(error) });
-      signal?.addEventListener("abort", onAbort, { once: true });
-      void this.write({ id, method, params }).catch((error) => settle(error));
+    const stdin = this.child?.stdin;
+    if (!stdin?.writable) throw new Error("Stdio child is not running");
+    // JSON.stringify escapes LF, so a message can never split into two frames.
+    const line = JSON.stringify(message);
+    if (Buffer.byteLength(line) > MAX_LINE) throw new Error("JSON line exceeds the size limit");
+    await new Promise<void>((resolve, reject) => {
+      stdin.write(line + "\n", (error) => error ? reject(error) : resolve());
     });
   }
 
-  notify(method: string, params?: JsonRpcParams): Promise<void> {
-    return this.write({ method, params });
-  }
-
-  onRequest(method: string, handler: RequestHandler): () => void {
-    if (this.requests.has(method)) throw new Error(`JSON-RPC request handler already registered: ${method}`);
-    this.requests.set(method, handler);
-    return () => { if (this.requests.get(method) === handler) this.requests.delete(method); };
-  }
-
-  onNotification(method: string, handler: NotificationHandler): () => void {
-    const handlers = this.notifications.get(method) ?? new Set<NotificationHandler>();
-    handlers.add(handler);
-    this.notifications.set(method, handlers);
-    return () => {
-      handlers.delete(handler);
-      if (!handlers.size && this.notifications.get(method) === handlers) this.notifications.delete(method);
-    };
-  }
-
   close(): Promise<void> {
-    this.disconnect(new Error("JSON-RPC transport closed"));
+    this.disconnect(new Error("Stdio transport closed"));
     return this.teardown!;
   }
 
   private disconnect(error: Error): void {
     if (this.lifetime.signal.aborted) return;
     this.lifetime.abort(error);
-    for (const pending of this.pending.values()) pending.reject(error);
     this.teardown = this.stopProcess();
     this.options.onClose?.(error);
-  }
-
-  private async write(message: object): Promise<void> {
-    this.lifetime.signal.throwIfAborted();
-    const stdin = this.child?.stdin;
-    if (!stdin?.writable) throw new Error("JSON-RPC child is not running");
-    const line = JSON.stringify({ jsonrpc: "2.0", ...message });
-    if (Buffer.byteLength(line) > MAX_LINE) throw new Error("JSON-RPC line exceeds the size limit");
-    await new Promise<void>((resolve, reject) => {
-      stdin.write(line + "\n", (error) => error ? reject(error) : resolve());
-    });
   }
 
   private receive(line: Buffer): void {
     if (!line.length || this.lifetime.signal.aborted) return;
     let message: unknown;
     try {
-      message = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(line));
+      message = JSON.parse(utf8.decode(line));
     } catch {
-      this.reply({ id: null, error: { code: -32700, message: "Parse error" } });
+      this.options.onParseError?.();
       return;
     }
-    if (!object(message) || message.jsonrpc !== "2.0") {
-      this.reply({ id: null, error: { code: -32600, message: "Invalid request" } });
-      return;
-    }
-    const { id, method, params, result, error } = message;
-    if (typeof method === "string" && !("result" in message || "error" in message)) {
-      if (id === undefined) {
-        if (validParams(params)) {
-          for (const handler of this.notifications.get(method) ?? []) {
-            void Promise.resolve().then(() => handler(params)).catch(() => undefined);
-          }
-        }
-      } else if (validId(id)) {
-        void this.answer(id, method, params);
-      } else {
-        this.reply({ id: null, error: { code: -32600, message: "Invalid request" } });
-      }
-      return;
-    }
-    if (typeof id !== "number") return;
-    const pending = this.pending.get(id);
-    if (!pending) return;
-    if (object(error) && typeof error.code === "number" && typeof error.message === "string" && !("result" in message)) {
-      pending.reject(new JsonRpcError(error.code, error.message, error.data));
-    } else if ("result" in message && !("error" in message)) pending.resolve(result);
-    else pending.reject(new JsonRpcError(-32600, "Invalid JSON-RPC response"));
-  }
-
-  private async answer(id: JsonRpcId, method: string, params: unknown): Promise<void> {
-    try {
-      if (!validParams(params)) throw new JsonRpcError(-32602, "Invalid params");
-      const handler = this.requests.get(method);
-      if (!handler) throw new JsonRpcError(-32601, "Method not found");
-      const result = await handler(params, { id, signal: this.lifetime.signal });
-      await this.write({ id, result: result ?? null });
-    } catch (error) {
-      const rpcError = error instanceof JsonRpcError ? error : new JsonRpcError(-32603, "Internal error");
-      this.reply({ id, error: { code: rpcError.code, message: rpcError.message, data: rpcError.data } });
-    }
-  }
-
-  private reply(message: object): void {
-    void this.write(message).catch(() => undefined);
+    this.options.onMessage(message);
   }
 
   private addStderr(line: Buffer): void {
@@ -325,5 +252,129 @@ export class JsonRpcStdioTransport {
       const timer = setTimeout(done, GRACE_MS);
       child.once("exit", done);
     });
+  }
+}
+
+/** One transport per process. Register handlers before start() for peers that speak on launch. */
+export class JsonRpcStdioTransport {
+  private nextId = 1;
+  private pending = new Map<number, Pending>();
+  private requests = new Map<string, RequestHandler>();
+  private notifications = new Map<string, Set<NotificationHandler>>();
+  private readonly io: JsonLinesStdio;
+
+  constructor(options: JsonRpcStdioOptions) {
+    this.io = new JsonLinesStdio({
+      ...options,
+      onMessage: (message) => this.receive(message),
+      onParseError: () => this.reply({ id: null, error: { code: -32700, message: "Parse error" } }),
+      onClose: (error) => {
+        for (const pending of this.pending.values()) pending.reject(error);
+        options.onClose?.(error);
+      },
+    });
+  }
+
+  get pid(): number | undefined { return this.io.pid; }
+  /** Aborted with the close reason once the transport stops. */
+  get signal(): AbortSignal { return this.io.signal; }
+  tail(): string { return this.io.tail(); }
+
+  start(): Promise<void> { return this.io.start(); }
+
+  async request<T = unknown>(method: string, params?: JsonRpcParams, options: { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<T> {
+    const { signal, timeoutMs = DEFAULT_TIMEOUT } = options;
+    signal?.throwIfAborted();
+    this.io.signal.throwIfAborted();
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2_147_483_647) throw new RangeError("Invalid JSON-RPC request timeout");
+    if (!Number.isSafeInteger(this.nextId)) throw new RangeError("JSON-RPC request IDs exhausted");
+    const id = this.nextId++;
+    return new Promise<T>((resolve, reject) => {
+      const settle = (error: unknown, result?: unknown) => {
+        if (!this.pending.delete(id)) return;
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+        if (error !== undefined) reject(error);
+        else resolve(result as T);
+      };
+      const onAbort = () => settle(signal?.reason ?? new DOMException("Aborted", "AbortError"));
+      const timer = setTimeout(() => settle(new DOMException(`JSON-RPC request timed out: ${method}`, "TimeoutError")), timeoutMs);
+      this.pending.set(id, { resolve: (result) => settle(undefined, result), reject: (error) => settle(error) });
+      signal?.addEventListener("abort", onAbort, { once: true });
+      void this.write({ id, method, params }).catch((error) => settle(error));
+    });
+  }
+
+  notify(method: string, params?: JsonRpcParams): Promise<void> {
+    return this.write({ method, params });
+  }
+
+  onRequest(method: string, handler: RequestHandler): () => void {
+    if (this.requests.has(method)) throw new Error(`JSON-RPC request handler already registered: ${method}`);
+    this.requests.set(method, handler);
+    return () => { if (this.requests.get(method) === handler) this.requests.delete(method); };
+  }
+
+  onNotification(method: string, handler: NotificationHandler): () => void {
+    const handlers = this.notifications.get(method) ?? new Set<NotificationHandler>();
+    handlers.add(handler);
+    this.notifications.set(method, handlers);
+    return () => {
+      handlers.delete(handler);
+      if (!handlers.size && this.notifications.get(method) === handlers) this.notifications.delete(method);
+    };
+  }
+
+  close(): Promise<void> { return this.io.close(); }
+
+  private write(message: object): Promise<void> {
+    return this.io.send({ jsonrpc: "2.0", ...message });
+  }
+
+  private receive(message: unknown): void {
+    if (!object(message) || message.jsonrpc !== "2.0") {
+      this.reply({ id: null, error: { code: -32600, message: "Invalid request" } });
+      return;
+    }
+    const { id, method, params, result, error } = message;
+    if (typeof method === "string" && !("result" in message || "error" in message)) {
+      if (id === undefined) {
+        if (validParams(params)) {
+          for (const handler of this.notifications.get(method) ?? []) {
+            void Promise.resolve().then(() => handler(params)).catch(() => undefined);
+          }
+        }
+      } else if (validId(id)) {
+        void this.answer(id, method, params);
+      } else {
+        this.reply({ id: null, error: { code: -32600, message: "Invalid request" } });
+      }
+      return;
+    }
+    if (typeof id !== "number") return;
+    const pending = this.pending.get(id);
+    if (!pending) return;
+    if (object(error) && typeof error.code === "number" && typeof error.message === "string" && !("result" in message)) {
+      pending.reject(new JsonRpcError(error.code, error.message, error.data));
+    } else if ("result" in message && !("error" in message)) pending.resolve(result);
+    else pending.reject(new JsonRpcError(-32600, "Invalid JSON-RPC response"));
+  }
+
+  private async answer(id: JsonRpcId, method: string, params: unknown): Promise<void> {
+    try {
+      if (!validParams(params)) throw new JsonRpcError(-32602, "Invalid params");
+      const handler = this.requests.get(method);
+      if (!handler) throw new JsonRpcError(-32601, "Method not found");
+      const result = await handler(params, { id, signal: this.io.signal });
+      await this.write({ id, result: result ?? null });
+    } catch (error) {
+      // Handler failures stay local: only an explicit JsonRpcError reaches the peer.
+      const rpcError = error instanceof JsonRpcError ? error : new JsonRpcError(-32603, "Internal error");
+      this.reply({ id, error: { code: rpcError.code, message: rpcError.message, ...(rpcError.data !== undefined && { data: rpcError.data }) } });
+    }
+  }
+
+  private reply(message: object): void {
+    void this.write(message).catch(() => undefined);
   }
 }

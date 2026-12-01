@@ -6,6 +6,7 @@ import test from "node:test";
 import type { DriverAvailability, Settings, Thread, TurnCheckpoint } from "../../shared/protocol.ts";
 import { DriverRegistry, type DriverListing } from "../src/drivers/registry.ts";
 import type { AgentDriver, DriverTurnRequest } from "../src/drivers/types.ts";
+import { workspaceSettings } from "../src/http/driver-routes.ts";
 import { ofType, startHarness, tempDir, until } from "./helpers.ts";
 
 const capabilities = {
@@ -197,4 +198,21 @@ test("external turns stream and persist events, use existing interaction bridges
   await until(() => git("for-each-ref", "refs/agentic/checkpoints").length === 0, "checkpoint cleanup");
   await h.app.close();
   assert.equal(closed, 1);
+});
+
+test("workspace settings validate and bound external agent configuration", () => {
+  const agent = { id: "custom", name: " Custom ", command: " agent ", args: ["--acp"], env: { MODE: "acp" } };
+  assert.deepEqual(workspaceSettings({ workspaceKind: "acp", customAcpAgents: [agent] }), {
+    workspaceKind: "acp", customAcpAgents: [{ ...agent, name: "Custom", command: "agent" }],
+  });
+  for (const body of [
+    { workspaceKind: "cli" },
+    { enabledExternalDrivers: ["../escape"] },
+    { customAcpAgents: [agent, agent] },
+    { customAcpAgents: Array.from({ length: 65 }, (_, i) => ({ ...agent, id: `a${i}` })) },
+    { customAcpAgents: [{ ...agent, command: "x".repeat(4097) }] },
+    { customAcpAgents: [{ ...agent, args: Array(257).fill("x") }] },
+    { customAcpAgents: [{ ...agent, env: { "BAD-NAME": "x" } }] },
+    { customAcpAgents: [{ ...agent, env: { NUL: "a\0b" } }] },
+  ]) assert.throws(() => workspaceSettings(body), { status: 400 });
 });
