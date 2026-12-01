@@ -11,6 +11,7 @@ const prompts = new Map();
 const sessions = new Map();
 let nextId = 1;
 let authenticated = behavior !== "auth";
+let sessionCost = 0;
 const menu = {
   modes: { currentModeId: "default", availableModes: ["default", "accept-edits", "plan", "yolo"].map((id) => ({ id, name: id })) },
   models: { currentModelId: "small", availableModels: [{ modelId: "small", name: "Small" }, { modelId: "large", name: "Large" }] },
@@ -101,6 +102,15 @@ async function prompt(id, { sessionId, prompt }) {
     log("terminal-pid", Number(output));
     prompts.set(sessionId, { id, ignore: text === "ignore-cancel" });
     return;
+  } else if (text === "usage") {
+    // OpenCode style: the running session cost arrives as usage_update, tokens with the result.
+    sessionCost += 0.25;
+    update(sessionId, "agent_message_chunk", chunk("Counted"));
+    update(sessionId, "usage_update", { used: 170, size: 200000, cost: { amount: sessionCost, currency: "USD" } });
+    send({ id, result: { stopReason: "end_turn", usage: {
+      inputTokens: 100, outputTokens: 20, thoughtTokens: 5, cachedReadTokens: 40, cachedWriteTokens: 10, totalTokens: 175,
+    } } });
+    return;
   } else {
     update("unrelated", "agent_message_chunk", chunk("foreign session"));
     update(sessionId, "agent_thought_chunk", chunk("Considering the request"));
@@ -130,6 +140,8 @@ async function receive(message) {
   let result = {};
   switch (method) {
     case "initialize":
+      // A peer that never answers: setup's timeout must stop it.
+      if (behavior === "hang") return;
       assert.equal(params.protocolVersion, 1);
       assert.deepEqual(params.clientCapabilities, { fs: { readTextFile: true, writeTextFile: true }, terminal: true });
       result = {

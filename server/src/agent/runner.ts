@@ -201,6 +201,8 @@ export interface RunnerDeps {
   drivers?: DriverRegistry;
   /** True while the harness behind an external driver is being updated (UpdateRegistry.isUpdating). */
   harnessUpdating?: (driverId: string) => boolean;
+  /** The setup step (drivers/setup.ts) a driver must pass before a turn may start on it. */
+  setupBlocked?: (driverId: string) => 1 | 2 | 3 | null;
   checkpointCreated?: (checkpoint: TurnCheckpoint) => void;
   github?: GitHub;
   prWatches?: PrWatches;
@@ -390,7 +392,7 @@ export class Runner {
     if (this.closing || this.active.has(threadId) || thread.pendingApprovals || thread.pendingQuestions ||
       this.store.queuedJobs<Job>(threadId).length) return "busy";
     const driver = this.externalDriver(thread);
-    if (driver && this.harnessUpdating(driver)) return "busy";
+    if (driver && (this.harnessUpdating(driver) || this.setupBlocked(driver))) return "busy";
     if (!driver) this.resolveModel(thread);
     const job = this.buildJob(thread, { text });
     job.contextKey = this.contextKey(thread);
@@ -1182,6 +1184,21 @@ export class Runner {
   // update replaces the harness's files, so no turn may start on it in the meantime.
   private assertHarnessIdle(driver: AgentDriver): void {
     if (this.harnessUpdating(driver)) throw new HttpError(409, "Agenten oppdateres nå. Prøv igjen når oppdateringen er ferdig.");
+    const step = this.setupBlocked(driver);
+    if (step) throw new HttpError(409, "Agenten er ikke klar. Fullfør oppsettet i Innstillinger.", { driverId: driver.id, nextStep: step });
+  }
+
+  private setupBlocked(driver: AgentDriver): 1 | 2 | 3 | null {
+    return this.deps.setupBlocked?.(driver.id) ?? null;
+  }
+
+  /** Setup or an update made the driver usable again: start the turns that waited in its threads' queues. */
+  resumeDriver(driverId: string): void {
+    if (this.closing) return;
+    for (const threadId of this.store.queuedThreads()) {
+      const thread = this.store.thread(threadId);
+      if (thread?.engineId === driverId && !this.active.has(threadId)) this.startNext(thread);
+    }
   }
 
   private assertSteeringEditable(threadId: string, messageId: string): void {
@@ -1447,7 +1464,8 @@ export class Runner {
     }
     if (next.from && thread.projectId && this.runningAgentThreads(thread.projectId) >= MAX_AGENT_THREADS) return;
     const driver = this.externalDriver(thread);
-    if (driver && this.harnessUpdating(driver)) return;
+    // Left in the queue: resumeDriver starts it once the update or the setup is done.
+    if (driver && (this.harnessUpdating(driver) || this.setupBlocked(driver))) return;
     this.store.dequeue<Job>(thread.id);
     this.start(thread, next);
   }

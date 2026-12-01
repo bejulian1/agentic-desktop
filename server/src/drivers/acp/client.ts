@@ -33,6 +33,8 @@ interface Options extends JsonRpcStdioOptions {
   dataDir: string;
   commandTimeoutMs: number;
   onPeerInfo(info: AcpPeerInfo): void;
+  /** OpenAI and Gemini count cached tokens inside inputTokens; Anthropic and OpenCode do not. */
+  inputIncludesCache?: boolean;
 }
 
 interface Session {
@@ -41,6 +43,8 @@ interface Session {
   modes: Record<string, unknown>;
   models: Record<string, unknown>;
   configOptions: unknown[];
+  /** The session's running cost from usage_update, in USD. */
+  costUsd?: number;
 }
 
 interface PromptTurn {
@@ -143,6 +147,7 @@ export class AcpClient {
     });
     signal.throwIfAborted();
     this.active = { session, sink, signal: callbackSignal, callbacks, tools: new Map() };
+    const costBefore = session.costUsd;
     let cancelTimer: NodeJS.Timeout | undefined;
     const cancel = () => {
       terminals.stopAll();
@@ -154,7 +159,7 @@ export class AcpClient {
       const result = record(await this.rpc.request("session/prompt", { sessionId: session.id, prompt }, { timeoutMs: PROMPT_TIMEOUT_MS }));
       if (result.stopReason === "cancelled" && !signal.aborted) throw new Error("The ACP agent cancelled the turn");
       if (!signal.aborted) {
-        this.reportUsage(record(result.usage), sink);
+        this.reportUsage(record(result.usage), sink, session, costBefore);
         this.reportSession(session);
       }
     } catch (error) {
@@ -339,6 +344,14 @@ export class AcpClient {
       case "config_option_update":
         if (Array.isArray(change.configOptions)) session.configOptions = change.configOptions;
         break;
+      case "usage_update": {
+        // OpenCode reports the session's running cost; a turn's cost is the difference.
+        const { amount, currency } = record(change.cost);
+        if (typeof amount === "number" && Number.isFinite(amount) && amount >= 0 && (currency === undefined || currency === "USD")) {
+          session.costUsd = amount;
+        }
+        break;
+      }
     }
   }
 
@@ -371,13 +384,52 @@ export class AcpClient {
     }
   }
 
-  private reportUsage(usage: Record<string, unknown>, sink: DriverEventSink): void {
+  private reportUsage(usage: Record<string, unknown>, sink: DriverEventSink, session: Session, costBefore: number | undefined): void {
     const tokens = (n: unknown) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : 0;
-    if (!("inputTokens" in usage || "outputTokens" in usage)) return;
+    const optional = (n: unknown) => n === undefined || n === null ? null : tokens(n);
+    const reported = "inputTokens" in usage || "outputTokens" in usage;
+    const cost = session.costUsd !== undefined && session.costUsd !== costBefore
+      ? Math.max(0, session.costUsd - (costBefore ?? 0)) : null;
+    if (!reported && cost === null) return;
+    const input = tokens(usage.inputTokens);
+    const cacheRead = optional(usage.cachedReadTokens);
+    const cacheWrite = optional(usage.cachedWriteTokens);
+    // Reasoning tokens are reported apart from the answer and billed as output.
+    const output = tokens(usage.outputTokens) + tokens(usage.thoughtTokens);
+    const uncached = this.options.inputIncludesCache ? Math.max(0, input - (cacheRead ?? 0) - (cacheWrite ?? 0)) : input;
+    const model = text(configOption(session, "model")?.currentValue) ?? text(session.models.currentModelId) ?? null;
     sink.onUsage({
-      inputTokens: tokens(usage.inputTokens), outputTokens: tokens(usage.outputTokens),
-      cachedInputTokens: tokens(usage.cachedReadTokens), contextTokens: tokens(usage.totalTokens), costUsd: null,
+      inputTokens: input, outputTokens: output,
+      cachedInputTokens: cacheRead ?? 0, contextTokens: tokens(usage.totalTokens), costUsd: cost,
+    }, {
+      modelId: model && this.redaction.text(model) === model ? model : null,
+      uncachedInputTokens: uncached, outputTokens: output, cacheReadTokens: cacheRead, cacheWriteTokens: cacheWrite,
+      reportedCostUsd: cost, ...(cost !== null && { reportedCostKind: "cli-estimate" as const }),
     });
+  }
+
+  /**
+   * Step 3 of setup: a session with no tools, no prompt and no login attempt. Client callbacks are
+   * refused because no turn is active. Some agents (Gemini) open their login from session/new, so
+   * those are only initialized.
+   */
+  async verify(cwd: string, signal: AbortSignal, openSession: boolean): Promise<{ models: number; needsAuth: boolean }> {
+    if (!openSession) return { models: 0, needsAuth: false };
+    try {
+      const result = record(await this.rpc.request("session/new", { cwd, mcpServers: [] }, { signal }));
+      const id = text(result.sessionId);
+      if (!id) throw new Error("The ACP agent returned an invalid session ID");
+      const session = sessionInfo(id, "[]", result);
+      this.reportSession(session);
+      const option = configOption(session, "model");
+      return { models: (option ? configSelections(option) : selections(session.models.availableModels, "modelId")).length, needsAuth: false };
+    } catch (error) {
+      if (error instanceof JsonRpcError && error.code === AUTH_REQUIRED) {
+        this.options.onPeerInfo({ authState: "needs-auth" });
+        return { models: 0, needsAuth: true };
+      }
+      throw error;
+    }
   }
 
   async closeSession(threadId: string): Promise<boolean> {

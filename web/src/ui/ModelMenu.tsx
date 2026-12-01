@@ -1,9 +1,9 @@
 import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, onMount, Show, type JSX } from "solid-js";
-import { modelAllowsTools, type DriverListing } from "../../../shared/protocol";
+import { modelAllowsTools, type DriverListing, type DriverSetupStep } from "../../../shared/protocol";
 import { t } from "../lib/i18n";
 import { app, modelDisplayName, modelFor } from "../state/app";
 import { IconCheck, IconCpu, IconSearch, IconSliders } from "./icons";
-import { driverEnabled, driverReady, drivers, driverStatus } from "../state/workspace-kind";
+import { driverStatus, drivers, driverUsable, setupStep } from "../state/workspace-kind";
 import { brandFromModel, ProviderIcon, providerBrand } from "./ProviderIcon";
 
 const FAVORITES_KEY = "ad-favorite-models";
@@ -238,18 +238,33 @@ export function AcpModelMenu(props: {
   fixedEngine: boolean;
   onPick: (engineId: string, modelId: string | null, close: boolean) => void;
   onManage: () => void;
+  /** Opens the agent's setup steps in Innstillinger at the step it needs. */
+  onSetup: (engineId: string, step: DriverSetupStep | null) => void;
   children: JSX.Element;
 }) {
   // Built-in adapters are listed even when missing; open on one that is installed, else the empty state.
   const [tab, setTab] = createSignal<string | null>(props.engineId ?? drivers().find((driver) => driver.availability?.installed)?.id ?? null);
   const [query, setQuery] = createSignal("");
-  const pickable = (driver: DriverListing) =>
-    driverReady(driver) && driverEnabled(driver.id) && (!props.fixedEngine || driver.id === props.engineId);
+  // Only an agent that has passed all three setup steps can start a turn.
+  const pickable = (driver: DriverListing) => driverUsable(driver) && (!props.fixedEngine || driver.id === props.engineId);
   const current = () => drivers().find((driver) => driver.id === tab());
+  const blocked = (driver: DriverListing) => !(props.fixedEngine && driver.id !== props.engineId) && setupStep(driver) !== null;
   const unavailable = (driver: DriverListing) => {
     if (props.fixedEngine && driver.id !== props.engineId) return t("Start en ny tråd for å bruke en annen agent.");
-    if (driverReady(driver)) return t("Agenten er deaktivert.");
-    return driver.availability?.authHint ?? driverStatus(driver);
+    switch (setupStep(driver)) {
+      case 1: return t("CLI-en er ikke installert ennå.");
+      case 2: return t("Agenten krever innlogging.");
+      case 3: return t("Agenten er ikke testet og aktivert ennå.");
+      default: return driver.availability?.authHint ?? driverStatus(driver);
+    }
+  };
+  const status = (driver: DriverListing) => {
+    switch (setupStep(driver)) {
+      case 1: return t("Ikke installert");
+      case 2: return t("Krever innlogging");
+      case 3: return t("Ikke aktivert");
+      default: return driverStatus(driver);
+    }
   };
   const rows = createMemo(() => {
     const words = query().trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -299,7 +314,16 @@ export function AcpModelMenu(props: {
             );
           }}</For>
           <Show when={current()}>{(driver) =>
-            <Show when={!pickable(driver())}><p class="model-none" role="status">{unavailable(driver())}</p></Show>
+            <Show when={!pickable(driver())}>
+              <div class="acp-model-setup" role="status" data-testid="acp-model-setup">
+                <p class="model-none">{unavailable(driver())}</p>
+                <Show when={blocked(driver())}>
+                  <button type="button" class="btn btn-small btn-primary" onClick={() => props.onSetup(driver().id, setupStep(driver()))}>
+                    {t("Sett opp {name}", { name: driver().name })}
+                  </button>
+                </Show>
+              </div>
+            </Show>
           }</Show>
           <Show when={query().trim() && !rows().length}><p class="model-none" role="status">{t("Ingen modeller passer «{query}».", { query: query().trim() })}</p></Show>
           <Show when={tab() === null && !query().trim() && !rows().length && drivers().some(pickable)}>
@@ -327,14 +351,17 @@ export function AcpModelMenu(props: {
         <div class="model-provider-list">
           <For each={drivers()}>{(driver) =>
             <button type="button" class="menu-item model-provider acp-model-driver" aria-pressed={tab() === driver.id}
+              data-setup-step={setupStep(driver) ?? undefined}
               onClick={() => {
+                // An agent that is not set up opens its setup at the step it needs.
+                if (blocked(driver)) return props.onSetup(driver.id, setupStep(driver));
                 setTab(driver.id);
                 setQuery("");
                 if (pickable(driver) && props.engineId !== driver.id) props.onPick(driver.id, null, false);
               }}>
               <AgentIcon driver={driver} /><span class="menu-stack">
                 <span class="menu-name">{driver.name}</span>
-                <span class="muted acp-status" data-state={driver.availability?.authState}>{driverStatus(driver)}</span>
+                <span class="muted acp-status" data-state={setupStep(driver) === null ? driver.availability?.authState : setupStep(driver) === 2 ? "needs-auth" : undefined}>{status(driver)}</span>
               </span>
             </button>
           }</For>

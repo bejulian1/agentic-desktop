@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import type { DatabaseSync } from "node:sqlite";
 import type { Bootstrap, DriverAuthState, Thread, TurnCheckpoint } from "../../shared/protocol.ts";
 import type { AgentDriver, DriverTurnRequest } from "../../server/src/drivers/types.ts";
 import { startHarness, tempDir } from "../../server/test/helpers.ts";
@@ -110,7 +111,7 @@ test("separate workspaces, ACP agent setup and model selection, and live checkpo
     const nav = settings.locator(".settings-nav-pages");
     await settings.getByRole("heading", { name: "Agenter & motorer (ACP / Pi)" }).waitFor();
     assert.deepEqual(await nav.getByRole("button").allTextContents(), [
-      "Agenter & motorer (ACP / Pi)", "Utseende", "Generelt og oppdateringer", "GitHub", "Snarveier",
+      "Agenter & motorer (ACP / Pi)", "Bruk", "Utseende", "Generelt og oppdateringer", "GitHub", "Snarveier",
     ]);
     await nav.getByRole("button", { name: "Generelt og oppdateringer" }).click();
     await settings.getByRole("switch", { name: "Vis startskjerm ved oppstart" }).waitFor();
@@ -125,8 +126,12 @@ test("separate workspaces, ACP agent setup and model selection, and live checkpo
     await discover;
     await settings.getByText("Klar", { exact: true }).waitFor();
     await settings.getByText("Ikke installert", { exact: true }).first().waitFor();
-    await settings.getByRole("switch", { name: "Aktiver Codex fixture" }).check();
+    // Activation is the setup's last step; afterwards the switch turns the agent off and on.
+    assert.equal(await settings.getByRole("switch", { name: "Aktiver Codex fixture" }).count(), 0);
+    await settings.getByRole("button", { name: "Sett opp Codex fixture" }).click();
+    await settings.getByTestId("provider-setup").getByRole("button", { name: "Test og aktiver", exact: true }).click();
     await waitFor(() => h.app.store.settings().enabledExternalDrivers?.includes("acp:codex") === true, "driver enabled");
+    assert.ok(await settings.getByRole("switch", { name: "Aktiver Codex fixture" }).isChecked());
 
     await settings.getByRole("button", { name: "Legg til ACP-agent" }).click();
     await settings.getByLabel("Navn", { exact: true }).fill("Custom fixture");
@@ -256,6 +261,121 @@ test("ACP workspace without agents points to the agent settings, and the rail sw
     await rail.getByRole("group", { name: "Modus" }).waitFor();
     assert.equal(h.app.store.settings().workspaceKind, "api");
     assert.equal(await rail.locator('[data-testid="connection"]').count(), 1);
+    assert.deepEqual(errors, []);
+  } finally {
+    await closeChrome(browser);
+    await h.app.close();
+  }
+});
+
+test("a blocked agent in the ACP model picker opens its setup steps, signs in, activates, and shows in Bruk", { timeout: 90_000 }, async (context) => {
+  const home = tempDir(context, "ad-ui-acp-setup-home-");
+  const bin = tempDir(context, "ad-ui-acp-setup-bin-");
+  const webDist = process.env.AD_WEB_DIST ?? path.join(ROOT, "web/dist");
+  assert.ok(existsSync(path.join(webDist, "build-info.json")), "Build the web UI first");
+  // The only CLI on the setup PATH is this stub. Its login writes what Gemini CLI writes, in the
+  // test's home, and waits for Enter like an interactive login.
+  const gemini = path.join(home, ".gemini");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(path.join(bin, "gemini"), `#!/bin/sh
+case "$1" in
+  --version) echo "0.9.0" ;;
+  --help) echo "  --acp  Starts the agent in ACP mode" ;;
+  "")
+    /bin/mkdir -p "${gemini}"
+    echo '{"security":{"auth":{"selectedType":"oauth-personal"}}}' > "${gemini}/settings.json"
+    echo '{}' > "${gemini}/oauth_creds.json"
+    echo "Logged in with Google"
+    read -r line ;;
+esac
+`, { mode: 0o700 });
+  const h = await startHarness(context, { webDist, homeDir: home, driverSetupEnv: () => ({ PATH: bin, HOME: home, XDG_DATA_HOME: "" }) });
+  const project = await h.project(tempDir(context, "ad-ui-acp-setup-project-"));
+  await h.api("PATCH", "/api/settings", { workspaceKind: "acp", workspaceChosen: true, welcomeDone: true });
+  // A Gemini stand-in that can verify itself, so it gets the guided steps. It needs a login until the check passes.
+  let auth: DriverAuthState = "needs-auth";
+  const fixture = testDriver("acp:gemini", "Gemini fixture", "ready", async () => ({}));
+  await h.app.drivers.unregister("acp:gemini");
+  h.app.drivers.register({
+    ...fixture,
+    async discover(signal) { return { ...await fixture.discover(signal), authState: auth }; },
+    async verify() { return { ok: auth === "ready", modelCount: 1, version: "0.9.0" }; },
+    clearAuthState() { auth = "ready"; },
+  });
+  await h.api("POST", "/api/drivers/discover");
+
+  const browser = await launchChrome();
+  const errors: string[] = [];
+  try {
+    const page = await browser.newPage({ locale: "nb-NO", viewport: { width: 1480, height: 900 } });
+    watchErrors(page, errors);
+    await page.goto(h.app.link);
+    await page.locator(".sidebar").getByRole("button", { name: "Ny tråd", exact: true }).click();
+    await page.getByTestId("new-thread-project-picker").getByRole("option", { name: new RegExp(project.name) }).click();
+    await page.getByTestId("model-button").click();
+    const blocked = page.getByTestId("model-menu").locator(".acp-model-driver").filter({ hasText: "Gemini fixture" });
+    await blocked.getByText("Krever innlogging", { exact: true }).waitFor();
+    await blocked.click();
+
+    // The picker jumps to the agent's setup, open at step 2.
+    const settings = page.getByTestId("acp-settings");
+    const setup = settings.locator('[data-testid="provider-setup"][data-driver="acp:gemini"]');
+    await setup.getByRole("region", { name: "Logg inn / autentiser" }).waitFor();
+    assert.equal(await setup.locator('.setup-step[data-step="1"]').getAttribute("data-state"), "pass");
+    await setup.locator('.setup-step[data-step="1"]').getByText("gemini 0.9.0").waitFor();
+    await setup.getByRole("button", { name: "Logg inn i terminal" }).click();
+    const terminal = page.getByTestId("setup-terminal");
+    await terminal.locator(".xterm-rows").filter({ hasText: "Logged in with Google" }).waitFor();
+    await terminal.getByRole("button", { name: "Ferdig, sjekk innlogging" }).click();
+    await terminal.waitFor({ state: "detached" });
+    await setup.locator('.setup-step[data-step="2"]').getByText("Innlogget (Google)").waitFor();
+
+    // Step 3 tests and activates; the agent is ready in the picker.
+    await setup.getByRole("region", { name: "Test og aktiver" }).getByRole("button", { name: "Test og aktiver" }).click();
+    await setup.getByText("Klar med Fixture Model", { exact: true }).waitFor();
+    assert.deepEqual(h.app.store.settings().enabledExternalDrivers, ["acp:gemini"]);
+    assert.ok(await settings.getByRole("switch", { name: "Aktiver Gemini fixture" }).isChecked());
+
+    // Bruk: a turn today and one twelve days ago, with Gemini's API price.
+    const store = h.app.store;
+    const db = (store as unknown as { db: DatabaseSync }).db;
+    const thread = store.createThread(project.id, "code", "gemini-2.5-flash", { engineId: "acp:gemini" });
+    const usage = (input: number, output: number, cached: number) => ({ inputTokens: input, outputTokens: output, cachedInputTokens: cached, contextTokens: 0, costUsd: null });
+    store.createRun({ id: "old-run", threadId: thread.id, modelId: "gemini-2.5-flash", turnId: "old-turn", startSeq: 1 });
+    store.appendEvent(thread.id, { type: "user.received", messageId: "old-message", runId: "old-run" });
+    store.appendEvent(thread.id, { type: "usage", runId: "old-run", usage: usage(2000, 500, 0),
+      delta: { modelId: "gemini-2.5-flash", uncachedInputTokens: 2000, outputTokens: 500, cacheReadTokens: 0, cacheWriteTokens: null, reportedCostUsd: null } });
+    const old = Date.now() - 12 * 24 * 3600_000;
+    db.prepare("UPDATE events SET at = ? WHERE thread_id = ?").run(old, thread.id);
+    db.prepare("UPDATE runs SET started_at = ? WHERE id = 'old-run'").run(old);
+    store.createRun({ id: "new-run", threadId: thread.id, modelId: "gemini-2.5-flash", turnId: "new-turn", startSeq: 3 });
+    store.appendEvent(thread.id, { type: "user.received", messageId: "new-message", runId: "new-run" });
+    store.appendEvent(thread.id, { type: "usage", runId: "new-run", usage: usage(3300, 700, 300),
+      delta: { modelId: "gemini-2.5-flash", uncachedInputTokens: 1000, outputTokens: 200, cacheReadTokens: 300, cacheWriteTokens: null, reportedCostUsd: null } });
+
+    const nav = settings.locator(".settings-nav-pages");
+    await nav.getByRole("button", { name: "Bruk", exact: true }).click();
+    await settings.getByRole("heading", { name: "Bruk", exact: true }).waitFor();
+    const periods = settings.getByRole("group", { name: "Periode" });
+    const tokens = settings.getByTestId("acp-usage-tokens");
+    await periods.getByRole("button", { name: "I dag", exact: true }).click();
+    await tokens.locator(".acp-usage-value").filter({ hasText: /^1\s500$/ }).waitFor();
+    await tokens.getByText(/Inn 1\s000 · Ut 200 · Hurtigbuffer 300/).waitFor();
+    await settings.getByTestId("acp-usage-value").locator(".acp-usage-value").filter({ hasText: "$0.0008" }).waitFor();
+    await settings.getByTestId("acp-usage-sessions").getByText("Meldinger mottatt av agenten: 1").waitFor();
+    assert.equal(await settings.getByTestId("acp-usage-reported").count(), 0);
+    await periods.getByRole("button", { name: "Totalt", exact: true }).click();
+    await tokens.locator(".acp-usage-value").filter({ hasText: /^4\s000$/ }).waitFor();
+    await settings.getByTestId("acp-usage-sessions").getByText("Meldinger mottatt av agenten: 2").waitFor();
+
+    const table = settings.getByTestId("acp-usage-table");
+    await table.getByRole("rowheader", { name: "Gemini fixture" }).waitFor();
+    const grouping = settings.getByRole("group", { name: "Grupper etter" });
+    await grouping.getByRole("button", { name: "Modell", exact: true }).click();
+    await table.getByRole("columnheader", { name: "Modell" }).waitFor();
+    await table.getByRole("rowheader", { name: "gemini-2.5-flash" }).waitFor();
+    await grouping.getByRole("button", { name: "Agent / leverandør", exact: true }).click();
+    await table.getByRole("rowheader", { name: "Gemini fixture" }).waitFor();
     assert.deepEqual(errors, []);
   } finally {
     await closeChrome(browser);

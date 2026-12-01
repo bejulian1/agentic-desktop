@@ -1,16 +1,67 @@
-import type { CustomAcpAgentConfig, Settings, Thread } from "../../../shared/protocol.ts";
+import type { CustomAcpAgentConfig, DriverListing, DriverSetupStage, ExternalUsageRange, Settings, Thread } from "../../../shared/protocol.ts";
 import { listCheckpoints } from "../agent/checkpoints.ts";
 import type { ApiDeps, RouteHandler } from "./api.ts";
 import { HttpError } from "../errors.ts";
 
 type Route = (method: string, spec: string, handler: RouteHandler) => void;
 
-export function driverRoutes(route: Route, { drivers, store, runner, publish }: ApiDeps, thread: (id: string) => Thread): void {
+const STAGES: readonly DriverSetupStage[] = ["cli", "auth", "ready"];
+const RANGES: readonly ExternalUsageRange[] = ["today", "7d", "30d", "all"];
+
+export function driverRoutes(route: Route, { drivers, driverSetup, store, runner, publish, settingsChanged }: ApiDeps & { settingsChanged: () => void }, thread: (id: string) => Thread): void {
   route("GET", "/api/drivers", () => drivers.listings());
   route("POST", "/api/drivers/discover", async () => {
     const available = await drivers.discoverAll({ force: true });
     publish({ type: "drivers.changed", drivers: available });
     return available;
+  });
+  route("GET", "/api/drivers/usage", ({ query }) => {
+    const range = query.get("range") ?? "7d";
+    if (!RANGES.includes(range as ExternalUsageRange)) throw new HttpError(400, "Ugyldig periode");
+    const report = store.externalUsage(range as ExternalUsageRange);
+    const names = new Map(drivers.listings().map(({ id, name }) => [id, name]));
+    for (const group of report.byDriver) group.name = names.get(group.key) ?? group.key;
+    return report;
+  });
+
+  const setup = () => {
+    if (!driverSetup) throw new HttpError(503, "Oppsett er ikke tilgjengelig.");
+    return driverSetup;
+  };
+  const listing = (id: string): DriverListing => {
+    const found = drivers.listings().find((driver) => driver.id === id);
+    if (!found || found.kind === "direct") throw new HttpError(404, "Fant ikke agenten");
+    return found;
+  };
+  route("POST", "/api/drivers/:id/probe", async ({ params, body }) => {
+    listing(params.id);
+    const stage = body?.stage ?? "ready";
+    if (!STAGES.includes(stage)) throw new HttpError(400, "Ugyldig steg");
+    await setup().probe(params.id, stage);
+    return listing(params.id);
+  });
+  route("POST", "/api/drivers/:id/install", async ({ params }) => {
+    listing(params.id);
+    const result = await setup().install(params.id);
+    return { ...result, driver: listing(params.id) };
+  });
+  route("POST", "/api/drivers/:id/setup-terminal", async ({ params, body }) => {
+    listing(params.id);
+    const action = body?.action ?? "login";
+    if (action !== "login" && action !== "install") throw new HttpError(400, "Ugyldig handling");
+    return setup().terminal(params.id, action);
+  });
+  route("POST", "/api/drivers/:id/activate", async ({ params }) => {
+    listing(params.id);
+    await setup().activate(params.id);
+    const enabled = store.settings().enabledExternalDrivers ?? [];
+    if (!enabled.includes(params.id)) {
+      store.updateSettings({ enabledExternalDrivers: [...enabled, params.id] });
+      settingsChanged();
+    }
+    publish({ type: "drivers.changed", drivers: drivers.available() });
+    runner.resumeDriver(params.id);
+    return listing(params.id);
   });
   route("GET", "/api/threads/:id/checkpoints", ({ params }) => listCheckpoints(store, thread(params.id).id));
   route("POST", "/api/threads/:id/checkpoints/:turnId/rewind", ({ params }) => runner.rewindCheckpoint(thread(params.id), params.turnId));

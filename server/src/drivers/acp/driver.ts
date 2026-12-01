@@ -1,11 +1,12 @@
 import { constants, realpathSync } from "node:fs";
-import { access, stat } from "node:fs/promises";
+import { access, mkdtemp, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import type { CustomAcpAgentConfig, DriverAvailability, DriverCapabilities, PermissionMode } from "../../../../shared/protocol.ts";
 import type { EnvScrub } from "../../env.ts";
 import { sanitizedChildEnv } from "../../rpc/jsonrpc-stdio.ts";
 import { managedHarnessFile } from "../../updates/npm-harness.ts";
-import type { AgentDriver, DriverEventSink, DriverTurnRequest } from "../types.ts";
+import type { AgentDriver, DriverEventSink, DriverTurnRequest, DriverVerification } from "../types.ts";
 import { AcpClient, type AcpMcpServer, type AcpPeerInfo } from "./client.ts";
 
 const DEFAULT_IDLE_TTL_MS = 10 * 60 * 1000;
@@ -14,6 +15,14 @@ export interface AcpAdapter extends CustomAcpAgentConfig {
   authHint?: string;
   /** Older names of the adapter's executable, tried after `command`. */
   fallbackCommands?: readonly string[];
+  /** The usage the adapter reports counts cached tokens inside inputTokens (OpenAI, Gemini). */
+  inputIncludesCache?: boolean;
+  /** false: session/new may open a login (Gemini), so setup only initializes the agent. */
+  verifySession?: boolean;
+  /** The CLI an adapter drives, passed to it in this variable once found (Codex: CODEX_PATH). */
+  cliPath?: { binary: string; env: string };
+  /** Arguments for an older CLI that only knows an experimental ACP flag (setup detects it). */
+  legacyArgs?: string[];
 }
 
 export interface AcpDriverOptions {
@@ -86,6 +95,7 @@ export class AcpAgentDriver implements AgentDriver {
   private readonly options: AcpDriverOptions;
   private closing?: Promise<void>;
   private peer: AcpPeerInfo = {};
+  private legacy = false;
 
   constructor(adapter: AcpAdapter, options: AcpDriverOptions) {
     this.adapter = adapter;
@@ -93,6 +103,10 @@ export class AcpAgentDriver implements AgentDriver {
   }
 
   get id(): string { return this.adapter.id; }
+  private get args(): string[] | undefined { return this.legacy && this.adapter.legacyArgs ? this.adapter.legacyArgs : this.adapter.args; }
+
+  /** Setup found a CLI that only lists the older ACP flag; the next process starts with it. */
+  useLegacyArgs(legacy: boolean): void { this.legacy = legacy; }
   get name(): string { return this.adapter.name; }
 
   async discover(signal: AbortSignal): Promise<DriverAvailability> {
@@ -158,9 +172,9 @@ export class AcpAgentDriver implements AgentDriver {
         if (!command) throw new Error("The configured ACP adapter executable is unavailable");
         signal.throwIfAborted();
         client = workspace.client = new AcpClient({
-          command, args: this.adapter.args, cwd: request.cwd, env: this.adapter.env, scrub,
+          command, args: this.args, cwd: request.cwd, env: await this.spawnEnv(command, env, signal), scrub,
           dataDir: this.options.dataDir, commandTimeoutMs: this.options.commandTimeoutMs,
-          onPeerInfo: (peer) => this.updatePeer(peer),
+          onPeerInfo: (peer) => this.updatePeer(peer), inputIncludesCache: this.adapter.inputIncludesCache,
         });
         await client.start(signal);
       }
@@ -194,6 +208,65 @@ export class AcpAgentDriver implements AgentDriver {
     }
   }
 
+  // A managed install keeps its CLI next to the adapter (setup installs both into one prefix).
+  private async spawnEnv(command: string, env: Record<string, string>, signal: AbortSignal): Promise<Record<string, string>> {
+    const extra: Record<string, string> = { ...this.adapter.env };
+    const home = this.options.harnessHome;
+    const managed = home && this.resolvedManaged(command, env, home);
+    if (managed) extra.PATH = [path.dirname(command), extra.PATH ?? env.PATH].filter(Boolean).join(path.delimiter);
+    const cli = this.adapter.cliPath;
+    if (cli && !extra[cli.env] && !env[cli.env]) {
+      const file = (managed ? await findExecutable(path.join(path.dirname(command), cli.binary), undefined, signal) : undefined) ??
+        (home ? await findExecutable(managedHarnessFile(cli.binary, home, env), undefined, signal) : undefined) ??
+        await findExecutable(cli.binary, env.PATH, signal);
+      if (file) extra[cli.env] = file;
+    }
+    return extra;
+  }
+
+  private resolvedManaged(command: string, env: Record<string, string>, home: string): boolean {
+    return [this.adapter.command, ...this.adapter.fallbackCommands ?? []].some((name) =>
+      !!name && !/[/\\\0]/.test(name) && managedHarnessFile(name, home, env) === command);
+  }
+
+  async verify(signal: AbortSignal): Promise<DriverVerification> {
+    const scrub = this.options.scrub();
+    const env = sanitizedChildEnv(this.adapter.env, scrub);
+    const command = (await this.resolveCommand(env, signal))?.file;
+    if (!command) return { ok: false, modelCount: 0, error: "The configured ACP adapter executable is unavailable" };
+    // A neutral folder: the check must not read or change a project.
+    const cwd = await mkdtemp(path.join(tmpdir(), "ad-acp-verify-"));
+    const client = new AcpClient({
+      command, args: this.args, cwd, env: await this.spawnEnv(command, env, signal), scrub,
+      dataDir: this.options.dataDir, commandTimeoutMs: this.options.commandTimeoutMs,
+      onPeerInfo: (peer) => this.updatePeer(peer), inputIncludesCache: this.adapter.inputIncludesCache,
+    });
+    const stop = () => void client.close().catch(() => undefined);
+    signal.addEventListener("abort", stop, { once: true });
+    try {
+      await client.start(signal);
+      const result = await client.verify(cwd, signal, this.adapter.verifySession !== false);
+      const modelCount = result.models || (this.peer.models?.length ?? 0);
+      if (result.needsAuth) return { ok: false, modelCount: 0, version: this.peer.version ?? null, needsAuth: true };
+      if (this.adapter.verifySession !== false) this.updatePeer({ authState: "ready" });
+      return { ok: true, modelCount, version: this.peer.version ?? null };
+    } catch (error) {
+      signal.throwIfAborted();
+      return { ok: false, modelCount: 0, version: this.peer.version ?? null, error: (error as Error).message.slice(0, 500) };
+    } finally {
+      signal.removeEventListener("abort", stop);
+      await client.close().catch(() => undefined);
+      await rm(cwd, { recursive: true, force: true });
+    }
+  }
+
+  clearAuthState(): void {
+    if (this.peer.authState !== "needs-auth") return;
+    const { authState: _, ...peer } = this.peer;
+    this.peer = peer;
+    this.options.availabilityChanged?.();
+  }
+
   private updatePeer(update: AcpPeerInfo): void {
     const peer = { ...this.peer, ...update, capabilities: { ...this.peer.capabilities, ...update.capabilities } };
     if (JSON.stringify(peer) === JSON.stringify(this.peer)) return;
@@ -225,6 +298,12 @@ export class AcpAgentDriver implements AgentDriver {
   }
 
   close(): Promise<void> { return this.closeAll(); }
+
+  /** Retires every adapter process without a waiting turn; the next turn starts the updated one. */
+  async closeIdleSessions(): Promise<void> {
+    await Promise.all([...this.workspaces].filter(([, workspace]) => !workspace.pending)
+      .map(([cwd, workspace]) => this.retire(cwd, workspace)));
+  }
 
   closeAll(): Promise<void> {
     this.closing ??= (async () => {

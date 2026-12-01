@@ -399,11 +399,81 @@ export interface DriverAvailability {
   capabilities: DriverCapabilities;
   checkedAt: number;
   error?: string;
+  /** The three setup steps of a built-in harness (Innstillinger → Agenter & motorer). */
+  setup?: DriverSetupStatus;
 }
 
 export type DriverListing = Pick<DriverAvailability, "id" | "kind" | "name" | "description" | "capabilities"> & {
   availability: DriverAvailability | null;
+  setup?: DriverSetupStatus;
 };
+
+export type DriverSetupStage = "cli" | "auth" | "ready";
+export type DriverSetupStep = 1 | 2 | 3;
+export type DriverSetupAuthState = "authenticated" | "configured" | "needs-auth" | "not-required" | "unknown";
+
+export interface DriverSetupBinary {
+  name: string;
+  installed: boolean;
+  version?: string | null;
+  source?: "managed" | "path";
+}
+
+export interface DriverSetupStatus {
+  /** Built-in harnesses have a fixed install and login plan; other agents only report their state. */
+  guided: boolean;
+  cli: { ok: boolean; binaries: DriverSetupBinary[]; installCommand: string; canManagedInstall: boolean; installing?: boolean; error?: string };
+  auth: { state: DriverSetupAuthState; loginCommand: string; detail?: string; checkedAt?: number | null; error?: string };
+  probe: { ok: boolean; checkedAt?: number | null; modelCount: number; version?: string | null; error?: string };
+  /** The first step that has not passed; null when the agent is set up and activated. */
+  nextStep: DriverSetupStep | null;
+}
+
+/** One turn's tokens as an external agent reported them, split the way API prices are. */
+export interface DriverUsageDelta {
+  modelId: string | null;
+  modelProvider?: string;
+  uncachedInputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number | null;
+  cacheWriteTokens: number | null;
+  /** 0 is a reported zero; null means the agent reported no cost. */
+  reportedCostUsd: number | null;
+  reportedCostKind?: "provider" | "cli-estimate";
+}
+
+export type ExternalUsageRange = "today" | "7d" | "30d" | "all";
+
+export interface ExternalUsageTotals {
+  totalTokens: number;
+  uncachedInputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  sessions: number;
+  turns: number;
+  messages: number;
+  /** Standard text API prices for the priced tokens; null when no token could be priced. */
+  apiEquivalentUsd: number | null;
+  /** Share of the tokens with a known price, 0..1 (1 when there are no tokens). */
+  pricedTokenShare: number;
+  unpricedTokens: number;
+  reportedCostUsd: number | null;
+  reportedCostKind: "provider" | "cli-estimate" | "mixed" | null;
+}
+
+export interface ExternalUsageGroup extends ExternalUsageTotals {
+  key: string;
+  name: string;
+}
+
+export interface ExternalUsageReport {
+  range: ExternalUsageRange;
+  pricingVersion: string;
+  summary: ExternalUsageTotals;
+  byDriver: ExternalUsageGroup[];
+  byModel: ExternalUsageGroup[];
+}
 
 export interface TurnCheckpoint {
   turnId: string;
@@ -1150,7 +1220,8 @@ export type ThreadEvent =
   | { type: "turn.changes"; runId: string; turnId: string; files: ChangedFile[] }
   | { type: "turn.reverted"; turnId: string }
   | { type: "context.compacted"; runId: string; beforeTokens: number; afterTokens: number }
-  | { type: "usage"; runId: string; usage: Usage }
+  // delta: an external agent's own split of this step, for Bruk (ACP / Pi). usage stays the thread total.
+  | { type: "usage"; runId: string; usage: Usage; delta?: DriverUsageDelta }
   | { type: "pr-watch.activity"; activity: PrWatchActivity }
   // The provider said wait (429, 5xx): the run tries again after waitMs. attempt counts from 1.
   | { type: "run.retrying"; runId: string; attempt: number; maxAttempts: number; waitMs: number; reason: string }

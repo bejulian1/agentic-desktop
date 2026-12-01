@@ -13,6 +13,7 @@ import type { PromptCompletions } from "../prompt-completion.ts";
 import { cleanContextText, lookupModelContextLocation, modelContextPatch, type ModelContextLookup } from "../model-context.ts";
 import { GitWorkspace } from "../git-workspace.ts";
 import { driverRoutes, workspaceSettings } from "./driver-routes.ts";
+import type { DriverSetup } from "../drivers/setup.ts";
 import type { DriverRegistry } from "../drivers/registry.ts";
 import { gitWorkspaceRoutes } from "./git-workspace-routes.ts";
 import { cleanName } from "../names.ts";
@@ -128,6 +129,7 @@ export const HANDLED = Symbol("handled");
 
 export interface ApiDeps {
   drivers: DriverRegistry;
+  driverSetup?: DriverSetup; // the three setup steps of the built-in agents (drivers/setup.ts)
   github: GitHub;
   prGuides: PrReviewGuides;
   prWatches: PrWatches;
@@ -467,7 +469,7 @@ export class Api {
     this.route("DELETE","/api/ui-mods/library/:id",({params})=>this.deps.uiMods?.remove(params.id));
     this.route("POST","/api/ui-mods/threads/:id/consent",({params,body})=>{if(typeof body.allowed!=="boolean")throw new HttpError(400,"Bruk true/false.");this.deps.uiMods?.consent(params.id,body.allowed);return this.deps.uiMods?.snapshot();});
     this.route("PUT","/api/ui-mods/threads/:id",({params,body})=>{if(body.modId!==null&&typeof body.modId!=="string")throw new HttpError(400,"Velg et tema eller standard.");return this.deps.uiMods?.select(params.id,body.modId);});
-    driverRoutes((method, spec, handler) => this.route(method, spec, handler), this.deps, (id) => this.thread(id));
+    driverRoutes((method, spec, handler) => this.route(method, spec, handler), { ...this.deps, settingsChanged: () => this.settingsChanged() }, (id) => this.thread(id));
     if (this.deps.mcp) mcpRoutes((method, spec, handler) => this.route(method, spec, handler), this.deps.mcp);
     if (this.deps.hooks) hooksRoutes((method, spec, handler) => this.route(method, spec, handler), this.deps.hooks);
     this.route("GET", "/api/chat-workspace/status", () => this.deps.chatWorkspace?.status() ?? {available:false, reason:"Python er ikke tilgjengelig."});

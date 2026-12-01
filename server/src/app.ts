@@ -15,6 +15,7 @@ import { EventLog } from "./agent/events.ts";
 import { Runner, type RunnerDeps } from "./agent/runner.ts";
 import { AcpCatalog, forwardableMcp } from "./drivers/acp/catalog.ts";
 import { DirectApiDriver } from "./drivers/direct.ts";
+import { DriverSetup } from "./drivers/setup.ts";
 import { DriverRegistry } from "./drivers/registry.ts";
 import { PiAgentDriver, type PiAgentDriverOptions } from "./drivers/pi/driver.ts";
 import { TaskBoard } from "./agent/tasks.ts";
@@ -79,6 +80,8 @@ export interface AppOptions extends Partial<Config> {
   modelContextLookup?: ModelContextLookup; // dependency injection for isolated tests
   prWatchIntervalMs?: number;
   piDriver?: Omit<PiAgentDriverOptions, "scrub">;
+  // ONLY FOR TESTS: the environment (PATH, HOME) the agent setup steps look for CLIs in.
+  driverSetupEnv?: () => NodeJS.ProcessEnv;
 }
 
 export interface App {
@@ -90,6 +93,7 @@ export interface App {
   store: Store;
   runner: Runner;
   drivers: DriverRegistry;
+  driverSetup: DriverSetup;
   updates: UpdateRegistry;
   browser: BrowserManager;
   web: WebBrowser;
@@ -184,6 +188,8 @@ async function startAppWithClaim(
     }
     if (message.type === "settings.changed" && acp?.update(message.settings.customAcpAgents)) void refreshDrivers();
     hub.broadcast(message);
+    // Activation is part of each agent's setup steps, so the drivers' state follows the settings.
+    if (message.type === "settings.changed") hub.broadcast({ type: "drivers.changed", drivers: drivers.available() });
     if (message.type === "thread.deleted") hub.broadcast({ type: "pr-watch.changed", watches: store.prWatches() });
   };
   const threadChanged = (threadId: string) => {
@@ -330,6 +336,18 @@ async function startAppWithClaim(
     drivers,
   );
   onFail(() => updates.close());
+  const harnessEnv = () => ({ ...env(), HOME: harnessHome });
+  const driverSetup = new DriverSetup({
+    drivers, store, terminals,
+    harness: { home: harnessHome, env: options.driverSetupEnv ?? harnessEnv, secrets: knownSecrets },
+    updating: (driverId) => updates.isUpdating(driverId),
+    changed: (driverId) => {
+      publish({ type: "drivers.changed", drivers: drivers.available() });
+      if (driverSetup.blockedStep(driverId) === null) runner.resumeDriver(driverId);
+    },
+  });
+  drivers.setupStatus = (driver, availability) => driverSetup.status(driver, availability);
+  onFail(() => driverSetup.close());
 
   const prWatches = new PrWatches({
     store, web: github.web, intervalMs: options.prWatchIntervalMs,
@@ -352,7 +370,8 @@ async function startAppWithClaim(
   onFail(() => prGuides.close());
   const runner = new Runner({
     drivers,
-    harnessUpdating: (driverId) => updates.isUpdating(driverId),
+    harnessUpdating: (driverId) => updates.isUpdating(driverId) || driverSetup.isInstalling(driverId),
+    setupBlocked: (driverId) => driverSetup.blockedStep(driverId),
     checkpointCreated: (checkpoint) => publish({ type: "checkpoint.created", checkpoint }),
     github,
     prWatches,
@@ -432,9 +451,10 @@ async function startAppWithClaim(
   });
   onFail(() => hub.close());
   updates.register(new AppReleaseProvider(config.webDist));
-  registerHarnessUpdates(updates, { home: harnessHome, env: () => ({ ...env(), HOME: harnessHome }), secrets: knownSecrets });
+  registerHarnessUpdates(updates, { home: harnessHome, env: harnessEnv, secrets: knownSecrets });
   api = new Api({
     drivers,
+    driverSetup,
     github,
     prWatches,
     prGuides,
@@ -568,6 +588,7 @@ async function startAppWithClaim(
       await cleanup(() => servers.close());
       await cleanup(() => hooks.close());
       await cleanup(() => runner.shutdown());
+      await cleanup(() => driverSetup.close());
       await cleanup(() => drivers.closeAll());
       await cleanup(() => acpCatalog.close());
       await cleanup(() => mcp.close());
@@ -608,6 +629,7 @@ async function startAppWithClaim(
     store,
     runner,
     drivers,
+    driverSetup,
     updates,
     browser,
     web,

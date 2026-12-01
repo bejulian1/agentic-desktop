@@ -183,8 +183,18 @@ export class PiTurn {
     const outputTokens = finite(usage.output) ?? 0;
     const total = finite(usage.totalTokens) ?? inputTokens + outputTokens;
     if (total > 0) this.context = total;
-    this.sink.onUsage({ inputTokens, outputTokens, cachedInputTokens, contextTokens: this.context ?? 0,
-      costUsd: finite(record(usage.cost)?.total) ?? null });
+    const cost = finite(record(usage.cost)?.total) ?? null;
+    const name = (value: unknown) => typeof value === "string" && value ? value : undefined;
+    const provider = name(message.provider);
+    const model = name(message.model);
+    this.sink.onUsage({ inputTokens, outputTokens, cachedInputTokens, contextTokens: this.context ?? 0, costUsd: cost }, {
+      modelId: model ? (provider ? `${provider}/${model}` : model) : null,
+      ...(provider && { modelProvider: provider }),
+      uncachedInputTokens: finite(usage.input) ?? 0, outputTokens,
+      cacheReadTokens: finite(usage.cacheRead) ?? null, cacheWriteTokens: finite(usage.cacheWrite) ?? null,
+      // Pi prices the tokens from its own model catalog; the provider did not bill this amount.
+      reportedCostUsd: cost, ...(cost !== null && { reportedCostKind: "cli-estimate" as const }),
+    });
   }
 
   private tool(event: PiRecord): void {

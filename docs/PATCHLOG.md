@@ -15,6 +15,8 @@ Endringer under utvikling.
 - **Verktøy i Kode.** Agenten kan bruke GitHub-verktøy ut fra valgt tilgang og bruke nettsøk og sideoppslag. Hjelpetråder kan jobbe i et eget Git-arbeidstre eller bruke skrivebeskyttet planmodus. Private forespørsler leverer verdier i midlertidige filer for den aktive kjøringen.
 - **Prosjektskript og oppdateringer.** Lagre skript til bruk fra topplinjen, ved opprettelse av prosjektarbeidstre eller når siste tråd ferdigstilles. Oppdateringssjekken finnes under Innstillinger → Generelt.
 - **Nettleserpanelet.** Siden beholder skalaen når panelet endrer størrelse, og forsinkede navigasjonsfeil erstatter ikke en side som allerede er lastet.
+- **Oppsett av agenter i tre steg (ACP & Pi).** Under Innstillinger → Agenter & motorer har Claude Code, Codex, Gemini CLI, OpenCode og Pi et oppsett med stegene Installer CLI, Logg inn / autentiser og Test og aktiver. CLI-en kan installeres i appens egen mappe eller med en kopierbar kommando, innloggingen kjører i en terminal inne i Innstillinger, og testen starter agenten uten samtale. Modellvelgeren viser hvilket steg en agent mangler og åpner oppsettet der.
+- **Bruk (ACP & Pi).** En egen fane viser tokens, økter og meldinger for eksterne agenter i dag, siste 7 eller 30 dager eller totalt, fordelt på agent eller modell. API-ekvivalent verdi er hva tokenene ville kostet med standard API-priser, med prisversjon og andel tokens med kjent pris. Kostnad som agenten selv rapporterer, vises for seg.
 
 ## 1.4.0: Enkel Kode-fokus, justerbar terminalskuff nederst, fargede prosjektikoner, tolinjers Kode-rader, tråd-innboks og `/grill-me` (25. november 2026, bygg 86)
 
