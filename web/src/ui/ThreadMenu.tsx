@@ -71,6 +71,7 @@ export function threadMenuEntries(thread: Thread, startRename: () => void): Menu
     { label: thread.pinned ? t("Løsne") : t("Fest"), icon: IconPin, keys: "thread.pin", run: () => setPinned(thread, !thread.pinned) },
     ...(!thread.temporary ? [{ label: finished().includes(thread.id) ? t("Merk som lest") : t("Merk som ulest"), icon: IconEye, keys: "thread.unread", run: () => finished().includes(thread.id) ? markSeen(thread.id, true) : markUnread(thread.id) } as MenuEntry] : []),
     ...moveEntries(thread),
+    ...(thread.projectId && !thread.worktreePath && !thread.running ? [{ label: t("Flytt tråd til nytt Git-arbeidstre…"), icon: IconBranch, run: () => import("./WorktreeHandoffDialog").then(m => m.openWorktreeHandoff(thread)) }] : []),
     ...sectionEntries(thread),
     "sep",
     { label: t("Ny sidechat"), icon: IconPlusCircle, keys: "thread.side", run: () => sideChat(thread), title: t("En ny tråd i samme prosjekt, med en lenke tilbake hit") },

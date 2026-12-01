@@ -896,6 +896,10 @@ export class Store {
     return threadId;
   }
 
+  moveCodeThread(id: string, projectId: string): void {
+    this.q("UPDATE threads SET project_id = ? WHERE id = ? AND mode = 'code'").run(projectId, id);
+  }
+
   updateThread(id: string, patch: ThreadPatch): void {
     if (patch.title !== undefined) this.q("UPDATE threads SET title = ? WHERE id = ?").run(patch.title, id);
     if (patch.archived !== undefined) {

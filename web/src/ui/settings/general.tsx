@@ -10,7 +10,8 @@ import { get, patch } from "../../lib/api";
 import { desktop, type CloseBehavior } from "../../lib/desktop";
 import { app, deleteThread, effectiveProjectOrder, report, setApp, setProjectSort, setSettingsOpen, toast } from "../../state/app";
 import { restoreMany } from "../../state/archive";
-import { allowNotifications, chime } from "../../state/look";
+import { playChime, prepareSound } from "../../lib/sound";
+import { allowNotifications } from "../../state/look";
 import { isAcpWorkspace, saveWorkspaceSettings } from "../../state/workspace-kind";
 import { openWelcome } from "../../state/welcome";
 import { confirmDialog } from "../dialogs";
@@ -65,11 +66,12 @@ export function StartScreenPreference() {
 }
 
 export function General() {
+  const soundLevel = () => app.settings.soundChime ?? (threadNotificationsOf(app.settings) === "sound" ? "clear" : "off");
   const notifyChoice = async (value: ThreadNotifications) => {
     if (value !== "off" && !(await allowNotifications())) {
       toast(t("Nettleseren tillater ikke varsler for denne siden. Varsler kan slås på i nettleserens innstillinger for nettstedet."), "info");
     }
-    save({ threadNotifications: value });
+    save({ threadNotifications: value, ...(value === "sound" && app.settings.soundChime === "off" ? { soundChime: "clear" } : {}) });
   };
   return (
     <Page title={t("Generelt")}>
@@ -99,9 +101,16 @@ export function General() {
         </Row>
       </Group>
       <Group title={t("Varsler")}>
+        <Row label={t("Lydvarsler")}>
+          <Segmented<"off" | "subtle" | "clear"> label={t("Lydvarsler")} value={soundLevel()}
+            options={[{ value: "off", label: t("Av") }, { value: "subtle", label: t("Dempet") }, { value: "clear", label: t("Tydelig") }]}
+            onChange={soundChime => {
+              if (soundChime !== "off") prepareSound();
+              save({ soundChime, ...(soundChime === "off" && threadNotificationsOf(app.settings) === "sound" ? { threadNotifications: "notify" } : {}) });
+            }} />
+          <button type="button" class="btn btn-small try-sound" title={t("Spill av lyden nå")} onClick={() => playChime("done", soundLevel() === "clear" ? "clear" : "subtle")}><IconPlay size={12} />{t("Test lyd")}</button>
+        </Row>
         <Row label={t("Trådvarsler")} text={t("Varsle når en tråd er ferdig, feiler eller trenger svar eller godkjenning.")}>
-          <button type="button" class="btn btn-small try-sound" title={t("Spill av lyden nå")} onClick={() => chime()}><IconPlay size={12} />{t("Prøv")}</button>
-          <span class="setting-control-sep" aria-hidden="true" />
           <Choice<ThreadNotifications>
             label={t("Trådvarsler")}
             value={threadNotificationsOf(app.settings)}
