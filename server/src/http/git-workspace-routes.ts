@@ -26,9 +26,6 @@ export function gitWorkspaceRoutes(route:Route,deps:ApiDeps,git:GitWorkspace,pro
   }
   return git.gitDiff(workspace,scope,query.get('base')??undefined);
  });
- route('POST','/api/projects/:id/git/branch',async({params,body})=>{
-  const state=await git.switchBranch(project(params.id),{branch:body.branch,create:body.create===true,base:body.base});changed(state.root);return state;
- });
  route('POST','/api/projects/:id/git/worktrees',async({params,body})=>{
   const source=project(params.id);
   const result=await git.createWorktree(source,{branch:body.branch,path:body.path,base:body.base,existing:body.existing===true});

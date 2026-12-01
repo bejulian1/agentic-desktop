@@ -1,5 +1,5 @@
 import { localizedFormat, plural, t } from "../lib/i18n";
-import { createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, Show, type JSX } from "solid-js";
 import { get, post } from "../lib/api";
 import { diffLines, hunks, lineChangeCounts } from "../lib/diff";
 import type { ChangedFile, DiffLayout, DiffScope, GitDiffResponse, InlineDiffComment, SummaryTurnChanges, TurnCheckpoint, TurnDiff } from "../../../shared/protocol";
@@ -16,9 +16,21 @@ import { connection, on as onMessage, onOpen } from "../lib/socket";
 import { FileChangeCounts } from "../ui/FileChangeCounts";
 import { DiffBlock } from "../ui/DiffBlock";
 import { confirmDialog } from "../ui/dialogs";
+import { createGitActions, GitActionBar, GitBranchPill, GitFileActions, GitStatusFiles } from "./GitActionBar";
 
 const LINE_LIMIT = 1500;
 const SCOPES: DiffScope[] = ["turn", "working", "branch"];
+
+function sameGitDiff(previous: GitDiffResponse | undefined, next: GitDiffResponse): boolean {
+  if (!previous || previous.scope !== next.scope || previous.isGitRepo !== next.isGitRepo ||
+    previous.baseRef !== next.baseRef || previous.headRef !== next.headRef || previous.truncated !== next.truncated ||
+    previous.files.length !== next.files.length) return false;
+  return next.files.every((file, index) => {
+    const prior = previous.files[index];
+    return Object.keys(file).length === Object.keys(prior).length &&
+      (Object.keys(file) as Array<keyof typeof file>).every(key => file[key] === prior[key]);
+  });
+}
 type DisplayFile = Omit<TurnDiff["files"][number], "change"> & {
   change: ChangedFile["change"] | "renamed";
   oldPath?: string;
@@ -33,6 +45,7 @@ function FileDiff(props: {
   projectId: string | null;
   reviewContext: string;
   draftKey: string;
+  gitActions?: JSX.Element;
 }) {
   const [limit, setLimit] = createSignal(LINE_LIMIT);
   const [expanded, setExpanded] = createSignal((app.settings.diffFileState ?? "expanded") !== "collapsed");
@@ -99,6 +112,7 @@ function FileDiff(props: {
         </button>
         <span class="diff-kind">{props.file.change === "added" ? t("ny") : props.file.change === "deleted" ? t("slettet") : props.file.change === "renamed" ? t("omdøpt") : t("endret")}</span>
         <Show when={!props.file.tooLarge}><FileChangeCounts file={counts()} /></Show>
+        {props.gitActions}
         <Show when={props.file.change !== "deleted" && props.projectId}>
           <button type="button" class="icon-button diff-open" title={props.turnId ? t("Åpne filen i mini-editoren, med endringene") : t("Åpne {path} i mini-editoren", { path: props.file.path })} aria-label={t("Åpne {path} i mini-editoren", { path: props.file.path })} onPointerEnter={preloadMiniEditor} onClick={(e) => {
             openMiniEditor({ kind: "file", projectId: props.projectId!, path: props.file.path, threadId: props.threadId, turnId: props.turnId, source: e.currentTarget });
@@ -255,13 +269,21 @@ export default function ChangesPanel(props: { threadId: () => string | null; pro
 
   const [gitRevision, setGitRevision] = createSignal(0);
   const refreshGit = () => setGitRevision((revision) => revision + 1);
+  const worktreePath = () => app.threads[props.threadId() ?? ""]?.worktreePath ?? "";
+  const workspaceKey = () => JSON.stringify([projectId(), props.threadId(), worktreePath()]);
+  const git = createGitActions({
+    projectId, threadId: props.threadId, workspaceKey, enabled: () => activeScope() !== "turn",
+    revision: gitRevision, refresh: refreshGit,
+  });
   const [gitDiff, setGitDiff] = createSignal<GitDiffResponse>();
   const [gitError, setGitError] = createSignal("");
   const [gitLoading, setGitLoading] = createSignal(false);
+  let diffContext = "";
   createEffect(() => {
     const id = projectId(), view = activeScope();
     gitRevision();
-    setGitDiff(undefined);
+    const key = JSON.stringify([workspaceKey(), view]);
+    if (key !== diffContext) { diffContext = key; setGitDiff(undefined); }
     setGitError("");
     setGitLoading(Boolean(id && view !== "turn"));
     if (!id || view === "turn") return;
@@ -269,9 +291,9 @@ export default function ChangesPanel(props: { threadId: () => string | null; pro
     onCleanup(() => { active = false; });
     const query = new URLSearchParams({ scope: view });
     const threadId = props.threadId();
-    if (threadId && app.threads[threadId]?.worktreePath) query.set("threadId", threadId);
+    if (threadId && worktreePath()) query.set("threadId", threadId);
     void get<GitDiffResponse>(`/api/projects/${id}/git/diff?${query}`).then((response) => {
-      if (active) setGitDiff(response);
+      if (active) setGitDiff(previous => sameGitDiff(previous, response) ? previous : response);
     }).catch((error: Error) => {
       if (active) setGitError(error.message);
     }).finally(() => {
@@ -408,36 +430,42 @@ export default function ChangesPanel(props: { threadId: () => string | null; pro
       </Show>
       <Show when={activeScope() === "turn"} fallback={
         <>
-          <Show when={gitDiff()?.isGitRepo}>
+          <Show when={gitDiff()?.isGitRepo || git.status()?.isGitRepo}>
             <div class="turn-actions">
               {toolbar()}
               <Show when={gitDiff()?.baseRef} keyed>{(base) =>
                 <span class="diff-base" title={base}>{t("Basisgren: {branch}", { branch: base })}</span>
               }</Show>
+              <Show when={git.status()?.isGitRepo}><GitBranchPill git={git} /></Show>
             </div>
           </Show>
+          <Show when={git.statusError() && !gitError()}><div class="file-note" role="status">{git.statusError()}</div></Show>
           <div class="diff-view" aria-busy={gitLoading()}>
-            <Show when={gitLoading()}><div class="panel-empty" role="status">{t("Henter endringene…")}</div></Show>
+            <Show when={gitLoading() && !gitDiff()}><div class="panel-empty" role="status">{t("Henter endringene…")}</div></Show>
             <Show when={gitError()}><div class="panel-empty" role="status">{gitError()}</div></Show>
             <Show when={gitDiff()} keyed>{(response) => (
               <>
                 <Show when={response.truncated}>
                   <div class="file-note" role="status">{t("Viser bare en del av diffen fordi den er for stor.")}</div>
                 </Show>
-                <Show when={response.files.length} fallback={<div class="panel-empty" role="status">{
-                  !response.isGitRepo ? t("Prosjektmappen er ikke et Git-repo.")
-                    : response.scope === "branch" && !response.baseRef ? t("Fant ingen basisgren å sammenligne med.")
-                      : t("Ingen endringer")
-                }</div>}>
-                  <For each={response.files}>{(file) => {
-                    const display: DisplayFile = { ...file, change: file.status ?? "modified", additions: file.added, deletions: file.removed, countsExact: true };
-                    return <FileDiff file={display} scope={response.scope} threadId={props.threadId()} projectId={projectId()}
-                      reviewContext={response.scope === "working" ? "working" : `branch:${response.baseRef}`} draftKey={draftKey()} />;
-                  }}</For>
+                <Show when={!response.files.length && (response.scope === "branch" || !git.status()?.files.length)}>
+                  <div class="panel-empty" role="status">{
+                    !response.isGitRepo ? t("Prosjektmappen er ikke et Git-repo.")
+                      : response.scope === "branch" && !response.baseRef ? t("Fant ingen basisgren å sammenligne med.")
+                        : t("Ingen endringer")
+                  }</div>
                 </Show>
+                <GitStatusFiles git={git} diffPaths={new Set(response.files.map(file => file.path))} />
+                <For each={response.files}>{(file) => {
+                  const display: DisplayFile = { ...file, change: file.status ?? "modified", additions: file.added, deletions: file.removed, countsExact: true };
+                  return <FileDiff file={display} scope={response.scope} threadId={props.threadId()} projectId={projectId()}
+                    reviewContext={response.scope === "working" ? "working" : `branch:${response.baseRef}`} draftKey={draftKey()}
+                    gitActions={<GitFileActions git={git} path={file.path} />} />;
+                }}</For>
               </>
             )}</Show>
           </div>
+          <Show when={git.status()?.isGitRepo}><GitActionBar git={git} /></Show>
         </>
       }>
         <p class="changes-note">{t("Endringer fra kommandoer fanges ikke. Her vises bare det filverktøyene gjorde.")}</p>

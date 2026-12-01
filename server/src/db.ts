@@ -867,6 +867,11 @@ export class Store {
     return this.thread(id)!;
   }
 
+  updateWorktreeBranch(worktreePath: string, branch: string): string[] {
+    return (this.q("UPDATE threads SET worktree_branch = ? WHERE worktree_path = ? AND worktree_branch IS NOT ? RETURNING id")
+      .all(branch, worktreePath, branch) as Array<{ id: string }>).map(row => row.id);
+  }
+
   hasImportedSession(source: HistorySource, session: string): boolean {
     return !!this.q("SELECT 1 FROM threads WHERE import_source = ? AND import_session = ?").get(source, session);
   }
