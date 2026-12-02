@@ -6,7 +6,7 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Sh
 import type { Accessor } from "solid-js";
 import { ApiError, del, get, patch, post } from "../lib/api";
 import { on as onSocket, onOpen } from "../lib/socket";
-import type { Attachment, AttachmentRef, BusyMessages, CommandInfo, ContextUsage, MentionItem, QueueSnapshot, ReasoningEffort, Thread } from "../../../shared/protocol";
+import type { AcpSlashCommand, Attachment, AttachmentRef, BusyMessages, CommandInfo, ContextUsage, MentionItem, QueueSnapshot, ReasoningEffort, Thread } from "../../../shared/protocol";
 import { CHAT_PERSONALITIES, chatPersonalityId, EFFORT_STEPS, effortSteps, MAX_ATTACHMENTS, MAX_IMAGE_BYTES, MAX_TEXT_UPLOAD_BYTES, PERSONALITIES } from "../../../shared/protocol";
 import { composerLarge, composerSimple } from "../state/workspace-look";
 import { untitled } from "../state/app";
@@ -60,6 +60,9 @@ import { openArtifacts } from "../state/artifacts";
 import { startTemporaryChat } from "./ChatTools";
 import { BtwPanel, createBtwController } from "./BtwPanel";
 import { AcpComposerStatus } from "./AcpComposerStatus";
+import { AcpModeChip } from "./AcpModeChip";
+import { rankAgentCommands } from "./acp-commands";
+import { acpSession } from "../state/acp-session";
 import { AcpPlanCard } from "./AcpPlanCard";
 import { AcpQueueHint } from "./AcpQueueHint";
 import { AcpSessionBanner } from "./AcpSessionBanner";
@@ -69,6 +72,7 @@ export { deliverToComposer, type ComposerDelivery } from "../state/composer-deli
 export { openProjectPicker } from "../state/project-picker";
 
 type Menu =
+  | { kind: "agent-command"; query: string; start: number; end: number }
   | { kind: "command"; query: string; start: number; end: number }
   | { kind: "skill"; query: string; start: number; end: number }
   | { kind: "mention"; query: string; start: number; end: number }
@@ -158,6 +162,7 @@ const drafts = new Map<string, string>();
 const draftParts = new Map<string, { chips: Chip[]; skill: string | null }>();
 const draftOwners = new Map<string, symbol>();
 const draftRestorers = new Map<string, (key: string, draft: Draft) => void>();
+const [agentCommandCache, setAgentCommandCache] = createSignal(new Map<string, { commands: AcpSlashCommand[]; updatedAt: number }>());
 
 function mergeDraft(current: Draft, failed: Draft): Draft {
   if (!current.text && !current.chips.length && !current.skill) return failed;
@@ -595,6 +600,18 @@ export function Composer(props: {
   });
   const acp = () => thread() ? threadWorkspaceKind(thread()!) === "acp" : isAcpWorkspace();
   const engineId = () => thread()?.engineId ?? (acp() ? preferredExternal()?.engineId : undefined);
+  const agentSession = createMemo(() => acpSession(props.threadId()));
+  const agentCommands = () => agentSession()?.commands ?? agentCommandCache().get(engineId() ?? "")?.commands ?? [];
+  createEffect(() => {
+    const state = agentSession();
+    if (!state?.commands.length) return;
+    const { engineId, commands, updatedAt } = state;
+    setAgentCommandCache((cache) => {
+      const known = cache.get(engineId);
+      if (known && known.updatedAt > updatedAt) return cache;
+      return new Map(cache).set(engineId, { commands, updatedAt });
+    });
+  });
   const agent = () => driverFor(engineId());
   const manageAgents = () => {
     setModelOpen(false);
@@ -886,6 +903,13 @@ export function Composer(props: {
   const insertTrigger = (char: string) => {
     setAttachOpen(false);
     textarea.focus();
+    if (char === "/" && acp()) {
+      const value = textarea.value;
+      if (!value.startsWith("/")) textarea.setRangeText(value && !/^\s/.test(value) ? "/ " : "/", 0, 0);
+      textarea.setSelectionRange(1, 1);
+      onInput();
+      return;
+    }
     const before = textarea.value.slice(0, textarea.selectionStart);
     const text = char === "!" ? "!" : before && !/\s$/.test(before) ? ` ${char}` : char;
     if (char === "!") textarea.setRangeText("!", 0, 0, "end");
@@ -942,8 +966,10 @@ export function Composer(props: {
     if (!match) return closeMenu();
     const query = match[2];
     const start = caret - query.length - 1;
-    const kind = match[1] === "/" ? "command" : match[1] === "$" ? "skill" : "mention";
-    if (kind !== "mention" && (acp() || query.includes("/"))) return closeMenu();
+    const kind = match[1] === "/" ? (acp() ? "agent-command" : "command") : match[1] === "$" ? "skill" : "mention";
+    if (kind !== "mention" && query.includes("/")) return closeMenu();
+    if (kind === "agent-command" && start !== 0) return closeMenu();
+    if (kind === "skill" && acp()) return closeMenu();
     if (kind === "command" && value.slice(0, start).trim()) return closeMenu();
     if (kind === "mention" && !props.projectId) return closeMenu();
     const previous = menu();
@@ -958,7 +984,7 @@ export function Composer(props: {
       loadMentions(query);
     }
     else if (kind !== "mention") mentionRequest += 1;
-    if (kind !== "mention" && !commands().length) loadCommands();
+    if ((kind === "command" || kind === "skill") && !commands().length) loadCommands();
   };
 
   const exactCommandRestriction = (query: string) => {
@@ -979,13 +1005,25 @@ export function Composer(props: {
     }).sort((a, b) => a.score - b.score).map(item => item.command);
   });
 
+  const agentCommandItems = createMemo(() => {
+    const current = menu();
+    return current?.kind === "agent-command" ? rankAgentCommands(agentCommands(), current.query, current.start === 0) : [];
+  });
+  const agentCommandHint = createMemo(() => {
+    completionRevision();
+    if (!acp() || !hasText() || !textarea) return;
+    const name = /^\/([^\s]+)[ \t]+$/.exec(textarea.value)?.[1];
+    return name ? agentCommands().find((item) => item.name === name)?.hint : undefined;
+  });
+
   const itemCount = () => {
     const current = menu();
+    if (current?.kind === "agent-command") return agentCommandItems().length;
     if (current?.kind === "command" || current?.kind === "skill") return commandItems().length;
     if (current?.kind === "mention") return mentions().length;
     return 0;
   };
-  const hasSuggestions = () => !!menu() && menu()?.kind !== "shell";
+  const hasSuggestions = () => !!menu() && menu()?.kind !== "shell" && (menu()?.kind !== "agent-command" || itemCount() > 0);
 
   // The preview shares the textarea's exact width and typography, including wrapped lines.
   // Only the suffix is visible; the existing draft remains the native textarea's text.
@@ -1055,7 +1093,7 @@ export function Composer(props: {
     setSelected((index) => count ? Math.min(index, count - 1) : 0);
   });
   createEffect(() => {
-    menu(); selected(); commandItems();
+    menu(); selected(); commandItems(); agentCommandItems();
     cancelAnimationFrame(slashFrame);
     slashFrame = requestAnimationFrame(() => {
       const row = slashMenu?.querySelector<HTMLElement>(".menu-item.selected");
@@ -1114,10 +1152,10 @@ export function Composer(props: {
   };
 
   const panelPlan = () => kode() && (thread()?.planMode ?? draftPlan());
-  const setPlan = async (next: boolean) => {
+  const setPlan = async (next: boolean, message?: string) => {
     if (running()) return toast(t("Vent til kjøringen er ferdig, eller stopp den før du endrer planmodus."), "info");
     await patchThread({ planMode: next });
-    toast(next ? t("Planmodus er på. Modellen planlegger uten å endre filer.") : t("Planmodus er av."), "info");
+    toast(message ?? (next ? t("Planmodus er på. Modellen planlegger uten å endre filer.") : t("Planmodus er av.")), "info");
   };
 
   const runBuiltin = async (command: CommandInfo, args = "") => {
@@ -1405,6 +1443,15 @@ export function Composer(props: {
     }
   };
 
+  const pickAgentCommand = (item: AcpSlashCommand) => {
+    const current = menu();
+    if (current?.kind !== "agent-command") return;
+    const hasSeparator = /[ \t]/.test(textarea.value[current.end] ?? "");
+    replaceWord(current.start, current.end, `/${item.name}${hasSeparator ? "" : " "}`);
+    if (hasSeparator) textarea.setSelectionRange(textarea.selectionStart + 1, textarea.selectionStart + 1);
+    closeMenu();
+  };
+
   const atLimit = () => chips().length + uploading() >= MAX_ATTACHMENTS;
 
   // Images from the disk, a paste or a drop. Each is uploaded on its own and becomes a chip.
@@ -1534,6 +1581,7 @@ export function Composer(props: {
     textarea.value = restored.text;
     drafts.set(key, restored.text);
     setHasText(restored.text.length > 0);
+    setCompletionRevision((revision) => revision + 1);
     setChips(restored.chips);
     setSkill(restored.skill);
   };
@@ -1678,7 +1726,7 @@ export function Composer(props: {
     } else {
       if (!text && !usedSkill && !attachments.length) return;
       if (!text && attachments.length && !usedSkill) return toast(t("Skriv en melding til vedleggene."), "info");
-      body = { text: usedSkill ? raw : text, attachments, ...(usedSkill ? { skill: usedSkill } : {}) };
+      body = { text: usedSkill || (acp() && raw.startsWith("/")) ? raw : text, attachments, ...(usedSkill ? { skill: usedSkill } : {}) };
     }
 
     // While the agent works, the setting decides whether the message waits or goes in at once.
@@ -1776,7 +1824,19 @@ export function Composer(props: {
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (composing || event.isComposing || event.keyCode === 229) return;
-    // Modified Tab always keeps the browser's normal focus navigation.
+    if (event.key === "Tab" && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey &&
+      acp() && kode() && !menu() && !running() && agent()?.capabilities.planMode) {
+      event.preventDefault();
+      if (event.repeat) return;
+      const next = !panelPlan();
+      const message = next ? t("Planmodus på") : t("Planmodus av");
+      if (props.threadId()) void setPlan(next, message).catch(report);
+      else {
+        setDraftPlan(next);
+        toast(message, "info");
+      }
+      return;
+    }
     if (event.key === "Tab" && (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey)) return;
     if (event.key === "Escape" && app.settings.promptAutocomplete) {
       const visible = !!completion();
@@ -1803,7 +1863,8 @@ export function Composer(props: {
       }
       if (event.key === "Enter" || event.key === "Tab") {
         event.preventDefault();
-        if (event.key === "Tab" && (current.kind === "command" || current.kind === "skill")) {
+        if (current.kind === "agent-command") pickAgentCommand(agentCommandItems()[selected()]);
+        else if (event.key === "Tab" && (current.kind === "command" || current.kind === "skill")) {
           const item = commandItems()[selected()];
           const prefix = current.kind === "skill" ? "$" : "/";
           const separator = /\s/.test(textarea.value[current.end] ?? "") ? "" : " ";
@@ -2124,6 +2185,21 @@ export function Composer(props: {
             <Show when={hasSuggestions() && itemCount() > 0}>
               <div class="menu-heading" aria-hidden="true"><InlineCopy text={t("{tab} fullfører · {arrows} velger · {escape} lukker")} parts={{ tab: <kbd>Tab</kbd>, arrows: <kbd>↑↓</kbd>, escape: <kbd>Esc</kbd> }} /></div>
             </Show>
+            <Show when={menu()!.kind === "agent-command"}>
+              <For each={agentCommandItems()} fallback={<div class="menu-empty" role="status">{agentCommands().length
+                ? t("Ingen treff") : t("Agenten har ikke meldt fra om kommandoer ennå")}</div>}>
+                {(item, index) => (
+                  <button type="button" role="option" id={optionId(index())} tabindex="-1"
+                    class="menu-item command-item acp-command-item" classList={{ selected: index() === selected() }}
+                    aria-selected={index() === selected()} onPointerDown={(event) => event.preventDefault()} onClick={() => pickAgentCommand(item)}>
+                    <IconCode size={14} />
+                    <span class="menu-name">/{item.name}</span>
+                    <Show when={item.hint}><span class="menu-args">{item.hint}</span></Show>
+                    <Show when={item.description}><span class="menu-desc">{item.description}</span></Show>
+                  </button>
+                )}
+              </For>
+            </Show>
             <Show when={menu()!.kind === "command" || menu()!.kind === "skill"}>
               <div class="menu-heading">{menu()!.kind === "skill" ? t("Skills") : t("Kommandoer")}</div>
               <For each={commandItems()} fallback={<div class="menu-empty">{menu()!.kind === "skill"
@@ -2244,13 +2320,13 @@ export function Composer(props: {
             rows={1}
             placeholder={locked() ? t("Mappen mangler. Velg mappen på nytt for å skrive her.") : kode() ? "" : enterNewline() ? t("Spør om hva som helst ({shortcut} sender)", { shortcut: displayKeys("Mod+Enter") }) : t("Spør om hva som helst")}
             aria-placeholder={locked() || !kode() ? undefined : acp()
-              ? enterNewline() ? t("Spør om hva som helst ({shortcut} sender)", { shortcut: displayKeys("Mod+Enter") }) : t("Spør om hva som helst")
+              ? enterNewline() ? t("Spør om hva som helst. / for agentkommandoer. {shortcut} sender.", { shortcut: displayKeys("Mod+Enter") }) : t("Spør om hva som helst. / for agentkommandoer")
               : enterNewline()
               ? t("Spør om hva som helst. / for kommandoer, @ for filer, $ for skills. {shortcut} sender.", { shortcut: displayKeys("Mod+Enter") })
               : t("Spør om hva som helst. / for kommandoer, @ for filer, $ for skills.")}
             aria-label={t("Melding")}
             aria-autocomplete="list"
-            aria-describedby={completion() ? `${menuId}-completion-status` : undefined}
+            aria-describedby={completion() ? `${menuId}-completion-status` : agentCommandHint() ? `${menuId}-agent-hint` : undefined}
             aria-controls={hasSuggestions() ? menuId : undefined}
             aria-activedescendant={hasSuggestions() && itemCount() > 0 ? optionId(selected()) : undefined}
             disabled={locked()}
@@ -2289,14 +2365,14 @@ export function Composer(props: {
               no boxes around the keys; in a narrow pane it ends in an ellipsis instead of wrapping. */}
           <Show when={kode() && !hasText() && !locked()}>
             <div class="composer-hint" aria-hidden="true" data-testid="composer-hint">
-              {/* External agents take no app commands or skills, so the line does not offer them. */}
-              <span class="hint-main">{acp() ? t("Spør om hva som helst") : t("Spør om hva som helst. @ filer, $ skills, / kommandoer")}</span>
+              <span class="hint-main">{acp() ? t("Spør om hva som helst. / for agentkommandoer") : t("Spør om hva som helst. @ filer, $ skills, / kommandoer")}</span>
               <Show when={enterNewline()}>
                 <span class="hint-send">{t("{shortcut} sender", { shortcut: displayKeys("Mod+Enter") })}</span>
               </Show>
             </div>
           </Show>
         </div>
+        <Show when={agentCommandHint()}>{(hint) => <div id={`${menuId}-agent-hint`} class="acp-command-hint">{hint()}</div>}</Show>
         <input
           ref={fileInput}
           type="file"
@@ -2379,7 +2455,7 @@ export function Composer(props: {
                 }}
                 onKeyDown={menuKeys}
               >
-                <Show when={!acp()}><button type="button" role="menuitem" class="menu-item" title={inChatProject() ? t("Åpne listen over /-kommandoer") : t("Åpne listen over /-kommandoer og skills")} onClick={() => { closeAttach(); insertTrigger("/"); }}>
+                <Show when={!acp() || agentCommands().length > 0}><button type="button" role="menuitem" class="menu-item" title={acp() || inChatProject() ? t("Åpne listen over /-kommandoer") : t("Åpne listen over /-kommandoer og skills")} onClick={() => { closeAttach(); insertTrigger("/"); }}>
                   <IconCode size={15} /><span class="menu-name">{t("Skråstrekkommandoer")}</span><kbd class="menu-keys">/</kbd>
                 </button></Show>
                 <Show when={kode()}>
@@ -2420,7 +2496,7 @@ export function Composer(props: {
                 <Show when={acp()}><AgentIcon driver={agent()} size={14} /></Show>
                 <Show when={!acp() && modelFor(comparison.ids()[0] ?? modelId())}>{(chosen) => <ProviderIcon brand={providerBrand(app.providers.find((p) => p.id === chosen().providerId), chosen())} size={14} decorative />}</Show>
                 <span class="model-label">{buttonLabel()}</span>
-                <Show when={panelPlan() || (!comparing() && steps().length)}><span class="model-effort" data-testid="model-button-effort">{panelPlan() ? t("Plan") : effortLabel(visibleEffort()) || t("Standard")}</span></Show>
+                <Show when={panelPlan() ? !acp() || (agentSession()?.modes.length ?? 0) < 2 : !comparing() && steps().length}><span class="model-effort" data-testid="model-button-effort">{panelPlan() ? t("Plan") : effortLabel(visibleEffort()) || t("Standard")}</span></Show>
                 <Show when={fullAccess()}><span class="model-full-warn" data-testid="model-button-full-warn" title={t("Full tilgang")} aria-label={t("Full tilgang")}><IconAlert size={13} /></span></Show>
                 <IconChevronDown size={12} />
               </button>
@@ -2454,6 +2530,7 @@ export function Composer(props: {
                 }}>{modelControls()}</AcpModelMenu>
             </Show>
           </Popover>
+          <Show when={acp() && props.threadId()} keyed>{(id) => <AcpModeChip threadId={id} planMode={panelPlan()} />}</Show>
           <Show when={!acp()} fallback={<AcpComposerStatus threadId={props.threadId} />}><ContextRing threadId={props.threadId} modelId={modelId} projectId={props.projectId} /></Show>
           <Show when={!acp()}><Dictation draft={draftKey()} disabled={locked()} error={text => setInfo({ title: t("Diktering"), text })} insert={text => { textarea.setRangeText(text, textarea.selectionStart, textarea.selectionEnd, 'end'); onInput(); textarea.focus(); }} /></Show>
           <Show when={running()}>

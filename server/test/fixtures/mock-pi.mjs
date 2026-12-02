@@ -96,6 +96,21 @@ lines.on("line", (line) => {
     case "get_available_models":
       respond(command, { models });
       break;
+    case "get_commands":
+      if (process.env.FIXTURE_PI_NO_GET_COMMANDS) {
+        send({ id: command.id, command: command.type, type: "response", success: false, error: "Unknown command type: get_commands" });
+      } else {
+        respond(command, { commands: [
+          { name: "fixture:review-changes", description: "Review recent changes", source: "extension" },
+          { name: "notes", description: "n".repeat(320), source: "prompt" },
+          { name: "quick_check", source: "skill" },
+          { name: "/invalid", description: "This name is invalid" },
+          { name: "a".repeat(65), description: "This name is too long" },
+          null,
+          ...(process.env.FIXTURE_PI_LISTS_COMPACT ? [{ name: "compact", description: "Already listed by Pi" }] : []),
+        ] });
+      }
+      break;
     case "get_session_stats":
       respond(command, { sessionId, sessionFile, contextUsage: { tokens: 19 } });
       break;
@@ -205,6 +220,7 @@ lines.on("line", (line) => {
       respond(command, { steering: [], followUp: [] });
       break;
     case "compact":
+      assert.ok(command.customInstructions === undefined || typeof command.customInstructions === "string");
       respond(command, { summary: "fixture summary" });
       break;
     default:

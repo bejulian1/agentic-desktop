@@ -4,13 +4,15 @@ import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import type { DriverAvailability, DriverCapabilities, DriverModelInfo } from "../../../../shared/protocol.ts";
+import { sourceText } from "../../../../shared/i18n.ts";
+import type { AcpSlashCommand, DriverAvailability, DriverCapabilities, DriverModelInfo } from "../../../../shared/protocol.ts";
 import { renderTranscript } from "../../agent/context.ts";
 import type { EnvScrub } from "../../env.ts";
 import { sanitizedChildEnv } from "../../rpc/jsonrpc-stdio.ts";
 import { managedHarnessFile } from "../../updates/npm-harness.ts";
 import type { AgentDriver, DriverEventSink, DriverPrompt, DriverTurnRequest, DriverTurnResult, DriverVerification } from "../types.ts";
 import { PiRpcClient, model, record, type PiRecord } from "./client.ts";
+import { parsePiCompact, piCommands } from "./commands.ts";
 import { dialogId } from "./extension-ui.ts";
 import { PiTurn } from "./turn.ts";
 
@@ -35,6 +37,7 @@ interface Session {
   client: PiRpcClient;
   cwd: string;
   externalId: string | null;
+  commands?: AcpSlashCommand[];
   turn?: PiTurn;
   idle?: ReturnType<typeof setTimeout>;
   closing?: Promise<void>;
@@ -185,9 +188,20 @@ export class PiAgentDriver implements AgentDriver {
         if (level !== state.thinkingLevel) await client.setThinkingLevel(level, signal);
       }
 
-      const history = fresh && !resumed ? renderTranscript([...request.history]).slice(-32_000) : "";
-      const prompt = history ? { ...request, text: `Previous conversation:\n${history}\n\nNew message:\n${request.text}` } : request;
-      await turn.run(prompt, signal);
+      const commands = session.commands ??= await piCommands(client, signal);
+      sink.onSessionState?.({ commands });
+      const compact = parsePiCompact(request.text);
+      if (compact) {
+        await client.compact(compact.instructions, signal);
+        signal.throwIfAborted();
+        sink.onNotice?.(sourceText("Samtalen er komprimert."));
+      } else {
+        const commandName = /^\/([^\s]+)/.exec(request.text)?.[1];
+        const slashCommand = commandName && commands.some(({ name }) => name === commandName);
+        const history = fresh && !resumed && !slashCommand ? renderTranscript([...request.history]).slice(-32_000) : "";
+        const prompt = history ? { ...request, text: `Previous conversation:\n${history}\n\nNew message:\n${request.text}` } : request;
+        await turn.run(prompt, signal);
+      }
       const stats = await client.getSessionStats(AbortSignal.any([signal, AbortSignal.timeout(PROBE_TIMEOUT_MS)]))
         .catch(() => undefined);
       signal.throwIfAborted();
@@ -223,6 +237,8 @@ export class PiAgentDriver implements AgentDriver {
   async steer(threadId: string, prompt: DriverPrompt, signal: AbortSignal): Promise<void> {
     const turn = this.sessions.get(threadId)?.turn;
     if (!turn) throw new Error("Pi has no active turn in this thread");
+    // A manual compaction needs its own turn. Runner keeps rejected steering in the queue.
+    if (parsePiCompact(prompt.text)) throw new Error("Pi cannot compact during an active turn");
     await turn.steer(prompt, signal);
   }
 
