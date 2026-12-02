@@ -87,7 +87,7 @@
 .profile-page .profile-page-body > * {
   min-width: 0;
   max-width: none;
-  margin-inline: 0;
+  margin: 0;
 }
 
 .profile-page .profile-tiles {
@@ -108,8 +108,11 @@
   border-radius: var(--radius-lg);
 }
 
+/* Each tile is a container: its number is sized by the tile, so a duration keeps to one line. */
 .profile-page .profile-tile {
+  container-type: inline-size;
   grid-template-rows: 1fr auto;
+  justify-content: normal;
   text-align: start;
   align-items: start;
 }
@@ -123,7 +126,7 @@
 }
 
 .profile-page .profile-tile-value {
-  font-size: 1.6rem;
+  font-size: clamp(1.05rem, 15cqi, 1.6rem);
   line-height: 1.15;
   overflow-wrap: anywhere;
 }
@@ -217,10 +220,17 @@
 
 .profile-share-legend svg, .profile-model-identity svg { flex: none; }
 
-.profile-page .profile-models { gap: 0; }
+/* One grid for the whole list: every row shares its columns, so the bars start at one edge, have
+   one scale, and the numbers stand under each other. */
+.profile-page .profile-models {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto minmax(5ch, auto);
+  gap: 0 var(--space-3);
+}
 
 .profile-page .profile-model {
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto minmax(5ch, auto);
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   min-height: var(--space-8);
   padding-block: var(--space-2);
   font-size: 0.8125rem;
@@ -244,11 +254,17 @@
 }
 
 .profile-page .profile-model-value, .profile-share-tokens { color: var(--profile-muted); }
+.profile-page .profile-model-value { text-align: end; }
 .profile-model-share { text-align: end; }
 
-@container api-profile (max-width: 760px) {
+/* Five tiles in a row need the width for a number each; before that they stand two and two. */
+@container api-profile (max-width: 860px) {
   .profile-page .profile-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .profile-page .profile-model { grid-template-columns: minmax(0, 1fr) auto minmax(5ch, auto); gap: var(--space-1) var(--space-2); }
+}
+
+@container api-profile (max-width: 760px) {
+  .profile-page .profile-models { grid-template-columns: minmax(0, 1fr) auto minmax(5ch, auto); column-gap: var(--space-2); }
+  .profile-page .profile-model { gap: var(--space-1) var(--space-2); }
   .profile-page .profile-model-bar { grid-column: 1 / -1; grid-row: 2; }
 }
 

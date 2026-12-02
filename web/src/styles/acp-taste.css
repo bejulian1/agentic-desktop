@@ -130,8 +130,12 @@
   margin-inline-start: auto;
 }
 
-/* The age keeps its place under the buttons, so the title and its badge stand still. */
-.thread-item[data-acp-triage]:hover .acp-inbox-age .thread-time { display: inline; }
+/* The check stands a gap away from the age it belongs to, as it does in a project's own list. */
+.acp-inbox-age .thread-done { margin-right: 0; }
+
+/* The age and its check keep their place under the buttons, so the title and its badge stand still. */
+.thread-item[data-acp-triage]:not(.pinned):is(:hover, :focus-within, .menu-open) .acp-inbox-age .thread-time { display: inline; }
+.thread-item[data-acp-triage]:not(.pinned):is(:hover, :focus-within, .menu-open) .acp-inbox-age .thread-done { display: inline-flex; }
 
 .thread-triage-done.icon-button,
 .thread-triage-snooze.icon-button {
@@ -162,6 +166,13 @@
   .thread-item[data-acp-triage] .acp-inbox-age { display: none; }
   .thread-item[data-acp-triage] :is(.thread-pin, .thread-menu, .thread-triage-done.icon-button, .thread-triage-snooze.icon-button) { display: inline-flex; }
   .smart-card :is(.thread-triage-done, .thread-triage-snooze).icon-button { opacity: 1; pointer-events: auto; }
+}
+
+/* With the sidebar closed the middle of the top bar is as wide as what it holds, and a share of
+   that width would cut a project's name while there is room beside it. The name gets a width of
+   its own, and gives way before the title when the window is narrow. */
+@media (min-width: 861px) {
+  .app:not(.sidebar-open) > .topbar[data-layout="full"] .topbar-thread-crumb { max-width: 20rem; flex-shrink: 2; }
 }
 
 /* The slash stands midway between the project and the agent's mark. */
