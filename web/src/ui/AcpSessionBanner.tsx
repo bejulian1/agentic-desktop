@@ -49,7 +49,7 @@ function FailureNotice(props: { threadId: string; failure: DriverFailure; engine
     try {
       switch (action) {
         case "restart":
-          await post(`${url}/session/restart`);
+          await post(`${url}/acp-session/restart`);
           toast(t("Agenten startes ved neste melding"), "info");
           break;
         case "new-session": {
@@ -59,7 +59,7 @@ function FailureNotice(props: { threadId: string; failure: DriverFailure; engine
             confirm: t("Start ny økt"),
           });
           if (!confirmed || props.threadId !== threadId || lastFailure(threadId) !== failure) return;
-          await post(`${url}/session/reset`, { confirm: true });
+          await post(`${url}/acp-session/reset`, { confirm: true });
           break;
         }
         case "retry": {

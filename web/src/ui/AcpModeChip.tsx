@@ -28,7 +28,7 @@ export function AcpModeChip(props: { threadId: string; planMode: boolean }) {
     if (modeId === currentId()) return;
     setSaving(true);
     try {
-      const saved = await post<AcpSessionState>(`/api/threads/${encodeURIComponent(props.threadId)}/session/mode`, { modeId });
+      const saved = await post<AcpSessionState>(`/api/threads/${encodeURIComponent(props.threadId)}/acp-session/mode`, { modeId });
       if (saved.updatedAt >= (acpSession(saved.threadId)?.updatedAt ?? 0)) setAcpSession(saved);
     } catch (error) {
       report(error);
