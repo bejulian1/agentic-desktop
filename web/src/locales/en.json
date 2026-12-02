@@ -5466,5 +5466,12 @@
   "{tokens} tokens · {turns} turer": "{tokens} tokens · {turns} turns",
   "{turns} turer · {days} aktive dager": "{turns} turns · {days} active days",
   "Åpne agentoppsett": "Open agent setup",
-  "Økter og turer": "Sessions & turns"
+  "Økter og turer": "Sessions & turns",
+  "Agenten kan huske dette valget utover denne økten.": "The agent may remember this choice beyond this session.",
+  "Innboks": "Inbox",
+  "Merk som ferdig og arkiver": "Mark done and archive",
+  "Oppsett": "Setup",
+  "Sidepanelets visning": "Sidebar view",
+  "Utsett i 2 timer": "Snooze for 2 hours",
+  "Åpne 3-trinns oppsett": "Open 3-step setup"
 }

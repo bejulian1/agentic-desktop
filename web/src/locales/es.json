@@ -5466,5 +5466,12 @@
   "{tokens} tokens · {turns} turer": "{tokens} tokens · {turns} turnos",
   "{turns} turer · {days} aktive dager": "{turns} turnos · {days} días activos",
   "Åpne agentoppsett": "Abrir configuración de agentes",
-  "Økter og turer": "Sesiones y turnos"
+  "Økter og turer": "Sesiones y turnos",
+  "Agenten kan huske dette valget utover denne økten.": "El agente puede recordar esta elección más allá de esta sesión.",
+  "Innboks": "Bandeja de entrada",
+  "Merk som ferdig og arkiver": "Marcar como listo y archivar",
+  "Oppsett": "Configuración",
+  "Sidepanelets visning": "Vista de la barra lateral",
+  "Utsett i 2 timer": "Posponer 2 horas",
+  "Åpne 3-trinns oppsett": "Abrir configuración en 3 pasos"
 }

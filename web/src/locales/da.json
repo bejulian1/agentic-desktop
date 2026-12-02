@@ -5466,5 +5466,12 @@
   "{tokens} tokens · {turns} turer": "{tokens} tokens · {turns} ture",
   "{turns} turer · {days} aktive dager": "{turns} ture · {days} aktive dage",
   "Åpne agentoppsett": "Åbn agentopsætning",
-  "Økter og turer": "Sessioner og ture"
+  "Økter og turer": "Sessioner og ture",
+  "Agenten kan huske dette valget utover denne økten.": "Agenten kan huske dette valg ud over denne session.",
+  "Innboks": "Indbakke",
+  "Merk som ferdig og arkiver": "Markér som færdig og arkivér",
+  "Oppsett": "Opsætning",
+  "Sidepanelets visning": "Sidepanelets visning",
+  "Utsett i 2 timer": "Udsæt i 2 timer",
+  "Åpne 3-trinns oppsett": "Åbn 3-trins opsætning"
 }

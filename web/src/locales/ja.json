@@ -5466,5 +5466,12 @@
   "{tokens} tokens · {turns} turer": "{tokens} トークン・{turns} ターン",
   "{turns} turer · {days} aktive dager": "{turns} ターン・アクティブ {days} 日",
   "Åpne agentoppsett": "エージェント設定を開く",
-  "Økter og turer": "セッションとターン"
+  "Økter og turer": "セッションとターン",
+  "Agenten kan huske dette valget utover denne økten.": "エージェントはこの選択をこのセッション以降も記憶する場合があります。",
+  "Innboks": "受信トレイ",
+  "Merk som ferdig og arkiver": "完了にしてアーカイブ",
+  "Oppsett": "セットアップ",
+  "Sidepanelets visning": "サイドバーの表示",
+  "Utsett i 2 timer": "2時間スヌーズ",
+  "Åpne 3-trinns oppsett": "3ステップ設定を開く"
 }

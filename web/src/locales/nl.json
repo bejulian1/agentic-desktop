@@ -5466,5 +5466,12 @@
   "{tokens} tokens · {turns} turer": "{tokens} tokens · {turns} beurten",
   "{turns} turer · {days} aktive dager": "{turns} beurten · {days} actieve dagen",
   "Åpne agentoppsett": "Agentinstellingen openen",
-  "Økter og turer": "Sessies en beurten"
+  "Økter og turer": "Sessies en beurten",
+  "Agenten kan huske dette valget utover denne økten.": "De agent kan deze keuze ook na deze sessie onthouden.",
+  "Innboks": "Inbox",
+  "Merk som ferdig og arkiver": "Markeren als klaar en archiveren",
+  "Oppsett": "Instellen",
+  "Sidepanelets visning": "Weergave van zijbalk",
+  "Utsett i 2 timer": "2 uur uitstellen",
+  "Åpne 3-trinns oppsett": "3-stappeninstallatie openen"
 }

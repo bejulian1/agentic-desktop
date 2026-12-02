@@ -5466,5 +5466,12 @@
   "{tokens} tokens · {turns} turer": "{tokens} tokens · {turns} 轮",
   "{turns} turer · {days} aktive dager": "{turns} 轮 · {days} 个活跃日",
   "Åpne agentoppsett": "打开智能体设置",
-  "Økter og turer": "会话与轮次"
+  "Økter og turer": "会话与轮次",
+  "Agenten kan huske dette valget utover denne økten.": "智能体可能会在本次会话之后继续记住此选择。",
+  "Innboks": "收件箱",
+  "Merk som ferdig og arkiver": "标记完成并归档",
+  "Oppsett": "设置",
+  "Sidepanelets visning": "侧边栏视图",
+  "Utsett i 2 timer": "延后 2 小时",
+  "Åpne 3-trinns oppsett": "打开 3 步设置向导"
 }

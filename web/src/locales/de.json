@@ -5466,5 +5466,12 @@
   "{tokens} tokens · {turns} turer": "{tokens} Tokens · {turns} Durchläufe",
   "{turns} turer · {days} aktive dager": "{turns} Durchläufe · {days} aktive Tage",
   "Åpne agentoppsett": "Agenten-Einrichtung öffnen",
-  "Økter og turer": "Sitzungen & Durchläufe"
+  "Økter og turer": "Sitzungen & Durchläufe",
+  "Agenten kan huske dette valget utover denne økten.": "Der Agent kann sich diese Auswahl über diese Sitzung hinaus merken.",
+  "Innboks": "Posteingang",
+  "Merk som ferdig og arkiver": "Als erledigt markieren und archivieren",
+  "Oppsett": "Einrichtung",
+  "Sidepanelets visning": "Ansicht der Seitenleiste",
+  "Utsett i 2 timer": "Für 2 Stunden zurückstellen",
+  "Åpne 3-trinns oppsett": "3-Schritte-Einrichtung öffnen"
 }
