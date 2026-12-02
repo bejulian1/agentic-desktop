@@ -1,1 +1,61 @@
-/* Styles for ACP approval previews and queue hint (T10). */
+.acp-approval-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.acp-approval-card .approval-what code { font: var(--text-sm) var(--font-mono); }
+.acp-approval-card .approval-actions .approval-key { display: inline-block; }
+
+.acp-approval-diff, .acp-approval-cmd {
+  margin: var(--space-2) 0 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+.acp-approval-diff { overflow: hidden; }
+.acp-approval-diff-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--space-2);
+  padding: 4px var(--space-2);
+  overflow-wrap: anywhere;
+  font-size: var(--text-xs);
+}
+.acp-approval-diff-header .approval-more { flex: none; margin: 0; }
+.acp-approval-diff .acp-approval-diff-lines {
+  min-width: 0;
+  max-height: min(260px, 36vh);
+  overflow: auto;
+  border-top: 1px solid var(--border);
+}
+.acp-approval-diff-lines .diff-line { display: flex; }
+.acp-approval-diff-lines .diff-no { width: 28px; }
+.acp-approval-cmd {
+  max-height: min(140px, 24vh);
+  overflow: auto;
+  padding: 6px var(--space-2);
+  font: var(--text-xs) / 1.5 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.acp-approval-note { margin: var(--space-2) 0 0; color: var(--text-3); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.acp-approval-diff > .acp-approval-note { margin: 0; padding: 4px var(--space-2); }
+.acp-approval-locations {
+  margin: var(--space-2) 0 0;
+  padding-inline-start: 1.25em;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.queue-header:has(> .acp-queue-hint) { flex-wrap: wrap; gap: 4px 8px; }
+.acp-queue-hint {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  min-width: 0;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+}
+.acp-queue-stop { margin-inline-start: auto; }
