@@ -43,7 +43,7 @@ export function acpSessionRoutes(route: Route, deps: ApiDeps, thread: (id: strin
     if (deps.runner.isRunning(threadId)) throw new HttpError(409, sourceText("Tråden kjører"));
   }
 
-  route("GET", "/api/threads/:id/session", ({ params }) => {
+  route("GET", "/api/threads/:id/acp-session", ({ params }) => {
     const { owner, engineId, driver } = session(params.id);
     const state = deps.acpSessions?.get(owner.id) ?? idleState(owner, engineId);
     const live = driver?.sessionInfo?.(owner.id);
@@ -55,14 +55,14 @@ export function acpSessionRoutes(route: Route, deps: ApiDeps, thread: (id: strin
     };
   });
 
-  route("POST", "/api/threads/:id/session/restart", async ({ params }) => {
+  route("POST", "/api/threads/:id/acp-session/restart", async ({ params }) => {
     const { owner, engineId, driver } = session(params.id);
     assertIdle(owner.id);
     await restart(driver, owner.id);
     return patchState(owner, engineId, { phase: "closed", pid: undefined });
   });
 
-  route("POST", "/api/threads/:id/session/reset", async ({ params, body }) => {
+  route("POST", "/api/threads/:id/acp-session/reset", async ({ params, body }) => {
     const { owner, engineId, driver } = session(params.id);
     assertIdle(owner.id);
     if (body?.confirm !== true) throw new HttpError(400, sourceText("Bekreft ny agentøkt"));
@@ -73,7 +73,7 @@ export function acpSessionRoutes(route: Route, deps: ApiDeps, thread: (id: strin
     return patchState(owner, engineId, { phase: "closed", sessionId: null, resumed: false, pid: undefined });
   });
 
-  route("POST", "/api/threads/:id/session/mode", async ({ params, body }) => {
+  route("POST", "/api/threads/:id/acp-session/mode", async ({ params, body }) => {
     const { owner, engineId, driver } = session(params.id);
     const modeId: unknown = body?.modeId;
     const modes = deps.acpSessions?.get(owner.id)?.modes ?? [];

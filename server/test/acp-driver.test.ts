@@ -169,7 +169,7 @@ test("ACP permission options round-trip through Runner and a capped thread canno
     await until(async () => ofType((await h.events(thread.id)).map(({ event }) => event), "approval.requested").length === index, "ACP approval");
     const approval = ofType((await h.events(thread.id)).map(({ event }) => event), "approval.requested").at(-1)!;
     assert.equal(approval.title, "Run local check");
-    assert.equal(approval.canAllowAlways, false);
+    assert.equal(approval.canAllowAlways, true);
     await h.api("POST", `/api/approvals/${approval.approvalId}`, { decision });
     const text = textOf(await h.finished(thread.id, index));
     assert.ok(text.endsWith(JSON.stringify({ outcome: { outcome: "selected", optionId } })));

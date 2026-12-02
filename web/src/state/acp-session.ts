@@ -41,7 +41,7 @@ export function setLastFailure(threadId: string, failure: DriverFailure | undefi
 
 export async function loadAcpSession(threadId: string): Promise<AcpSessionState | undefined> {
   try {
-    const state = await get<AcpSessionState>(`/api/threads/${encodeURIComponent(threadId)}/session`);
+    const state = await get<AcpSessionState>(`/api/threads/${encodeURIComponent(threadId)}/acp-session`);
     setAcpSession(state);
     return state;
   } catch (error) {

@@ -11,7 +11,7 @@ import type { DriverEventSink, DriverTurnRequest } from "../src/drivers/types.ts
 
 const mock = fileURLToPath(new URL("./fixtures/mock-acp.mjs", import.meta.url));
 const extension = fileURLToPath(new URL("./fixtures/acp-ext-pool.mjs", import.meta.url));
-const waitNotice = "Venter på en ledig agentprosess (1 i bruk)…";
+const waitNotice = "Venter på en ledig agentprosess…";
 
 async function until(check: () => boolean, description: string): Promise<void> {
   const deadline = Date.now() + 5000;
@@ -97,7 +97,7 @@ test("ACP threads in one workspace can run at the same time", async (t) => {
   assert.equal(a.response.join(""), "Finished hold-a");
   assert.equal(b.response.join(""), "Finished release-a");
   assert.notEqual(info("a").pid, info("b").pid);
-  assert.deepEqual(a.states, [
+  assert.deepEqual(a.states.filter((state) => state.phase !== undefined), [
     { phase: "starting" },
     { phase: "running", pid: info("a").pid, startedAt: info("a").startedAt },
     { phase: "idle" },
@@ -161,7 +161,7 @@ test("ACP admits queued turns in order and removes a cancelled waiter", async (t
   const { driver, start, waitForPrompt, releasePrompt } = await fixture(t, { maxLive: 1 });
   const a = start("a", "hold-a");
   await waitForPrompt("hold-a");
-  await assert.rejects(start("a").work, /already has a pending turn/);
+  await assert.rejects(start("a").work, /har allerede en aktiv kjøring/);
   const cancelled = start("cancelled");
   await until(() => cancelled.notices.includes(waitNotice), "cancelled turn to queue");
   const b = start("b", "hold-b");

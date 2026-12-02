@@ -145,7 +145,7 @@ for (const reason of ["max_tokens", "max_turn_requests"]) {
 
 test("ACP session routes read session state, close it and reset it with confirmation", async (t) => {
   const { h, thread, project, route, transcript } = await fixture(t);
-  const session = `${route}/session`;
+  const session = `${route}/acp-session`;
   const initial = await h.api<AcpSessionState>("GET", session);
   assert.equal(initial.threadId, thread.id);
   assert.equal(initial.engineId, ENGINE);
@@ -187,7 +187,7 @@ test("ACP session routes read session state, close it and reset it with confirma
   await h.finished(thread.id, 3);
 
   const direct = await h.thread(project.id);
-  await assert.rejects(h.api("GET", `/api/threads/${direct.id}/session`), { status: 404 });
+  await assert.rejects(h.api("GET", `/api/threads/${direct.id}/acp-session`), { status: 404 });
 
   const driver = h.app.drivers.get(ENGINE);
   assert.ok(driver);
