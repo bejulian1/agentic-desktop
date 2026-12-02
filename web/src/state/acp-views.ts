@@ -1,15 +1,11 @@
 import { createSignal } from "solid-js";
 import type { DriverListing } from "../../../shared/protocol.ts";
 import { ApiError, post } from "../lib/api.ts";
+import { driverReadiness } from "./acp-setup-state";
+import { app, setApp } from "./app";
+import { activateDriver, discoverDrivers, driverError, drivers, refreshDrivers } from "./workspace-kind";
 
-export type AcpWorkspaceView = "usage" | "setup" | null;
-
-const [workspaceView, setWorkspaceView] = createSignal<{ view: AcpWorkspaceView; focusDriver?: string }>({ view: null });
-export const acpView = () => workspaceView().view;
-export const acpSetupFocusDriver = () => workspaceView().focusDriver;
-export const openAcpUsage = () => { setWorkspaceView({ view: "usage" }); };
-export const openAcpSetup = (focusDriverId?: string) => { setWorkspaceView({ view: "setup", focusDriver: focusDriverId }); };
-export const closeAcpView = () => { setWorkspaceView({ view: null }); };
+export * from "./acp-setup-state";
 
 export interface AutoDetectSummary {
   drivers: DriverListing[];
@@ -20,53 +16,12 @@ export interface AutoDetectSummary {
   enabledIds: string[];
 }
 
-export function driverReadiness(driver: DriverListing, enabled: boolean) {
-  const availability = driver.availability;
-  const setup = driver.setup ?? availability?.setup;
-  const step = setup?.nextStep;
-  if (!availability?.installed || availability.authState === "not-installed" || step === 1) return "missing";
-  if (availability.authState === "needs-auth" || setup?.auth.state === "needs-auth" || step === 2) return "needs-auth";
-  if (availability.authState !== "ready" || (enabled && step === 3)
-    || (!enabled && setup?.auth.state === "unknown" && !setup.probe.ok)) return "unverified";
-  return enabled ? "ready" : "available";
-}
-
-export function summarizeDriverReadiness(list: readonly DriverListing[], enabledIds: readonly string[]) {
-  const counts = { total: 0, installed: 0, ready: 0, needsAuth: 0, missing: 0, readyNotEnabled: 0 };
-  const enabled = new Set(enabledIds);
-  for (const driver of list) {
-    if (driver.kind === "direct") continue;
-    counts.total++;
-    const readiness = driverReadiness(driver, enabled.has(driver.id));
-    if (readiness === "missing") {
-      counts.missing++;
-      continue;
-    }
-    counts.installed++;
-    if (readiness === "needs-auth") counts.needsAuth++;
-    if (readiness === "ready" || readiness === "available") counts.ready++;
-    if (readiness === "available") counts.readyNotEnabled++;
-  }
-  return counts;
-}
-
-export function recommendedWizardStep(list: readonly DriverListing[], enabledIds: readonly string[], projectCount: number): 1 | 2 | 3 {
-  const { installed, ready, readyNotEnabled } = summarizeDriverReadiness(list, enabledIds);
-  if (installed === 0) return 1;
-  if (ready !== installed || readyNotEnabled > 0) return 2;
-  return projectCount === 0 ? 3 : 1;
-}
-
 const [autoDetecting, setAutoDetecting] = createSignal(false);
 const [lastAutoDetect, setLastAutoDetect] = createSignal<AutoDetectSummary | null>(null);
 const [autoDetectError, setAutoDetectError] = createSignal("");
 export { autoDetecting, lastAutoDetect, autoDetectError };
 
 async function detect(autoEnable: boolean): Promise<AutoDetectSummary> {
-  // Workspace view state and readiness helpers can also be used without booting the app.
-  const [{ app, setApp }, { activateDriver, discoverDrivers, driverError, drivers, refreshDrivers }] = await Promise.all([
-    import("./app"), import("./workspace-kind"),
-  ]);
   const enabled = () => app.settings.enabledExternalDrivers ?? [];
   const applyEnabled = (enabledIds: string[]) => {
     const previous = enabled();

@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DriverAvailability, DriverListing, DriverSetupStatus } from "../../shared/protocol.ts";
-// The Node test compiler should not follow the auto-detect client's lazy imports into the browser app.
-const {
+import {
   acpSetupFocusDriver, acpView, closeAcpView, openAcpSetup, openAcpUsage,
   recommendedWizardStep, summarizeDriverReadiness,
-} = await import(new URL("../src/state/acp-views.ts", import.meta.url).href);
+} from "../src/state/acp-setup-state.ts";
 
 const capabilities: DriverListing["capabilities"] = {
   streaming: true, thinking: false, planMode: false, steer: false,

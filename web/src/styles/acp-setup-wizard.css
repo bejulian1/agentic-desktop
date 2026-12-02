@@ -148,6 +148,7 @@
   min-width: 0;
 }
 
+.acp-wizard-card-head, .acp-wizard-card-status, .acp-wizard-actions { max-inline-size: 100%; }
 .acp-wizard-card-name { display: grid; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
 
 .acp-wizard-glyph {
@@ -173,17 +174,18 @@
 
 .acp-wizard-dot {
   flex: none;
-  width: var(--space-1);
-  height: var(--space-1);
+  width: 6px;
+  height: 6px;
   border-radius: var(--radius-full);
   background: currentColor;
 }
 
-.acp-wizard-status[data-state="ready"] { color: var(--ok); }
+.acp-wizard-status[data-state="ready"] { background: color-mix(in srgb, var(--ok) 10%, var(--surface)); }
+.acp-wizard-status[data-state="ready"] svg { flex: none; color: var(--ok); }
 .acp-wizard-status[data-state="available"] { background: var(--accent-soft); }
 .acp-wizard-status[data-state="available"] .acp-wizard-dot { color: var(--accent); }
-.acp-wizard-status:is([data-state="needs-auth"], [data-state="unverified"]) { color: var(--warn); }
-.acp-wizard-status[data-state="missing"] { background: var(--surface-2); }
+.acp-wizard-status:is([data-state="needs-auth"], [data-state="unverified"]) .acp-wizard-dot { background: var(--warn); }
+.acp-wizard-status[data-state="missing"] .acp-wizard-dot { border: 1px solid currentColor; background: transparent; }
 
 .acp-wizard-command {
   display: flex;

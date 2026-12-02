@@ -233,6 +233,7 @@ export function AcpSetupWizard() {
   const [terminal, setTerminal] = createSignal<SetupTerminal>();
   const [startingThread, setStartingThread] = createSignal(false);
   const stepButtons: Partial<Record<Step, HTMLButtonElement>> = {};
+  let opener: HTMLElement | null = null;
   let disposed = false;
 
   createEffect(on(acpSetupFocusDriver, (id) => setFocusedDriver(id)));
@@ -243,6 +244,8 @@ export function AcpSetupWizard() {
     setStep(driver && driverReadiness(driver, false) === "missing" ? 1 : 2);
   });
   onMount(() => {
+    opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (!focusedDriver()) stepButtons[step()]?.focus({ preventScroll: true });
     if (!lastAutoDetect() && !autoDetecting() && !autoDetectError()) void runAutoDetect();
   });
   onCleanup(() => {
@@ -273,6 +276,27 @@ export function AcpSetupWizard() {
     setStep(value);
     stepButtons[value]?.focus();
   };
+
+  const leaveWizard = () => {
+    closeAcpView();
+    if (opener?.isConnected) opener.focus({ preventScroll: true });
+  };
+
+  function navigateSteps(event: KeyboardEvent, value: Step) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const index = steps.indexOf(value);
+    let next: Step;
+    switch (event.key) {
+      case "Home": next = steps[0]; break;
+      case "End": next = steps[steps.length - 1]; break;
+      case "ArrowRight": case "ArrowDown": next = steps[(index + 1) % steps.length]; break;
+      case "ArrowLeft": case "ArrowUp": next = steps[(index + steps.length - 1) % steps.length]; break;
+      default: return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    goTo(next);
+  }
 
   async function run(id: string, action: DriverAction, work: () => Promise<unknown>, afterTerminal = false) {
     if (busy() || terminal() || (!afterTerminal && autoDetecting())) return;
@@ -314,7 +338,13 @@ export function AcpSetupWizard() {
   }
 
   return (
-    <section class="acp-wizard" aria-labelledby="acp-wizard-title" data-testid="acp-setup-wizard">
+    <section class="acp-wizard" aria-labelledby="acp-wizard-title" data-testid="acp-setup-wizard"
+      on:keydown={(event) => {
+        if (event.key !== "Escape" || terminal() || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        event.preventDefault();
+        event.stopPropagation();
+        leaveWizard();
+      }}>
       <div class="acp-wizard-inner">
         <header class="acp-wizard-toolbar acp-wizard-header">
           <div>
@@ -323,7 +353,7 @@ export function AcpSetupWizard() {
           </div>
           <div class="acp-wizard-actions">
             <button type="button" class="btn" disabled={blocked()} onClick={() => void runAutoDetect(false)}><IconSearch size={14} />{t("Søk på nytt")}</button>
-            <button type="button" class="btn" onClick={closeAcpView}><IconClose size={14} />{t("Tilbake til tråder")}</button>
+            <button type="button" class="btn" onClick={leaveWizard}><IconClose size={14} />{t("Tilbake til tråder")}</button>
           </div>
         </header>
         <nav aria-label={t("Oppsettstrinn")}>
@@ -331,7 +361,7 @@ export function AcpSetupWizard() {
             <For each={steps}>{(value) =>
               <li>
                 <button type="button" class="acp-wizard-step" id={`acp-wizard-step-${value}`} ref={(button) => { stepButtons[value] = button; }}
-                  aria-current={step() === value ? "step" : undefined} aria-controls="acp-wizard-content" onClick={() => goTo(value)}>
+                  aria-current={step() === value ? "step" : undefined} aria-controls="acp-wizard-content" on:keydown={(event) => navigateSteps(event, value)} onClick={() => goTo(value)}>
                   <span>{stepTitle(value)}</span><span class="acp-wizard-chip">{stepCount(value)}</span>
                 </button>
               </li>
@@ -418,7 +448,7 @@ export function AcpSetupWizard() {
           <Switch>
             <Match when={step() === 1}><button type="button" class="btn btn-primary" onClick={() => goTo(2)}>{t("Neste: Logg inn og aktiver")}<IconChevron size={14} /></button></Match>
             <Match when={step() === 2}><button type="button" class="btn btn-primary" onClick={() => goTo(3)}>{t("Neste: Prosjekter og start")}<IconChevron size={14} /></button></Match>
-            <Match when={step() === 3}><button type="button" class="btn btn-primary" onClick={closeAcpView}>{t("Ferdig – gå til arbeidsflaten")}</button></Match>
+            <Match when={step() === 3}><button type="button" class="btn btn-primary" onClick={leaveWizard}>{t("Ferdig – gå til arbeidsflaten")}</button></Match>
           </Switch>
         </footer>
       </div>

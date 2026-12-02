@@ -1,7 +1,7 @@
 import { createMemo, For, Show, type JSX } from "solid-js";
 import type { Thread } from "../../../shared/protocol";
 import { t } from "../lib/i18n";
-import { acpView, openAcpSetup, openAcpUsage, summarizeDriverReadiness } from "../state/acp-views";
+import { acpView, openAcpSetup, openAcpUsage, summarizeDriverReadiness } from "../state/acp-setup-state";
 import { app, projectGroup, report, saveSettings, setProjectGroup } from "../state/app";
 import { setSnoozed, toggleArchived } from "../state/thread-actions";
 import { drivers } from "../state/workspace-kind";
@@ -74,13 +74,15 @@ export function AcpSidebarNav(props: { inbox: boolean; attentionCount: number; a
 export function AcpInboxRows(props: { threads: Thread[]; unread: ReadonlySet<string>; renderThread: (thread: Thread) => JSX.Element }) {
   const sections = createMemo(() => partitionInboxAttention(props.threads, props.unread));
   return (
-    <Show when={sections().attention.length && sections().recent.length} fallback={
-      <For each={props.threads} fallback={<div class="sidebar-empty">{t("Innboksen er tom")}</div>}>{props.renderThread}</For>
-    }>
-      <div class="acp-inbox-label"><span>{t("Trenger deg")}</span><span class="acp-sidebar-count">{sections().attention.length}</span></div>
-      <For each={sections().attention}>{props.renderThread}</For>
-      <div class="acp-inbox-label"><span>{t("Nylig")}</span></div>
-      <For each={sections().recent}>{props.renderThread}</For>
+    <Show when={props.threads.length} fallback={<div class="sidebar-empty">{t("Innboksen er tom")}</div>}>
+      <Show when={sections().attention.length}>
+        <h3 class="acp-inbox-label"><span>{t("Trenger deg")}</span><span class="acp-sidebar-count">{sections().attention.length}</span></h3>
+        <For each={sections().attention}>{props.renderThread}</For>
+      </Show>
+      <Show when={sections().recent.length}>
+        <h3 class="acp-inbox-label">{t("Nylig")}</h3>
+        <For each={sections().recent}>{props.renderThread}</For>
+      </Show>
     </Show>
   );
 }
