@@ -1,6 +1,6 @@
 import { isAcpWorkspace, threadInWorkspace, threadWorkspaceKind } from "../state/workspace-kind";
 import { acpView, closeAcpView } from "../state/acp-views";
-import { AcpInboxRows, AcpInboxTriage, AcpSidebarNav, partitionInboxAttention } from "./AcpSidebarNav";
+import { AcpInboxRows, AcpInboxTriage, AcpSidebarNav, ApiSidebarNav, partitionInboxAttention } from "./AcpSidebarNav";
 import { AcpRowMeta } from "./sidebar-acp-meta";
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 import { NewThreadProjectButton, SidebarProjectsButton } from "./SidebarProjectPicker";
@@ -118,6 +118,7 @@ function ThreadItem(props: { thread: Thread; active: boolean; depth?: number; sh
   createEffect(() => { if (inProject()) loadGitInfo(thread.projectId!); });
   const branch = () => (inProject() ? gitInfo(thread.projectId!)?.branch ?? null : null);
   const project = () => thread.projectId ? app.projects[thread.projectId] : undefined;
+  const fallbackProjectId = () => thread.projectId ? groupByProjectId().get(thread.projectId)?.mainProjectId ?? undefined : undefined;
   const chatProject = () => thread.chatProjectId ? app.chatProjects[thread.chatProjectId] : undefined;
   const provider = createMemo(() => (thread.mode === "code" ? modelProvider(thread.modelId) : null));
   // Chat rows carry the same coloured mark, small and before the title, without a second line.
@@ -139,12 +140,13 @@ function ThreadItem(props: { thread: Thread; active: boolean; depth?: number; sh
   // v1.4.0: Kode rows have two lines. In a list across projects (by date, the inbox, Festet, search
   // hits) the second line names the project; under a project's own head it names the branch.
   const code = () => thread.mode === "code";
-  const triage = () => props.inbox && isAcpWorkspace() && !thread.archived;
+  const triage = () => props.inbox && !thread.archived;
   const listContext = () => !!(props.showProject || props.inbox);
   const whereTitle = () => (project() ? `${project()!.name} · ${project()!.path}` : t("Denne datamaskinen"));
 
   const open = () => {
     closeAcpView();
+    closeProfile();
     markSeen(thread.id);
     void openThread(thread);
     afterPick();
@@ -264,7 +266,12 @@ function ThreadItem(props: { thread: Thread; active: boolean; depth?: number; sh
               <Show when={thread.forkedFrom}>
                 <span class="thread-fork" title={t("Gaffel av {title}", { title: forkSourceTitle(thread) })} aria-label={t("Gaffel av {title}.", { title: forkSourceTitle(thread) })}><IconBranch size={12} /></span>
               </Show>
-              <span class="thread-title">{thread.title}</span>
+              <Show when={triage()} fallback={<span class="thread-title">{thread.title}</span>}>
+                <span class="thread-line">
+                  <span class="thread-title">{thread.title}</span>
+                  <Show when={!isSnoozed(thread)}><span class="acp-inbox-age">{when()}</span></Show>
+                </span>
+              </Show>
               <Show when={props.inbox && (project() || chatProject())}>
                 <span class="thread-inbox-project" title={project()?.name ?? chatProject()?.name}>
                   <Show when={project()} fallback={<ChatProjectGlyph project={chatProject()!} size={12} />}>
@@ -299,7 +306,7 @@ function ThreadItem(props: { thread: Thread; active: boolean; depth?: number; sh
             <span class="thread-meta" data-testid="thread-meta">
               <Show when={threadWorkspaceKind(thread) === "acp"} fallback={<>
                 <span class="thread-where" title={whereTitle()}>
-                  <Show when={project()} fallback={<IconMonitor size={12} />}>{(p) => <ProjectGlyph project={p()} size={12} />}</Show>
+                  <Show when={project()} fallback={<IconMonitor size={12} />}>{(p) => <ProjectGlyph project={p()} fallbackProjectId={fallbackProjectId()} size={12} />}</Show>
                   <Show when={listContext()}><span class="thread-where-name">{project()?.name ?? t("Denne datamaskinen")}</span></Show>
                 </span>
                 <Show when={branch()} fallback={<Show when={!listContext()}><span class="thread-where-name" title={app.hostname || undefined}>{app.hostname || t("Lokal")}</span></Show>}>
@@ -329,7 +336,7 @@ function ThreadItem(props: { thread: Thread; active: boolean; depth?: number; sh
       <span class="thread-actions">
       <Show
         when={isSnoozed(thread)}
-        fallback={<Show when={!code()}>{when()}</Show>}
+        fallback={<Show when={!code() && !triage()}>{when()}</Show>}
       >
         <button type="button" class="thread-snooze" title={t("{snooze}. Trykk for å hente den tilbake.", { snooze: snoozeLabel(thread.snoozedUntil!) })} aria-label={t("{snooze}. Hent tilbake", { snooze: snoozeLabel(thread.snoozedUntil!) })} onClick={() => setSnoozed(thread, null)}>
           <IconSnooze size={13} />
@@ -415,7 +422,8 @@ function ThreadTree(props: { threads: Thread[]; activeIds: ReadonlySet<string>; 
   );
 }
 
-const projectFoldId = (id: string, repo?: RepoGroup) => repo ? `repo:${repo.key}:${id}` : id;
+// Direct API already stores project folds by project ID, including folds created before grouping.
+const projectFoldId = (id: string, repo?: RepoGroup) => repo && isAcpWorkspace() ? `repo:${repo.key}:${id}` : id;
 
 // In Chat a project is one row: its threads belong to Kode, and the row takes you there.
 function ProjectGroup(props: {
@@ -457,7 +465,8 @@ function ProjectGroup(props: {
   const foldId = () => projectFoldId(props.project.id, props.repo);
   const isCollapsed = () => props.headOnly || collapsed().includes(foldId());
   const pending = () => props.threads.reduce((sum, t) => sum + waitingCount(t), 0);
-  const selected = () => mode() === "code" && projectId() === props.project.id && !room() && !skillsOpen() && !githubRoom() && !acpView();
+  const selected = () => mode() === "code" && projectId() === props.project.id && !room() && !skillsOpen() && !githubRoom() && !acpView() && !profileOpen();
+  const fallbackProjectId = () => groupByProjectId().get(props.project.id)?.mainProjectId ?? undefined;
   let head!: HTMLDivElement;
   return (
     <div class="group" classList={{ "acp-worktree": !!props.worktree }} data-project={props.project.name}>
@@ -472,10 +481,10 @@ function ProjectGroup(props: {
       >
         <Show
           when={!props.headOnly}
-          fallback={<span class="group-toggle group-glyph" aria-hidden="true"><ProjectGlyph project={props.project} size={16} /></span>}
+          fallback={<span class="group-toggle group-glyph" aria-hidden="true"><ProjectGlyph project={props.project} fallbackProjectId={fallbackProjectId()} size={16} /></span>}
         >
           <button type="button" class="group-toggle" aria-expanded={!isCollapsed()} aria-label={isCollapsed() ? t("Vis tråder") : t("Skjul tråder")} title={isCollapsed() ? t("Vis trådene i prosjektet") : t("Skjul trådene i prosjektet")} onClick={() => toggleCollapsed(foldId())}>
-            <Show when={props.worktree} fallback={<ProjectGlyph project={props.project} size={16} open={!isCollapsed()} />}>
+            <Show when={props.worktree} fallback={<ProjectGlyph project={props.project} fallbackProjectId={fallbackProjectId()} size={16} open={!isCollapsed()} />}>
               <span class="acp-worktree-glyph" aria-hidden="true">
                 <ProjectGlyph project={props.project} fallbackProjectId={mainProjectId() ?? undefined} size={14} />
                 <IconWorktree size={10} />
@@ -516,6 +525,7 @@ function ProjectGroup(props: {
             onClick={() => {
               if (props.project.folderMissing) return;
               closeAcpView();
+              closeProfile();
               void newThreadIn(props.project.id);
               afterPick();
             }}
@@ -1032,11 +1042,7 @@ function InboxList(props: { threads: Thread[]; activeIds: ReadonlySet<string>; u
   const renderThread = (thread: Thread) => <ThreadItem thread={thread} active={props.activeIds.has(thread.id)} inbox />;
   return (
     <div class="group" data-testid="sidebar-inbox">
-      <Show when={isAcpWorkspace()} fallback={
-        <For each={shown()} fallback={<div class="sidebar-empty">{t("Innboksen er tom")}</div>}>{renderThread}</For>
-      }>
-        <AcpInboxRows threads={shown()} unread={props.unread} renderThread={renderThread} />
-      </Show>
+      <AcpInboxRows threads={shown()} unread={props.unread} renderThread={renderThread} />
       <Show when={shown().length < props.threads.length || all()}>
         <button type="button" class="show-more" onClick={() => setAll(!all())}>{all() ? t("Vis færre") : t("Vis flere ({count})", { count: props.threads.length - shown().length })}</button>
       </Show>
@@ -1074,7 +1080,7 @@ export function Sidebar() {
   const inbox = () => (app.settings.sidebarGroupBy ?? (isAcpWorkspace() ? "inbox" : "project")) === "inbox";
   // Smart cards remain available for triage. The grouped views use the project and date lists.
   const smart = () => app.settings.sidebarLayout === "smart" && (!isAcpWorkspace() || inbox());
-  const afterProjectPick = () => { closeAcpView(); afterPick(); };
+  const afterProjectPick = () => { closeAcpView(); closeProfile(); afterPick(); };
   const hideWorking = () => app.settings.hideWorkingThreads === true;
   const separateInbox = () => inbox() || hideWorking();
   const [inboxFolds, setInboxFolds] = createSignal<InboxFoldState>(readInboxFolds());
@@ -1101,8 +1107,7 @@ export function Sidebar() {
   const live = () => groups().active;
   const inMode = (thread: Thread) => thread.mode === mode();
   const inboxThreads = createMemo(() => live().filter(inMode).sort(inboxOrder(unread(), order)));
-  const attentionCount = createMemo(() => isAcpWorkspace()
-    ? partitionInboxAttention(inboxThreads().filter((thread) => !isSnoozed(thread)), unread()).attention.length : 0);
+  const attentionCount = createMemo(() => partitionInboxAttention(inboxThreads().filter((thread) => !isSnoozed(thread)), unread()).attention.length);
   const visibleInFold = (thread: Thread) => inMode(thread) || (!inbox() && showPinned() && thread.pinned);
   const workingFoldThreads = createMemo(() => (separateInbox() ? groups().working.filter(visibleInFold) : []));
   const snoozedFoldThreads = createMemo(() => (separateInbox() ? groups().snoozed.filter(visibleInFold) : []));
@@ -1139,7 +1144,7 @@ export function Sidebar() {
     return list.filter((p, i) => i < PROJECTS_SHOWN || p.id === projectId() || forProject(p.id).some((t) => t.running || t.pendingApprovals > 0));
   });
   const visibleRepoMainIds = createMemo(() => {
-    if (!isAcpWorkspace() || inChat() || inbox() || projectGroup() !== "project") return;
+    if (inChat() || inbox() || projectGroup() !== "project") return;
     return new Set([...pinnedProjects(), ...shownProjects()].filter((p) => !p.folderMissing).map((p) => p.id));
   });
   const eligibleRepoProject = (id: string) => {
@@ -1309,7 +1314,7 @@ export function Sidebar() {
             <NewThreadProjectButton class="nav-item" showLabel onPick={afterProjectPick} />
             <SidebarProjectsButton class="icon-button nav-row-extra" onPick={afterProjectPick} />
           </div>
-          <Show when={isAcpWorkspace()}>
+          <Show when={isAcpWorkspace()} fallback={<ApiSidebarNav inbox={inbox()} attentionCount={attentionCount()} afterPick={afterPick} />}>
             <AcpSidebarNav inbox={inbox()} attentionCount={attentionCount()} afterPick={afterPick} />
           </Show>
           <Show when={!isAcpWorkspace()}>
