@@ -9,6 +9,7 @@ Hva som er lagt til, runde for runde. Nyeste øverst. Plassholdere er merket **D
 - Egne ACP-sider for språk, lyd, hendelsesvarsler, skjulte trådtitler i systemvarsler, utseende, prosjekter, Git, differ, MCP, nettleser, lagring, arkiv og versjonsinformasjon. Direkte API beholder sine innstillinger.
 - Valgfri hindring av automatisk hvile under kjøring i Electron og dokumenterte miljøvalg for begrensning av harness-telemetri. Egne miljøvariabler har forrang, og støtten varierer mellom harnessene.
 - Alle elleve språkkataloger oppdateres, med isolerte kontroller av innstillinger, server og grensesnitt.
+- Finpuss: hver fane har sitt eget ikon, alle seksten faner får plass uten rulling i et 900 piksler høyt vindu, innloggingstipsene for de innebygde agentene følger appspråket, siden «Kjøring & økter» heter det samme som fanen, knappen for et åpent oppsett heter **Skjul**, og brikken over meldingsfeltet viser maskinens navn.
 
 ## 1.5.0: To arbeidsflater – Direkte API og ACP & Pi, oppsett av agenter i tre steg, Bruk, commit og PR fra Diff, kommandopalett og roligere strøm (1. desember 2026, bygg 87)
 

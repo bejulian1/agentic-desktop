@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
+import { hostname } from "node:os";
 import { flow, waitFor } from "./harness.ts";
 
 flow("ACP settings: sixteen destinations, live search, persisted controls and Direct API", async (h) => {
   const { page } = h;
   await h.api("PATCH", "/api/settings", { workspaceKind: "acp", workspaceChosen: true, showStartScreenOnLaunch: false });
   await h.reload();
+  // The chip above the field names the machine, as the sidebar does.
+  await page.getByTestId("host-chip").getByText(hostname(), { exact: true }).waitFor();
   await page.getByTestId("settings-gear").click();
   const settings = page.getByTestId("acp-settings");
   const nav = settings.locator(".acp-shell-navigation");
@@ -12,6 +15,8 @@ flow("ACP settings: sixteen destinations, live search, persisted controls and Di
   assert.deepEqual(await nav.locator(".acp-shell-group-title").allTextContents(), ["Agenter", "Arbeidsflate", "Kode & integrasjoner", "System"]);
   const ids = ["drivers", "runtime", "usage", "permissions", "general", "appearance", "projects", "shortcuts", "git", "diffs", "github", "mcp", "browser", "updates", "storage", "about"];
   assert.equal(await nav.locator(".acp-shell-tab").count(), ids.length);
+  const icons = await nav.locator(".acp-shell-tab > svg").evaluateAll((nodes) => nodes.map((node) => node.innerHTML));
+  assert.equal(new Set(icons).size, ids.length, "every tab has its own icon");
   for (const id of ids) {
     await nav.locator(`[data-acp-tab="${id}"]`).click();
     assert.equal(await nav.locator('[aria-current="page"]').getAttribute("data-acp-tab"), id);
@@ -28,6 +33,7 @@ flow("ACP settings: sixteen destinations, live search, persisted controls and Di
     assert.equal(await nav.locator('[aria-current="page"]').getAttribute("data-acp-tab"), id);
   }
   await nav.locator('[data-acp-tab="runtime"]').click();
+  await settings.getByRole("heading", { name: "Kjøring & økter", exact: true }).waitFor();
   for (const label of ["Hold maskinen våken under kjøring", "Begrens harness-telemetri"]) await settings.getByRole("switch", { name: label, exact: true }).check();
   const card = settings.locator("details").filter({ hasText: "Codex" }).first();
   await card.locator("summary").click();

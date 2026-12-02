@@ -8,7 +8,7 @@ import { ApiError } from "../../lib/api";
 import { relativeTime } from "../../lib/format";
 import { lookupMessage, plural, t } from "../../lib/i18n";
 import { send } from "../../lib/socket";
-import { activateDriver, installDriver, openSetupTerminal, probeDriver, setupStep } from "../../state/workspace-kind";
+import { activateDriver, authHintText, installDriver, openSetupTerminal, probeDriver, setupStep } from "../../state/workspace-kind";
 import { IconCheck, IconClose, IconCopy, IconWarn } from "../icons";
 import "../../styles/terminal-drawer.css";
 
@@ -225,7 +225,7 @@ export function ProviderSetupStepper(props: { driver: DriverListing; focus?: { s
             <Show when={setup()?.auth.checkedAt}>{(at) => <span class="muted">{t("Sjekket {time}", { time: relativeTime(at()) })}</span>}</Show>
           </p>
           <Show when={setup()?.auth.error}>{(message) => <p class="muted">{lookupMessage(message())}</p>}</Show>
-          <Show when={setup()?.guided} fallback={<Show when={props.driver.availability?.authHint}>{(hint) => <p class="muted">{hint()}</p>}</Show>}>
+          <Show when={setup()?.guided} fallback={<Show when={props.driver.availability?.authHint}>{(hint) => <p class="muted">{authHintText(hint())}</p>}</Show>}>
             <CopyCommand command={setup()!.auth.loginCommand} />
           </Show>
           <div class="row-actions">

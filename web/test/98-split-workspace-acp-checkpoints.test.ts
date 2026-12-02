@@ -112,6 +112,8 @@ test("separate workspaces, ACP agent setup and model selection, and live checkpo
     await settings.getByRole("heading", { name: "Agenter & motorer (ACP / Pi)" }).waitFor();
     assert.equal(await nav.locator(".acp-shell-tab").count(), 16);
     assert.equal(await nav.locator(".acp-shell-group").count(), 4);
+    // The page is 900px tall: every tab is in view without scrolling the sidebar.
+    assert.ok(await nav.evaluate((element) => element.scrollHeight <= element.clientHeight), "the sixteen tabs fit without scrolling");
     await nav.locator('[data-acp-tab="general"]').click();
     await settings.getByRole("switch", { name: "Vis startskjerm ved oppstart" }).waitFor();
     await nav.locator('[data-acp-tab="updates"]').click();
@@ -129,6 +131,10 @@ test("separate workspaces, ACP agent setup and model selection, and live checkpo
     // Activation is the setup's last step; afterwards the switch turns the agent off and on.
     assert.equal(await settings.getByRole("switch", { name: "Aktiver Codex fixture" }).count(), 0);
     await settings.getByRole("button", { name: "Sett opp Codex fixture" }).click();
+    // The open steps close from the same button, and it says so.
+    const hide = settings.getByRole("button", { name: "Skjul oppsettet for Codex fixture" });
+    assert.equal(await hide.innerText(), "Skjul");
+    assert.equal(await hide.getAttribute("aria-expanded"), "true");
     await settings.getByTestId("provider-setup").getByRole("button", { name: "Test og aktiver", exact: true }).click();
     await waitFor(() => h.app.store.settings().enabledExternalDrivers?.includes("acp:codex") === true, "driver enabled");
     assert.ok(await settings.getByRole("switch", { name: "Aktiver Codex fixture" }).isChecked());

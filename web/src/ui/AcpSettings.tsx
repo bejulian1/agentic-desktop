@@ -6,11 +6,14 @@ import { t } from "../lib/i18n";
 import { app, report, setSettingsOpen, settingsOpen } from "../state/app";
 import {
   chooseWorkspace, discoverDrivers, discovering, driverEnabled, driverError, driverFor, drivers, driverStatus,
-  clearSetupRequest, refreshDrivers, saveWorkspaceSettings, setupRequest, setupStep, switchingWorkspace, readyDrivers, openWorkspaceStart,
+  authHintText, clearSetupRequest, refreshDrivers, saveWorkspaceSettings, setupRequest, setupStep, switchingWorkspace, readyDrivers, openWorkspaceStart,
 } from "../state/workspace-kind";
 import { confirmDialog } from "./dialogs";
 import { GitHubSettings } from "./GitHubSettings";
-import { IconCpu, IconGauge, IconGitHub, IconKeyboard, IconPalette, IconSettings } from "./icons";
+import {
+  IconArchive, IconBranch, IconCpu, IconDiff, IconDownload, IconFolder, IconGauge, IconGitHub, IconGlobe, IconInfo,
+  IconKeyboard, IconPalette, IconServer, IconSettings, IconShield, IconSliders,
+} from "./icons";
 import { AgentIcon } from "./ModelMenu";
 import { AcpSettingsShell } from "./AcpSettingsShell";
 import { ACP_SETTINGS_ENTRIES, resolveAcpSettingsTab } from "./settings/acp-search";
@@ -44,10 +47,11 @@ export function AcpSettings(props: { archived: () => JSX.Element }) {
     git: AcpGitSettings, diffs: AcpDiffsSettings, github: GitHubSettings, mcp: AcpMcpSettings, browser: AcpBrowserSettings,
     updates: AcpUpdatesSettings, storage: () => <AcpStorageAndArchiveSettings archived={props.archived} initialArchive={settingsOpen() === "archived" || settingsOpen() === "archive"} />, about: AcpAboutSettings,
   };
-  const icons = { drivers: IconCpu, runtime: IconCpu, usage: IconGauge, permissions: IconSettings,
-    general: IconSettings, appearance: IconPalette, projects: IconSettings, shortcuts: IconKeyboard,
-    git: IconSettings, diffs: IconSettings, github: IconGitHub, mcp: IconCpu, browser: IconSettings,
-    updates: IconSettings, storage: IconSettings, about: IconSettings };
+  // One icon per tab, so the sidebar can be scanned by shape as well as by label.
+  const icons = { drivers: IconCpu, runtime: IconSliders, usage: IconGauge, permissions: IconShield,
+    general: IconSettings, appearance: IconPalette, projects: IconFolder, shortcuts: IconKeyboard,
+    git: IconBranch, diffs: IconDiff, github: IconGitHub, mcp: IconServer, browser: IconGlobe,
+    updates: IconDownload, storage: IconArchive, about: IconInfo };
   const tabs = () => ACP_SETTINGS_ENTRIES.map(entry => ({ id: entry.id, group: entry.group, label: entry.label,
     icon: icons[entry.id], render: views[entry.id],
     ...(entry.id === "drivers" ? { badge: () => readyDrivers().length, badgeTone: () => "ok" as const } : {}),
@@ -155,15 +159,17 @@ function AgentSettings() {
               text={<>
                 <Show when={step()}>{(next) => <span class="acp-setup-next">{t("Steg {step} av 3: {title}", { step: next(), title: stepTitles()[next()] })}</span>}</Show>
                 <Show when={driver().availability?.command}>{(command) => <code dir="ltr">{command()}</code>}</Show>
-                <Show when={driver().availability?.authHint}>{(hint) => <span>{hint()}</span>}</Show>
+                <Show when={driver().availability?.authHint}>{(hint) => <span>{authHintText(hint())}</span>}</Show>
                 <Show when={driver().availability?.error}>{(message) => <span>{message()}</span>}</Show>
               </>}>
               {/* Activation is the last setup step; the switch only turns an activated agent off and on. */}
               <Show when={step() === null}>{renderToggle(id, driver().name)}</Show>
               <button type="button" class="btn btn-small" classList={{ "btn-primary": step() !== null && !open() }} aria-expanded={open()}
-                aria-label={step() === null ? t("Konfigurer {name}", { name: driver().name }) : t("Sett opp {name}", { name: driver().name })}
+                aria-label={open() ? t("Skjul oppsettet for {name}", { name: driver().name })
+                  : step() === null ? t("Konfigurer {name}", { name: driver().name }) : t("Sett opp {name}", { name: driver().name })}
                 onClick={() => toggleSetup(id)}>
-                {step() === null ? t("Konfigurer") : t("Sett opp")}
+                {/* Open steps close from the same button, so it says so. */}
+                {open() ? t("Skjul") : step() === null ? t("Konfigurer") : t("Sett opp")}
               </button>
             </Row>
             <Show when={open()}><ProviderSetupStepper driver={driver()} focus={setupOpen()?.focus} /></Show>
@@ -177,7 +183,7 @@ function AgentSettings() {
           <Row label={agent.name} icon={(icon) => <AgentIcon driver={driverFor(agent.id)} size={icon.size} />} class="acp-driver-row"
             badge={<span class="pill" data-state={driverFor(agent.id)?.availability?.authState}>{driverStatus(driverFor(agent.id))}</span>}
             text={<><code dir="ltr">{[agent.command, ...(agent.args ?? [])].map((part) => /\s/.test(part) ? JSON.stringify(part) : part).join(" ")}</code>
-              <Show when={driverFor(agent.id)?.availability?.authHint}>{(hint) => <span>{hint()}</span>}</Show>
+              <Show when={driverFor(agent.id)?.availability?.authHint}>{(hint) => <span>{authHintText(hint())}</span>}</Show>
               <Show when={driverFor(agent.id)?.availability?.error}>{(message) => <span>{message()}</span>}</Show></>}>
             {renderToggle(agent.id, agent.name)}
             <button type="button" class="btn btn-small" disabled={saving()} onClick={() => begin(agent)}>{t("Rediger")}</button>

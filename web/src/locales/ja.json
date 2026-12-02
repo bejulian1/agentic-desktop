@@ -5285,7 +5285,6 @@
   "KEY=VALUE per linje, opptil 20. Verdiene lagres i innstillingene; ikke legg inn hemmeligheter. Appens miljøbeskyttelse gjelder fortsatt.": "1行にKEY=VALUE、最大20個。設定に保存されるため秘密情報を入力しないでください。アプリの環境保護は引き続き適用されます。",
   "Kildekode": "ソースコード",
   "Kjør kommandoene i en terminal og start appen på nytt for å bruke Chromium-sandkassen.": "ターミナルでコマンドを実行してアプリを再起動し、Chromiumサンドボックスを有効にしてください。",
-  "Kjøreatferd": "実行動作",
   "Kjøring & økter": "実行とセッション",
   "Kode & integrasjoner": "コードと連携",
   "Kommando eller modellnavn er for langt, eller inneholder ugyldige tegn.": "コマンドまたはモデル名が長すぎるか、無効な文字を含みます。",
@@ -5390,5 +5389,11 @@
   "Åpne startskjermen": "開始画面を開く",
   "Åpne verktøystartsiden eller en ny nettleserfane direkte.": "ツールのホームまたは新しいブラウザータブを直接開きます。",
   "Åpne versjonsloggen": "変更履歴を開く",
-  "Økter og ytelse": "セッションと性能"
+  "Økter og ytelse": "セッションと性能",
+  "Skjul": "非表示",
+  "Skjul oppsettet for {name}": "{name} のセットアップを非表示",
+  "Logg inn med {name} på denne maskinen.": "このコンピューターで {name} にサインインしてください。",
+  "Logg inn hos en modelleverandør i Pi.": "Pi でモデルプロバイダーにサインインしてください。",
+  "Sett opp en leverandør i OpenCode på denne maskinen.": "このコンピューターの OpenCode でプロバイダーを設定してください。",
+  "Logg inn med agentens CLI på denne maskinen.": "このコンピューターでエージェントの CLI にサインインしてください。"
 }

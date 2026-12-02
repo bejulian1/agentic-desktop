@@ -146,7 +146,7 @@ export function AcpRuntimeSettings() {
     return options;
   };
   const builtIns = () => drivers().filter(({ id }) => ["acp:claude-code", "acp:codex", "acp:gemini", "acp:opencode", "pi"].includes(id));
-  return <Page title={t("Kjøreatferd")} class="acp-runtime-settings" intro={t("Velg standardagent og styr økter, ytelse og prosesser for ACP og Pi.")}>
+  return <Page title={t("Kjøring & økter")} class="acp-runtime-settings" intro={t("Velg standardagent og styr økter, ytelse og prosesser for ACP og Pi.")}>
     <fieldset class="acp-runtime-general" disabled={saving()}>
       <Group title={t("Standardmotor")}>
         <Row label={t("Standard agent")} text={t("Brukes for nye tråder i ACP-modus. Automatisk velger den første aktiverte agenten som er klar.")}>

@@ -5285,7 +5285,6 @@
   "KEY=VALUE per linje, opptil 20. Verdiene lagres i innstillingene; ikke legg inn hemmeligheter. Appens miljøbeskyttelse gjelder fortsatt.": "每行 KEY=VALUE，最多 20 个。值保存在设置中，请勿输入秘密信息。应用环境保护仍然生效。",
   "Kildekode": "源代码",
   "Kjør kommandoene i en terminal og start appen på nytt for å bruke Chromium-sandkassen.": "在终端执行命令并重启应用，以使用 Chromium 沙盒。",
-  "Kjøreatferd": "运行行为",
   "Kjøring & økter": "运行与会话",
   "Kode & integrasjoner": "代码与集成",
   "Kommando eller modellnavn er for langt, eller inneholder ugyldige tegn.": "命令或模型名称过长，或包含无效字符。",
@@ -5390,5 +5389,11 @@
   "Åpne startskjermen": "打开开始屏幕",
   "Åpne verktøystartsiden eller en ny nettleserfane direkte.": "直接打开工具首页或新浏览器标签页。",
   "Åpne versjonsloggen": "打开更改日志",
-  "Økter og ytelse": "会话与性能"
+  "Økter og ytelse": "会话与性能",
+  "Skjul": "隐藏",
+  "Skjul oppsettet for {name}": "隐藏 {name} 的设置",
+  "Logg inn med {name} på denne maskinen.": "请在此电脑上登录 {name}。",
+  "Logg inn hos en modelleverandør i Pi.": "请在 Pi 中登录模型提供商。",
+  "Sett opp en leverandør i OpenCode på denne maskinen.": "请在此电脑上的 OpenCode 中配置提供商。",
+  "Logg inn med agentens CLI på denne maskinen.": "请在此电脑上登录智能体的 CLI。"
 }

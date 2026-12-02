@@ -5285,7 +5285,6 @@
   "KEY=VALUE per linje, opptil 20. Verdiene lagres i innstillingene; ikke legg inn hemmeligheter. Appens miljøbeskyttelse gjelder fortsatt.": "KEY=VALUE pro Zeile, maximal 20. Werte werden in Einstellungen gespeichert; keine Geheimnisse eingeben. Der Umgebungsschutz der App gilt weiterhin.",
   "Kildekode": "Quellcode",
   "Kjør kommandoene i en terminal og start appen på nytt for å bruke Chromium-sandkassen.": "Befehle im Terminal ausführen und die App für die Chromium-Sandbox neu starten.",
-  "Kjøreatferd": "Laufzeitverhalten",
   "Kjøring & økter": "Laufzeit & Sitzungen",
   "Kode & integrasjoner": "Code & Integrationen",
   "Kommando eller modellnavn er for langt, eller inneholder ugyldige tegn.": "Befehl oder Modellname ist zu lang oder enthält ungültige Zeichen.",
@@ -5390,5 +5389,11 @@
   "Åpne startskjermen": "Startbildschirm öffnen",
   "Åpne verktøystartsiden eller en ny nettleserfane direkte.": "Werkzeugstartseite oder neuen Browser-Tab direkt öffnen.",
   "Åpne versjonsloggen": "Änderungsprotokoll öffnen",
-  "Økter og ytelse": "Sitzungen und Leistung"
+  "Økter og ytelse": "Sitzungen und Leistung",
+  "Skjul": "Ausblenden",
+  "Skjul oppsettet for {name}": "Einrichtung von {name} ausblenden",
+  "Logg inn med {name} på denne maskinen.": "Melde dich auf diesem Rechner mit {name} an.",
+  "Logg inn hos en modelleverandør i Pi.": "Melde dich in Pi bei einem Modellanbieter an.",
+  "Sett opp en leverandør i OpenCode på denne maskinen.": "Richte auf diesem Rechner einen Anbieter in OpenCode ein.",
+  "Logg inn med agentens CLI på denne maskinen.": "Melde dich auf diesem Rechner mit der CLI des Agenten an."
 }
