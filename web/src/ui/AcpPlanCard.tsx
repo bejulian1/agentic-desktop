@@ -27,7 +27,7 @@ const priorities = {
 // The same thread can be visible in more than one pane.
 const [handoffs, setHandoffs] = createStore<Record<string, boolean | undefined>>({});
 
-export function AcpPlanCard(props: { threadId: string }) {
+export function AcpPlanCard(props: { threadId: string; registerShortcut: (handler?: (event: KeyboardEvent) => boolean) => void }) {
   const thread = () => app.threads[props.threadId];
   const entries = () => planFor(props.threadId);
   const progress = createMemo(() => planProgress(entries()));
@@ -107,11 +107,15 @@ export function AcpPlanCard(props: { threadId: string }) {
 
   function onKeyDown(event: KeyboardEvent) {
     if (event.defaultPrevented || event.isComposing || event.key !== "Enter"
-      || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || !showHandoff()) return;
+      || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || !showHandoff()) return false;
     event.preventDefault();
     event.stopPropagation();
     if (!event.repeat) void implementPlan();
+    return true;
   }
+
+  props.registerShortcut(onKeyDown);
+  onCleanup(() => props.registerShortcut());
 
   return (
     <Show when={hasEntries() || showHandoff()}>

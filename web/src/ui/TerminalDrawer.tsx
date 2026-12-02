@@ -1,6 +1,6 @@
 import { batch, createMemo, createSignal, For, lazy, onCleanup, Show, Suspense } from "solid-js";
 import { t } from "../lib/i18n";
-import { scope } from "../state/app";
+import { LOCAL_SCOPE, projectOfScope, scope } from "../state/app";
 import { displayKeys, keysFor } from "../state/shortcuts";
 import {
   clampDrawerHeight, closeTerminalDrawer, createTerminalDrawerTabs, DEFAULT_DRAWER_HEIGHT,
@@ -8,6 +8,7 @@ import {
   toggleTerminalDrawer,
 } from "../state/terminal-drawer";
 import { IconChevronDown, IconClose, IconPlus, IconSplitRight, IconTerminal, IconTrash } from "./icons";
+import { isAcpWorkspace } from "../state/workspace-kind";
 import { AgentTerminalList } from "./AgentTerminalList";
 import type { DrawerTerminalControls } from "./TerminalDrawerView";
 import "../styles/terminal-drawer.css";
@@ -36,8 +37,8 @@ export function TerminalDrawerButton() {
   </Show>;
 }
 
-function Drawer(props: { projectId: string }) {
-  const { projectId } = props;
+function Drawer(props: { scopeKey: string }) {
+  const projectId = projectOfScope(props.scopeKey) ?? LOCAL_SCOPE;
   const sessions = createTerminalDrawerTabs(projectId);
   const [secondary, setSecondary] = createSignal<string>();
   const [maximized, setMaximized] = createSignal(false);
@@ -190,13 +191,13 @@ function Drawer(props: { projectId: string }) {
       <Show when={!sessions.busy() && !sessions.tabs().length}>
         <div class="panel-empty">{t("Ingen terminaler. Velg «Ny terminal» for å starte en.")}</div>
       </Show>
-      <AgentTerminalList projectId={projectId} />
+      <Show when={isAcpWorkspace()}><AgentTerminalList scopeKey={props.scopeKey} /></Show>
     </div>
   </section>;
 }
 
 export function TerminalDrawer() {
   return <Show when={terminalDrawerAvailable() && terminalDrawerOpen() ? scope() : null} keyed>
-    {(projectId) => <Drawer projectId={projectId} />}
+    {(key) => <Drawer scopeKey={key} />}
   </Show>;
 }

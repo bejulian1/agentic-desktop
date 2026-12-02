@@ -44,7 +44,7 @@ test("Overskriften bruker handlingen og første berørte fil, eller kommandoen",
   for (const [toolKind, verb] of [
     ["read", "Vil lese {target}"],
     ["edit", "Vil redigere {target}"],
-    ["move", "Vil redigere {target}"],
+    ["move", "Vil flytte {target}"],
     ["delete", "Vil slette {target}"],
     ["fetch", "Vil hente {target}"],
   ] as const) {

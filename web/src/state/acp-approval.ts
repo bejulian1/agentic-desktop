@@ -38,7 +38,7 @@ export function approvalHeadline(preview: ApprovalPreview | undefined): { kind: 
       case "edit":
         return { kind, verb: preview?.diff?.oldText === null ? "Vil opprette {target}" : "Vil redigere {target}", target: path };
       case "move":
-        return { kind, verb: "Vil redigere {target}", target: path };
+        return { kind, verb: "Vil flytte {target}", target: path };
       case "delete":
         return { kind, verb: "Vil slette {target}", target: path };
       case "read":

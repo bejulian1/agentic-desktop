@@ -158,6 +158,7 @@ async function startAppWithClaim(
   let hub: Hub;
   let api: Api;
   let sideQuestions: SideQuestions | undefined;
+  let pi: PiAgentDriver | undefined;
   let acp: AcpCatalog | undefined;
   let acpSessions: AcpSessionStore | undefined;
   const drivers = new DriverRegistry();
@@ -189,6 +190,7 @@ async function startAppWithClaim(
       sideQuestions?.invalidateThread(message.threadId);
       acpSessions?.clear(message.threadId);
       agentTerminalHub.clear(message.threadId);
+      void pi?.closeSession(message.threadId).catch(() => undefined);
       void acp?.closeSession(message.threadId).catch(() => undefined);
     }
     if (message.type === "settings.changed" && acp?.update(message.settings.customAcpAgents)) void refreshDrivers();
@@ -321,11 +323,13 @@ async function startAppWithClaim(
   drivers.register(new DirectApiDriver(store));
   // Drivers run the harness an update installed under this home (updates/npm-harness.ts).
   const harnessHome = options.homeDir ?? os.homedir();
-  drivers.register(new PiAgentDriver({ harnessHome, ...options.piDriver, scrub }));
+  pi = new PiAgentDriver({ harnessHome, ...options.piDriver, scrub });
+  drivers.register(pi);
   const acpCatalog = acp = new AcpCatalog(drivers, {
     dataDir: config.dataDir,
     commandTimeoutMs: config.commandTimeoutMs,
     scrub,
+    planMode: (id) => store.thread(id)?.planMode === true,
     permissionCap: (id) => store.thread(id)?.permissionCap ?? null,
     mcpServers: async (request, cap) => request.permissionMode === "full" && (!cap || cap === "full") && !request.planMode
       ? forwardableMcp(mcp.snapshot().servers, scrub()) : [],

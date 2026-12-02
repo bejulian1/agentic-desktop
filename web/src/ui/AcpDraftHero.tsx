@@ -5,7 +5,7 @@ import { relativeTime } from "../lib/format";
 import { t } from "../lib/i18n";
 import { on } from "../lib/socket";
 import { branchSlug, draftEnvironment, readinessOf, setDraftEnvironment } from "../state/acp-draft";
-import { app, listed, setFolderPickerOpen, sortedProjects } from "../state/app";
+import { app, listed, report, setFolderPickerOpen, sortedProjects } from "../state/app";
 import { openThread } from "../state/navigate";
 import { openProjectPicker } from "../state/project-picker";
 import { driverEnabled, driverFor, drivers, openDriverSetup, preferredExternal, selectExternal, threadWorkspaceKind } from "../state/workspace-kind";
@@ -144,7 +144,7 @@ export function AcpDraftHero(props: { project?: Project; paneKey: string; onPick
                 <span class="acp-draft-thread" title={thread.title}>{thread.title}</span>
                 <time datetime={new Date(thread.updatedAt).toISOString()}>{relativeTime(thread.updatedAt)}</time>
                 <button type="button" class="btn btn-small" aria-label={t("Fortsett {title}", { title: thread.title })}
-                  onClick={() => void openThread(thread)}>{t("Fortsett")}</button>
+                  onClick={() => void openThread(thread).catch(report)}>{t("Fortsett")}</button>
               </li>}</For>
             </ul>
           </section>

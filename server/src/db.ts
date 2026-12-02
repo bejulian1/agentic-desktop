@@ -1275,7 +1275,7 @@ export class Store {
       this.q("DELETE FROM runs WHERE thread_id = ? AND start_seq >= ?").run(threadId, seq);
       this.q("DELETE FROM messages WHERE thread_id = ?").run(threadId);
       for (const message of messages) this.appendMessage(threadId, message);
-      this.q("UPDATE threads SET history_revision = history_revision + 1 WHERE id = ?").run(threadId);
+      this.q("UPDATE threads SET history_revision = history_revision + 1, external_session_id = NULL WHERE id = ?").run(threadId);
     });
     this.seqs.delete(threadId);
   }

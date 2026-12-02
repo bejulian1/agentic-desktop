@@ -189,10 +189,10 @@ export class PiAgentDriver implements AgentDriver {
       }
 
       const commands = session.commands ??= await piCommands(client, signal);
-      sink.onSessionState?.({ commands });
+      sink.onSessionState?.({ commands, sessionId: externalId, resumed, phase: "running" });
       const compact = parsePiCompact(request.text);
       if (compact) {
-        await client.compact(compact.instructions, signal);
+        await turn.compact(compact.instructions, signal);
         signal.throwIfAborted();
         sink.onNotice?.(sourceText("Samtalen er komprimert."));
       } else {
@@ -212,8 +212,10 @@ export class PiAgentDriver implements AgentDriver {
         session.externalId = latestId;
       }
       keepSession = !client.signal.aborted && !session.closing;
+      sink.onSessionState?.({ phase: "idle", sessionId: session.externalId });
       return { externalSessionId: session.externalId };
     } catch (error) {
+      if (!signal.aborted) sink.onSessionState?.({ phase: "closed" });
       throw signal.aborted ? error : session?.turn?.explain(error) ?? error;
     } finally {
       signal.removeEventListener("abort", stop);

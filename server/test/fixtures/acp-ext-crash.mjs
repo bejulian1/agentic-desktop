@@ -1,6 +1,13 @@
 import { existsSync, writeFileSync, writeSync } from "node:fs";
 import path from "node:path";
 
+export function request({ method }) {
+  if (method === "initialize" && process.env.MOCK_ACP_CRASH_ON_INIT) {
+    writeSync(2, `Startup fixture: ${process.env.MOCK_ACP_SECRET}\n`);
+    process.exit(3);
+  }
+}
+
 export async function prompt({ text, cwd, sessionId, update, callback }) {
   const answer = (content) => update(sessionId, "agent_message_chunk", { content: { type: "text", text: content } });
   const crash = () => {

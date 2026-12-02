@@ -6,7 +6,7 @@ import type { ApprovalDecision, PermissionMode } from "../../../../shared/protoc
 import { lowerMode } from "../../agent/permissions.ts";
 import { RunRedaction } from "../../agent/redact.ts";
 import type { EnvScrub } from "../../env.ts";
-import { guardPath, isInside, isProtectedCommand, isProtectedPath, type SafePath } from "../../paths.ts";
+import { guardPath, openDirectory, isInside, isProtectedCommand, isProtectedPath, type SafePath } from "../../paths.ts";
 import { JsonRpcError, sanitizedChildEnv, type JsonRpcStdioTransport } from "../../rpc/jsonrpc-stdio.ts";
 import type { DriverEventSink, DriverTurnRequest } from "../types.ts";
 import { SessionGrants } from "./grants.ts";
@@ -50,34 +50,6 @@ function guarded(root: string, input: string, dataDir: string): SafePath {
   } catch {
     throw forbidden();
   }
-}
-
-// Opens a directory and checks the descriptor lands on the real path guardPath resolved. With
-// create, missing folders are made one level at a time beneath an already pinned parent, so a
-// symlink swapped in along the way is refused instead of followed.
-function openDirectory(dir: string, create: boolean): number {
-  const flags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
-  let fd: number;
-  try {
-    fd = openSync(dir, flags);
-  } catch (error) {
-    if (!create || (error as NodeJS.ErrnoException).code !== "ENOENT" || path.dirname(dir) === dir) throw error;
-    const parent = openDirectory(path.dirname(dir), true);
-    try {
-      const child = path.join(`/proc/self/fd/${parent}`, path.basename(dir));
-      try { mkdirSync(child); } catch (mkdirError) {
-        if ((mkdirError as NodeJS.ErrnoException).code !== "EEXIST") throw mkdirError;
-      }
-      fd = openSync(child, flags);
-    } finally {
-      closeSync(parent);
-    }
-  }
-  if (realpathSync(`/proc/self/fd/${fd}`) !== dir) {
-    closeSync(fd);
-    throw forbidden();
-  }
-  return fd;
 }
 
 function openFile<T>(safe: SafePath, write: boolean, use: (fd: number) => T): T {
@@ -206,6 +178,7 @@ interface CallbackOptions {
   signal: AbortSignal;
   dataDir: string;
   permissionCap: PermissionMode | null;
+  currentPolicy?(): { planMode: boolean; permissionCap: PermissionMode | null };
   scrub: EnvScrub;
   terminals: AcpTerminals;
   grants?: SessionGrants;
@@ -241,19 +214,31 @@ export class AcpCallbacks {
     }
   }
 
-  private async authorize(kind: "write" | "execute", title: string, detail: string): Promise<void> {
+  private permitted(kind: AcpToolKind): boolean {
+    const { request, permissionCap, currentPolicy } = this.options;
+    const current = currentPolicy?.();
+    const readOnly = kind === "read" || kind === "search" || kind === "think";
+    if (readOnly) return true;
+    if (request.planMode || current?.planMode || permissionCap === "ask" || current?.permissionCap === "ask") return false;
+    if (permissionCap === "accept-edits" || current?.permissionCap === "accept-edits") {
+      return kind === "edit" || kind === "delete" || kind === "move";
+    }
+    return true;
+  }
+
+  private async authorize(kind: "edit" | "execute", title: string, detail: string): Promise<void> {
     const { request, signal, permissionCap } = this.options;
-    if (request.planMode || permissionCap === "ask" || (permissionCap === "accept-edits" && kind === "execute")) throw forbidden();
+    if (!this.permitted(kind)) throw forbidden();
     const mode = permissionCap ? lowerMode(request.permissionMode, permissionCap) : request.permissionMode;
     if (mode === "ask" || (mode === "accept-edits" && kind === "execute")) {
       const decision = await this.approval({ callId: randomUUID(), title, detail });
-      if (decision !== "allow" && decision !== "allow-always") throw forbidden();
+      if ((decision !== "allow" && decision !== "allow-always") || !this.permitted(kind)) throw forbidden();
     }
     signal.throwIfAborted();
   }
 
   async permission(params: Record<string, unknown>) {
-    const { request, signal, permissionCap } = this.options;
+    const { request, signal } = this.options;
     const call = record(params.toolCall);
     const id = string(call.toolCallId);
     if (!Array.isArray(params.options) || params.options.length > 64) throw invalid();
@@ -263,14 +248,11 @@ export class AcpCallbacks {
       const option = options.find((item) => item.kind === kind && typeof item.optionId === "string" && item.optionId);
       return option ? { outcome: { outcome: "selected", optionId: option.optionId } } : CANCELLED;
     };
-    const readOnly = call.kind === "read" || call.kind === "search" || call.kind === "think";
-    const edits = call.kind === "edit" || call.kind === "delete" || call.kind === "move";
-    if ((request.planMode || permissionCap === "ask") && !readOnly) return select("reject_once");
-    if (permissionCap === "accept-edits" && !readOnly && !edits) return select("reject_once");
+    const toolKind = TOOL_KINDS.has(call.kind) ? call.kind as AcpToolKind : "other";
+    if (!this.permitted(toolKind)) return select("reject_once");
     const allowOnce = select("allow_once");
     const allowAlways = select("allow_always");
     if (allowOnce === CANCELLED && allowAlways === CANCELLED) return select("reject_once");
-    const toolKind = TOOL_KINDS.has(call.kind) ? call.kind as AcpToolKind : "other";
     const grantTitle = typeof call.title === "string" ? call.title : "";
     const sessionId = typeof params.sessionId === "string" ? params.sessionId : "";
     const canUseGrant = !request.planMode && !!sessionId;
@@ -279,10 +261,11 @@ export class AcpCallbacks {
     const title = clipCharacters(redact(grantTitle), 500) || "ACP tool";
     const preview = approvalPreview(call, toolKind, options, request.cwd, redact);
     const decision = await this.approval({
-      callId: id, title, detail: approvalDetail(title, preview), preview, canAllowAlways: allowAlways !== CANCELLED,
+      callId: id, title, detail: approvalDetail(title, preview), preview,
+      canAllowAlways: allowAlways !== CANCELLED || (canUseGrant && allowOnce !== CANCELLED && this.grants.canAllow(toolKind, grantTitle)),
     });
     if (signal.aborted || decision === "cancelled") return CANCELLED;
-    if (decision === "deny") return select("reject_once");
+    if (decision === "deny" || !this.permitted(toolKind)) return select("reject_once");
     if (decision === "allow-always") {
       if (allowAlways !== CANCELLED) return allowAlways;
       if (canUseGrant && allowOnce !== CANCELLED) this.grants.allow(sessionId, toolKind, grantTitle);
@@ -306,7 +289,7 @@ export class AcpCallbacks {
     const safe = guarded(request.cwd, input, dataDir);
     const { content } = params;
     if (typeof content !== "string" || Buffer.byteLength(content) > MAX_FILE_BYTES) throw invalid();
-    await this.authorize("write", "Write workspace file", safe.rel);
+    await this.authorize("edit", "Write workspace file", safe.rel);
     const current = guarded(request.cwd, input, dataDir);
     if (current.abs !== safe.abs) throw forbidden();
     openFile(current, true, (fd) => {

@@ -162,7 +162,7 @@ test("ACP fallback grants survive turns and are cleared when a warm session clos
   const original = await thread();
   await message(h, original, "grant");
   const first = await approval(h, original);
-  assert.equal(first.canAllowAlways, false);
+  assert.equal(first.canAllowAlways, true);
   await h.api("POST", `/api/approvals/${first.approvalId}`, { decision: "allow-always" });
   assert.equal(textOf(await h.finished(original.id)), selected("yes"));
 
@@ -202,7 +202,10 @@ test("ACP setMode switches a live legacy session with session/set_mode", async (
   const capped = h.app.store.createThread(project.id, "code", null, { engineId: ENGINE, permissionCap: "ask" });
   await message(h, capped, "first");
   await h.finished(capped.id);
-  await assert.rejects(driver.setMode(capped.id, "yolo", signal), /incompatible with this thread’s permissions/);
+  await assert.rejects(driver.setMode(capped.id, "yolo", signal), { name: "NotAllowedError" });
+  await h.api("PATCH", `/api/threads/${open.id}`, { planMode: true });
+  await assert.rejects(h.api("POST", `/api/threads/${open.id}/acp-session/mode`, { modeId: "yolo" }), { status: 403 });
+  assert.deepEqual(traceOf(trace).filter(({ method }) => method === "session/set_mode").map(({ params }) => params.modeId), ["yolo", "plan"]);
 });
 
 test("ACP applies config modes, models and effort in order and tolerates a refused effort", async (t) => {
@@ -230,4 +233,14 @@ test("ACP applies config modes, models and effort in order and tolerates a refus
   await message(h, open, "third");
   assert.equal(ofType(await h.finished(open.id, 3), "run.finished").at(-1)?.status, "done");
   assert.deepEqual(actions().slice(7), [["thinking-level", "balanced"], "prompt"]);
+});
+
+test("entering plan mode during a pending permission request denies the edit", async (t) => {
+  const { h, thread } = await fixture(t);
+  const owner = await thread();
+  await message(h, owner, "preview");
+  const pending = await approval(h, owner);
+  await h.api("PATCH", `/api/threads/${owner.id}`, { planMode: true });
+  await h.api("POST", `/api/approvals/${pending.approvalId}`, { decision: "allow-always" });
+  assert.equal(textOf(await h.finished(owner.id)), selected("no"));
 });

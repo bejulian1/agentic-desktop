@@ -677,7 +677,7 @@ class Folder {
         }
         this.work = null;
         this.agents = null;
-        if (this.threadId && event.failure) setLastFailure(this.threadId, event.failure);
+        if (this.threadId) setLastFailure(this.threadId, event.failure);
         if (event.status !== "done") this.add({ ...base(`end-${event.runId}`), kind: "notice", status: event.status, error: event.error, ...(event.failure ? { failure: event.failure } : {}) });
         // A turn that did something ends with one short line about it (done or stopped; an error
         // has its own card).
@@ -696,6 +696,7 @@ class Folder {
         }
         return;
       case "run.started": {
+        if (this.threadId) setLastFailure(this.threadId, undefined);
         const model = event.model ?? { modelId: event.modelId };
         if (this.selectedModel && this.selectedModel.modelId !== model.modelId) {
           this.add({ ...base(`model-change-run-${event.runId}`), kind: "model-change", from: this.selectedModel, to: model });
@@ -1079,6 +1080,8 @@ export function retainModel(model: ThreadModel): () => void {
 
 export function forgetModel(id: string): void {
   models.delete(id);
+  acpPlans.clear(id);
+  setLastFailure(id, undefined);
 }
 
 // The log was cut back (Chat: an edited message or a new answer), so what is in memory no longer
@@ -1086,6 +1089,8 @@ export function forgetModel(id: string): void {
 function resetModel(id: string, revision?: number): void {
   const model = models.get(id);
   if (!model || model.historyRevision === revision) return;
+  acpPlans.clear(id);
+  setLastFailure(id, undefined);
   if (model.refs > 0) void model.reload();
   else models.delete(id);
 }

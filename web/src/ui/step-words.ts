@@ -4,7 +4,6 @@
 // guide for new tools is docs/research/kode-steg.md; keep the two in step.
 import type { AcpToolDetail, ToolStatus, WebSource } from "../../../shared/protocol.ts";
 import { language, plural, t } from "../lib/i18n.ts";
-import { acpDetailForInput } from "../state/acp-tool-detail.ts";
 import { acpStepKind, acpStepWords, isAcpTool } from "./acp-tool-words.ts";
 
 export type StepKind = "read" | "search" | "web" | "command" | "create" | "edit" | "delete" | "team" | "memory" | "plan" | "skill" | "other";
@@ -34,7 +33,7 @@ export const isRunning = (status: string | undefined) => !!status && RUNNING.has
 const isNewFile = (s: StepFacts) => /\(ny fil\)\s*$/.test(s.result ?? "") || (!s.result && /\s\(ny\)$/.test(s.summary));
 
 export function stepKind(s: StepFacts): StepKind {
-  const detail = s.acp ?? acpDetailForInput(s.input);
+  const detail = s.acp;
   if (detail || isAcpTool(s.tool)) return acpStepKind(s, detail);
   const t = s.tool;
   if (t === "read_file" || t === "list_dir") return "read";
@@ -274,7 +273,7 @@ function targetOf(s: StepFacts): { target: string; mono: boolean } {
 }
 
 export function describeStep(s: StepFacts): StepWords {
-  const detail = s.acp ?? acpDetailForInput(s.input);
+  const detail = s.acp;
   // Native search and old ACP sessions share the bare name. Native search takes a pattern.
   if (detail || (isAcpTool(s.tool) && !(s.tool === "search" && field(s.input, "pattern")))) return acpStepWords(s, detail);
   const running = isRunning(s.status);

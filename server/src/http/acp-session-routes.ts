@@ -1,6 +1,8 @@
 import type { AcpSessionState } from "../../../shared/acp-session.ts";
 import { sourceText } from "../../../shared/i18n.ts";
 import type { Thread } from "../../../shared/protocol.ts";
+import { invalidateExternalSession } from "../agent/runner-external.ts";
+import { agentTerminalHub } from "../drivers/acp/terminal-hub.ts";
 import type { AcpSessionPatch } from "../drivers/session-state.ts";
 import type { AgentDriver } from "../drivers/types.ts";
 import { HttpError } from "../errors.ts";
@@ -58,19 +60,23 @@ export function acpSessionRoutes(route: Route, deps: ApiDeps, thread: (id: strin
   route("POST", "/api/threads/:id/acp-session/restart", async ({ params }) => {
     const { owner, engineId, driver } = session(params.id);
     assertIdle(owner.id);
-    await restart(driver, owner.id);
-    return patchState(owner, engineId, { phase: "closed", pid: undefined });
+    const closing = restart(driver, owner.id);
+    const state = patchState(owner, engineId, { phase: "closed", pid: undefined, startedAt: undefined });
+    await closing;
+    return state;
   });
 
   route("POST", "/api/threads/:id/acp-session/reset", async ({ params, body }) => {
     const { owner, engineId, driver } = session(params.id);
     assertIdle(owner.id);
     if (body?.confirm !== true) throw new HttpError(400, sourceText("Bekreft ny agentøkt"));
-    deps.store.updateThread(owner.id, { externalSessionId: null });
-    deps.threadChanged(owner.id);
-    await restart(driver, owner.id);
+    if (invalidateExternalSession(deps.store, owner.id)) deps.threadChanged(owner.id);
+    const closing = driver?.closeSession ? driver.closeSession(owner.id) : restart(driver, owner.id);
+    agentTerminalHub.clear(owner.id);
     deps.acpSessions?.clear(owner.id);
-    return patchState(owner, engineId, { phase: "closed", sessionId: null, resumed: false, pid: undefined });
+    const reset = patchState(owner, engineId, { phase: "closed", sessionId: null, resumed: false, pid: undefined });
+    await closing;
+    return reset;
   });
 
   route("POST", "/api/threads/:id/acp-session/mode", async ({ params, body }) => {
@@ -81,7 +87,16 @@ export function acpSessionRoutes(route: Route, deps: ApiDeps, thread: (id: strin
       throw new HttpError(400, sourceText("Ugyldig agentmodus"));
     }
     if (!driver?.setMode) throw new HttpError(400, sourceText("Agenten støtter ikke modusbytte"));
-    await driver.setMode(owner.id, modeId, AbortSignal.timeout(10_000));
+    try {
+      await driver.setMode(owner.id, modeId, AbortSignal.timeout(10_000));
+    } catch (error) {
+      if (error instanceof RangeError) throw new HttpError(400, sourceText("Ugyldig agentmodus"));
+      if (error instanceof DOMException) {
+        if (error.name === "NotAllowedError") throw new HttpError(403, error.message);
+        if (error.name === "NotFoundError" || error.name === "InvalidStateError") throw new HttpError(409, error.message);
+      }
+      throw error;
+    }
     return patchState(owner, engineId, { currentModeId: modeId });
   });
 }

@@ -56,6 +56,7 @@ export function AcpApprovalPreview(props: {
     "Vil slette {target}": t("Vil slette {target}"),
     "Vil kjøre {target}": t("Vil kjøre {target}"),
     "Vil hente {target}": t("Vil hente {target}"),
+    "Vil flytte {target}": t("Vil flytte {target}"),
     "Vil lese {target}": t("Vil lese {target}"),
   }));
   const buttonLabels = createMemo<Record<string, string>>(() => ({

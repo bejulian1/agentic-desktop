@@ -106,3 +106,18 @@ test("Pi queues compact when submitted as steering during a prompt", async (t) =
   assert.deepEqual(trace().filter(({ type }) => type === "steer").map(({ message }) => message), ["finish the prompt"]);
   assert.equal(trace().filter(({ type }) => type === "compact").length, 1);
 });
+
+test("Pi reports RPC and asynchronous compaction failures and accepts the next turn", async (t) => {
+  const { h, thread, trace, endpoint } = await threadFixture(t);
+  for (const [i, instructions] of ["fixture rejection", "fixture event failure"].entries()) {
+    await h.api("POST", endpoint, { text: "/compact " + instructions });
+    const events = await h.finished(thread.id, i + 1);
+    const finished = ofType(events, "run.finished").at(-1);
+    assert.equal(finished?.status, "error");
+    assert.match(finished.error ?? "", /Fixture compact/);
+    assert.equal(ofType(events, "text.delta").length, 0);
+  }
+  await h.api("POST", endpoint, { text: "/compact" });
+  assert.equal(ofType(await h.finished(thread.id, 3), "run.finished").at(-1)?.status, "done");
+  assert.equal(trace().filter(({ type }) => type === "prompt").length, 0);
+});

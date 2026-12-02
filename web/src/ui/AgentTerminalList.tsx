@@ -138,9 +138,9 @@ function FocusedAgentTerminals(props: { threadId: string }) {
   </Show>;
 }
 
-export function AgentTerminalList(props: { projectId: string }) {
+export function AgentTerminalList(props: { scopeKey: string }) {
   const focusedThreadId = () => {
-    const id = gridFor(props.projectId).focusedThreadId();
+    const id = gridFor(props.scopeKey).focusedThreadId();
     return id && app.threads[id] ? id : undefined;
   };
   return <Show when={focusedThreadId()} keyed fallback={

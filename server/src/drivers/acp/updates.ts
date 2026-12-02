@@ -363,6 +363,7 @@ export function applySessionUpdate(target: AcpUpdateTarget, update: unknown): vo
         sink.onTextDelta(event.text);
         break;
       case "thinking":
+        target.markOutput();
         sink.onThinkingDelta(event.text);
         break;
       case "tool.start":

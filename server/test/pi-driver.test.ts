@@ -316,3 +316,23 @@ test("A Pi process that exits on its own fails the turn with its stderr, and the
   assert.equal(spawns.length, 2);
   assert.equal(spawns[1].resumed, session);
 });
+
+test("rewinding a Pi thread replays only retained history in a fresh process", async (t) => {
+  const { h, thread, endpoint, trace } = await setup(t);
+  await h.api("POST", endpoint + "/messages", { text: "kept question" });
+  await h.finished(thread.id);
+  const { messageId } = await h.api("POST", endpoint + "/messages", { text: "removed question" });
+  await h.finished(thread.id, 2);
+  const before = h.app.store.thread(thread.id)?.externalSessionId;
+  assert.ok(before);
+  await h.api("POST", endpoint + "/rewind", { messageId, text: "replacement", keepFiles: true });
+  assert.equal(ofType(await h.finished(thread.id, 2), "run.finished").at(-1)?.status, "done");
+  const spawns = trace().filter(({ type }) => type === "spawn");
+  assert.equal(spawns.length, 2);
+  assert.equal(spawns[1].resumed, undefined);
+  assert.notEqual(h.app.store.thread(thread.id)?.externalSessionId, before);
+  const prompt = String(trace().filter(({ type }) => type === "prompt").at(-1)?.message);
+  assert.match(prompt, /kept question/);
+  assert.match(prompt, /replacement/);
+  assert.doesNotMatch(prompt, /removed question/);
+});

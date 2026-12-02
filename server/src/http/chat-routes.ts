@@ -7,7 +7,6 @@
 // so first, and the request has to say keepFiles: true to show that it did.
 import type { Attachment, AttachmentRef, Thread, ThreadEventEnvelope } from "../../../shared/protocol.ts";
 import { historyFrom } from "../agent/fork.ts";
-import { invalidateExternalSession } from "../agent/runner-external.ts";
 import { HttpError } from "../errors.ts";
 import type { Message } from "../providers/types.ts";
 import type { ApiDeps } from "./api.ts";
@@ -160,7 +159,6 @@ export function chatRoutes(route: Route, deps: ApiDeps, h: { thread: (id: string
     const oldRunId = oldAnswer?.event.type === "text.delta" ? oldAnswer.event.runId : undefined;
     const oldRun = oldRunId ? events.find(({ event }) => event.type === "run.started" && event.runId === oldRunId)?.event : undefined;
     store.rewindThread(thread.id, cut, historyBefore(store.messages(thread.id), events, cut));
-    invalidateExternalSession(store, thread.id);
     publish({ type: "thread.reset", threadId: thread.id, historyRevision: store.historyRevision(thread.id) });
     runner.recordModelChange(thread.id, thread.modelId, { hadConversation: true, ...(oldRun?.type === "run.started" && oldRun.model ? { from: oldRun.model } : {}) });
     threadChanged(thread.id);

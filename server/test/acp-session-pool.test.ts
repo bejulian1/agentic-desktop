@@ -97,11 +97,8 @@ test("ACP threads in one workspace can run at the same time", async (t) => {
   assert.equal(a.response.join(""), "Finished hold-a");
   assert.equal(b.response.join(""), "Finished release-a");
   assert.notEqual(info("a").pid, info("b").pid);
-  assert.deepEqual(a.states.filter((state) => state.phase !== undefined), [
-    { phase: "starting" },
-    { phase: "running", pid: info("a").pid, startedAt: info("a").startedAt },
-    { phase: "idle" },
-  ]);
+  assert.deepEqual(a.states.flatMap(({ phase }) => phase ?? []), ["starting", "running", "idle"]);
+  assert.ok(a.states.some(({ pid, startedAt }) => pid === info("a").pid && startedAt === info("a").startedAt));
 });
 
 test("Cancelling an unresponsive ACP thread reaps only its own process", async (t) => {
@@ -153,8 +150,37 @@ test("ACP restart evicts the process and the next turn uses a new PID", async (t
   await driver.restartSession("a");
   assert.equal(driver.sessionInfo("a"), undefined);
   assert.equal(alive(pid), false);
-  await start("a").work;
+  const resumed = start("a");
+  await resumed.work;
+  assert.deepEqual(resumed.states.flatMap(({ phase }) => phase ?? []), ["starting", "loading", "running", "idle"]);
+  assert.equal(resumed.states.find(({ phase }) => phase === "running")?.resumed, true);
   assert.notEqual(info("a").pid, pid);
+});
+
+test("ACP concurrent idle cleanup waits for the process to exit", async (t) => {
+  const { driver, start, info } = await fixture(t);
+  await start("a").work;
+  const { pid } = info("a");
+  await Promise.all([driver.closeIdleSessions(), driver.closeIdleSessions()].map(async (closing) => {
+    await closing;
+    assert.equal(alive(pid), false);
+  }));
+});
+
+test("restarting an active or queued ACP turn suppresses crash recovery", async (t) => {
+  const { driver, start, info, waitForPrompt } = await fixture(t, { maxLive: 1 });
+  const active = start("a", "ignore-cancel");
+  await waitForPrompt("ignore-cancel");
+  const queued = start("b");
+  await until(() => queued.notices.includes(waitNotice), "queued turn");
+  await driver.restartSession("b");
+  await assert.rejects(queued.work, { name: "AbortError" });
+  const { pid } = info("a");
+  await Promise.all([driver.restartSession("a"), driver.closeSession("a")]);
+  await assert.rejects(active.work);
+  assert.deepEqual(active.notices, []);
+  assert.equal(driver.sessionInfo("a"), undefined);
+  assert.equal(alive(pid), false);
 });
 
 test("ACP admits queued turns in order and removes a cancelled waiter", async (t) => {

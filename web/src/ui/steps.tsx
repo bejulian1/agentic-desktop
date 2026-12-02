@@ -78,15 +78,15 @@ export function seconds(ms: number | null | undefined): string {
 const HH_MM = localizedFormat(locale => new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }));
 const clockTime = (at: number) => HH_MM.format(new Date(at));
 
-export const facts = (row: ToolRow): StepFacts => ({ tool: row.tool, summary: row.summary, input: row.input, status: row.status, result: row.result, sources: row.sources });
+export const facts = (row: ToolRow): StepFacts => ({ tool: row.tool, summary: row.summary, input: row.input, acp: row.acp, status: row.status, result: row.result, sources: row.sources });
 
 // The target of a step: a path that opens in the mini editor, a command or pattern in the code font,
 // or a search and a name in «».
 function StepTarget(props: { row: ToolRow; target: string; mono: boolean }) {
-  const path = () => (props.mono ? toolPath(props.row) : null);
+  const path = () => props.mono && (props.row.acp ? props.row.acp.locations[0]?.path || props.row.acp.diffs[0]?.path : toolPath(props.row));
   return (
     <Show when={path()} fallback={<span class="step-target" classList={{ mono: props.mono }}>{props.target}</span>}>
-      <PathLink path={path()!} />
+      <PathLink path={String(path())} />
     </Show>
   );
 }

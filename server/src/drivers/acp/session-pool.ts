@@ -116,7 +116,8 @@ export class AcpSessionPool {
   async evictIdle(): Promise<number> {
     const closing: Promise<void>[] = [];
     for (const slot of this.slots.values()) {
-      if (slot.kind === "ready" && !slot.runtime.busy) closing.push(this.evict(slot.runtime.key.threadId));
+      if (slot.kind === "closing") closing.push(slot.work);
+      else if (slot.kind === "ready" && !slot.runtime.busy) closing.push(this.evict(slot.runtime.key.threadId));
     }
     await Promise.all(closing);
     return closing.length;
@@ -158,11 +159,11 @@ export class AcpSessionPool {
       const slot = this.slots.get(threadId);
       if (slot?.kind === "ready") {
         const { runtime } = slot;
+        if (runtime.busy) continue;
         if (runtime.client.signal.aborted || runtime.key.cwd !== cwd || runtime.key.processKey !== processKey) {
           void this.evict(threadId).catch(() => undefined);
           continue;
         }
-        if (runtime.busy) continue;
         clearTimeout(runtime.idle);
         runtime.idle = undefined;
         runtime.busy = true;

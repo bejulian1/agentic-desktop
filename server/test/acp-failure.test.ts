@@ -68,13 +68,13 @@ const FIXTURE = fileURLToPath(new URL("./fixtures/mock-acp.mjs", import.meta.url
 const EXTENSION = fileURLToPath(new URL("./fixtures/acp-ext-crash.mjs", import.meta.url));
 const FIXTURE_SECRET = "fixture" + "-agent-credential";
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, startupCrash = false) {
   const temp = tempDir(t);
   const trace = path.join(temp, "trace.jsonl");
   const h = await startHarness(t);
   await h.api("PATCH", "/api/settings", { customAcpAgents: [{
     id: ENGINE, name: "Crash fixture", command: process.execPath, args: [FIXTURE, trace],
-    env: { MOCK_ACP_EXT: EXTENSION, MOCK_ACP_CRASH_FLAG: path.join(temp, "crashed"), MOCK_ACP_SECRET: FIXTURE_SECRET },
+    env: { ...(startupCrash && { MOCK_ACP_CRASH_ON_INIT: "1" }), MOCK_ACP_EXT: EXTENSION, MOCK_ACP_CRASH_FLAG: path.join(temp, "crashed"), MOCK_ACP_SECRET: FIXTURE_SECRET },
   }] });
   const project = await h.project();
   const thread = await h.api<Thread>("POST", "/api/threads", { projectId: project.id, mode: "code", engineId: ENGINE });
@@ -82,6 +82,16 @@ async function fixture(t: TestContext) {
   const transcript = () => readFileSync(trace, "utf8").trim().split("\n").map((line) => JSON.parse(line) as { method: string; pid: number });
   return { h, thread, project, route, transcript };
 }
+
+test("ACP retains redacted diagnostics from a startup crash before the pool acquires a client", async (t) => {
+  const { h, thread, route, transcript } = await fixture(t, true);
+  await h.api("POST", `${route}/messages`, { text: "hello" });
+  const [finished] = ofType(await h.finished(thread.id), "run.finished");
+  assert.equal(finished.failure?.kind, "crashed");
+  assert.equal(finished.failure.detail, "Startup fixture: [skjult]");
+  assert.equal(transcript().filter(({ method }) => method === "initialize").length, 2);
+  assert.equal(transcript().some(({ method }) => method === "session/prompt"), false);
+});
 
 test("ACP recovers from a pre-output crash by retrying once in a fresh process", async (t) => {
   const { h, thread, route, transcript } = await fixture(t);
@@ -146,6 +156,7 @@ for (const reason of ["max_tokens", "max_turn_requests"]) {
 test("ACP session routes read session state, close it and reset it with confirmation", async (t) => {
   const { h, thread, project, route, transcript } = await fixture(t);
   const session = `${route}/acp-session`;
+  assert.equal((await h.api("GET", `${route}/session`)).environment.kind, "local");
   const initial = await h.api<AcpSessionState>("GET", session);
   assert.equal(initial.threadId, thread.id);
   assert.equal(initial.engineId, ENGINE);

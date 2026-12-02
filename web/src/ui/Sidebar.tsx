@@ -1133,7 +1133,9 @@ export function Sidebar() {
     const visible = visibleRepoMainIds();
     if (!visible?.size || !eligibleRepoProject(id)) return;
     const repo = groupByProjectId().get(id);
-    if (repo?.mainProjectId && visible.has(repo.mainProjectId)) return repo;
+    if (!repo?.mainProjectId || !visible.has(repo.mainProjectId)) return;
+    if (festet() && !!app.projects[id]?.pinned !== !!app.projects[repo.mainProjectId]?.pinned) return;
+    return repo;
   };
   const isTopLevelProject = (project: Project) => {
     const repo = sidebarRepoGroup(project.id);
@@ -1146,7 +1148,7 @@ export function Sidebar() {
     const repo = () => sidebarRepoGroup(project.id);
     const worktrees = createMemo(() => repo()?.members.flatMap((worktree) => {
       const member = worktree.isMain ? undefined : eligibleRepoProject(worktree.projectId);
-      return member ? [member] : [];
+      return member && sidebarRepoGroup(member.id) === repo() ? [member] : [];
     }) ?? []);
     return (
       <ProjectGroup project={project} threads={forProject(project.id)} activeIds={activeIds()} headOnly={pinned && inChat()} repo={repo()}>

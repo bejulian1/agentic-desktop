@@ -3,6 +3,7 @@ import type { AcpSessionState, DriverFailure } from "../../../shared/protocol";
 import { ApiError, get } from "../lib/api";
 import { on } from "../lib/socket";
 
+const pendingLoads = new Map<string, symbol>();
 const [sessions, setSessions] = createSignal<Record<string, AcpSessionState>>({});
 const [failures, setFailures] = createSignal<Record<string, DriverFailure>>({});
 
@@ -11,10 +12,13 @@ export function acpSession(threadId: string | null | undefined): AcpSessionState
 }
 
 export function setAcpSession(state: AcpSessionState): void {
-  setSessions((current) => ({ ...current, [state.threadId]: state }));
+  pendingLoads.delete(state.threadId);
+  setSessions((current) => (current[state.threadId]?.updatedAt ?? -Infinity) > state.updatedAt
+    ? current : { ...current, [state.threadId]: state });
 }
 
 export function clearAcpSession(threadId: string): void {
+  pendingLoads.delete(threadId);
   setSessions((current) => {
     if (!(threadId in current)) return current;
     const next = { ...current };
@@ -40,13 +44,17 @@ export function setLastFailure(threadId: string, failure: DriverFailure | undefi
 }
 
 export async function loadAcpSession(threadId: string): Promise<AcpSessionState | undefined> {
+  const request = Symbol();
+  pendingLoads.set(threadId, request);
   try {
     const state = await get<AcpSessionState>(`/api/threads/${encodeURIComponent(threadId)}/acp-session`);
-    setAcpSession(state);
-    return state;
+    if (pendingLoads.get(threadId) === request) setAcpSession(state);
+    return acpSession(threadId);
   } catch (error) {
-    if (error instanceof ApiError && error.status === 404) return undefined;
+    if (pendingLoads.get(threadId) === request && error instanceof ApiError && error.status === 404) clearAcpSession(threadId);
     return undefined;
+  } finally {
+    if (pendingLoads.get(threadId) === request) pendingLoads.delete(threadId);
   }
 }
 
@@ -55,6 +63,7 @@ export function wireAcpSession(): void {
   if (wired) return;
   wired = true;
   on("acp.session", ({ state }) => setAcpSession(state));
+  on("thread.deleted", ({ threadId }) => clearAcpSession(threadId));
   on("acp.session.closed", ({ threadId }) => clearAcpSession(threadId));
 }
 

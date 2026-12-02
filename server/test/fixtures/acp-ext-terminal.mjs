@@ -9,6 +9,7 @@ const sources = {
     "setTimeout(() => console.log('third'), 100);",
     "const gate = setInterval(() => { if (existsSync('terminal-may-exit')) clearInterval(gate); }, 25);",
   ].join("\n"),
+  "terminal-late-link": "console.log('already finished');",
   "terminal-sleep": "console.log('sleeping'); setTimeout(() => {}, 60_000);",
 };
 
@@ -30,6 +31,16 @@ export async function prompt({ text, sessionId, update, callback }) {
   if (text === "terminal-stream") {
     // Wait for real pipe output so the first line has to be replayed when the card is linked.
     while (!(await callback("terminal/output", terminal)).output.startsWith("first ")) await delay(5);
+  }
+  if (text === "terminal-late-link") {
+    await callback("terminal/wait_for_exit", terminal);
+    await callback("terminal/release", terminal);
+    update(sessionId, "tool_call", {
+      toolCallId: "already-finished", kind: "execute", title: "Run fixture command", status: "completed",
+      content: [{ type: "terminal", terminalId }],
+    });
+    update(sessionId, "tool_call", { toolCallId: "without-terminal", kind: "other", status: "completed" });
+    return true;
   }
   const toolCallId = "agent-terminal";
   update(sessionId, "tool_call", {

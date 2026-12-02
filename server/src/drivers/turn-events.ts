@@ -99,6 +99,7 @@ export function driverTurnEvents(options: Options) {
     const tool = tools.get(id);
     if (!tool) return;
     flush();
+    clearTimeout(tool.detailTimer);
     tools.delete(id);
     const tail = tool.redaction("", true);
     if (tail) tool.output(tail);
@@ -124,7 +125,7 @@ export function driverTurnEvents(options: Options) {
       const callId = localId(id);
       const details = clean(input ?? {});
       // Keep the existing tool names in thread events and transcript history.
-      const tool = redact.text(name.startsWith("acp.") ? name.slice(4) : name);
+      const tool = redact.text(name.startsWith("acp.") && name !== "acp.other" ? name.slice(4) : name);
       tools.set(id, { id: callId, startedAt: Date.now(), output: options.outputWriter(callId), redaction: redact.stream(true) });
       append({ type: "tool.started", runId, callId, tool, summary: redact.text(summary ?? name), input: details, status });
       store.appendMessage(threadId, { role: "assistant", content: [{ type: "tool_use", id: callId, name: tool, input: details }] });
@@ -200,9 +201,15 @@ export function driverTurnEvents(options: Options) {
   return {
     sink,
     finish() {
-      closed = true;
-      flush();
-      for (const id of tools.keys()) finishTool({ id, status: signal.aborted ? "cancelled" : "error" });
+      if (closed) return;
+      try {
+        flush();
+        for (const id of tools.keys()) finishTool({ id, status: signal.aborted ? "cancelled" : "error" });
+      } finally {
+        closed = true;
+        for (const tool of tools.values()) clearTimeout(tool.detailTimer);
+        tools.clear();
+      }
       if (error !== undefined) throw new Error(error);
     },
   };

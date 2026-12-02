@@ -59,7 +59,7 @@ test("en redigering er en opprettelse bare når alle filer mangler gammel tekst"
   assert.equal(acpStepKind(facts, detail("edit", { diffs: [created, edited] })), "edit");
   const acp = detail("edit", { diffs: [created, { ...created, path: "ny2.txt" }] });
   assert.equal(stepKind({ ...facts, acp }), "create");
-  assert.equal(describeStep({ ...facts, acp }).phrase, "Opprettet");
+  assert.equal(stepSentence({ ...facts, acp }), "Opprettet ny.txt");
   assert.equal(describeStep({ ...facts, acp }).result, "+2 −0");
 });
 
@@ -82,33 +82,22 @@ test("ordene bruker sti, kommando eller tittel og viser et kort resultat", () =>
   assert.equal(acpStepWords(facts, { ...command, locations, diffs }).result, "+2 −3");
 });
 
-test("en detaljoppdatering når trinnet via den eksisterende input-projeksjonen", () => {
-  const base = { tool: "acp.edit", summary: "Opprinnelig tittel", input: { path: "fil.txt" } };
+test("en detaljoppdatering oppdaterer trinnet uten å endre verktøyets inndata", () => {
+  const input = { path: "fil.txt" };
   let revisions = 0;
   const row = {
-    ...base, acp: undefined as AcpToolDetail | undefined,
-    touch: () => { revisions += 1; }, rev: () => revisions,
+    tool: "acp.edit", summary: "Tittel", input, acp: undefined as AcpToolDetail | undefined,
+    touch: () => { revisions++; },
   };
-  const acp = detail("edit", { locations: [{ path: "fil.txt" }], diffs: [{ path: "fil.txt", oldText: null, newText: "ny\n" }] });
-  applyToolDetail(row, { title: "  ", detail: acp });
-  assert.equal(row.summary, base.summary);
-  assert.equal(row.acp, acp);
-  assert.equal(JSON.stringify(row.input), JSON.stringify(base.input));
-  const projected = { ...base, input: row.input };
-  assert.equal(stepKind(projected), "create");
-  assert.equal(stepSentence(projected), "Opprettet fil.txt");
-  assert.equal(stepKind(base), "edit");
-  applyToolDetail(row, { title: "Oppdatert tittel", detail: detail("edit") });
-  assert.equal(row.summary, "Oppdatert tittel");
-  assert.equal(stepKind(projected), "edit");
-  assert.equal(row.rev(), 2);
-
-  for (const input of [undefined, null, "tekst", ["fil.txt"]]) {
-    const otherRow = { ...row, input };
-    applyToolDetail(otherRow, { detail: acp });
-    assert.equal(JSON.stringify(otherRow.input), JSON.stringify(input));
-    assert.equal(stepKind({ ...base, input: otherRow.input }), "create");
-  }
+  applyToolDetail(row, { title: " ", detail: detail("edit", { diffs: [{ path: "fil.txt", oldText: null, newText: "ny" }] }) });
+  assert.equal(stepKind(row), "create");
+  assert.equal(stepSentence(row), "Opprettet fil.txt");
+  assert.equal(row.summary, "Tittel");
+  applyToolDetail(row, { title: "Ny tittel", detail: detail("edit") });
+  assert.equal(stepKind(row), "edit");
+  assert.equal(row.summary, "Ny tittel");
+  assert.equal(row.input, input);
+  assert.equal(revisions, 2);
 });
 
 test("ACP-lesing, søk og oppslag inngår i den samme utforskingen", () => {

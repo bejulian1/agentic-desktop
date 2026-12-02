@@ -61,6 +61,18 @@ test("ACP streams ordered terminal output before exit, including output produced
   assert.equal(exited.tail, expected);
 });
 
+test("ACP finishes a released terminal and a terminal-free tool once, in wire order", async (t) => {
+  const { h, thread, send } = await fixture(t);
+  await send("terminal-late-link");
+  const events = await h.finished(thread.id);
+  const starts = ofType(events, "tool.started");
+  assert.deepEqual(starts.map(({ tool }) => tool), ["execute", "acp.other"]);
+  assert.equal(outputForTerminal(events).map(({ text }) => text).join(""), "already finished\n");
+  const finishes = ofType(events, "tool.finished");
+  assert.deepEqual(finishes.map(({ callId, status }) => [callId, status]), starts.map(({ callId }) => [callId, "done"]));
+  assert.ok(events.indexOf(finishes[0]) < events.indexOf(starts[1]));
+});
+
 test("the stop route only targets terminals in its thread and unblocks ACP wait_for_exit", async (t) => {
   const { h, thread, newThread, terminalUrl, terminals, send } = await fixture(t);
   await send("terminal-sleep");

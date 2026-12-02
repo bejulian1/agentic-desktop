@@ -9,6 +9,8 @@ function grantKey(kind: AcpToolKind, title: string): string | undefined {
 export class SessionGrants {
   private readonly sessions = new Map<string, Set<string>>();
 
+  canAllow(kind: AcpToolKind, title: string): boolean { return grantKey(kind, title) !== undefined; }
+
   allow(sessionId: string, kind: AcpToolKind, title: string): boolean {
     const key = grantKey(kind, title);
     if (!key) return false;

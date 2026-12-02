@@ -220,6 +220,14 @@ lines.on("line", (line) => {
       respond(command, { steering: [], followUp: [] });
       break;
     case "compact":
+      if (command.customInstructions === "fixture rejection") {
+        send({ type: "response", id: command.id, command: "compact", success: false, error: "Fixture compact failed" });
+        break;
+      }
+      if (command.customInstructions === "fixture event failure") {
+        send({ type: "compaction_end", errorMessage: "Fixture compaction ended early" });
+        break;
+      }
       assert.ok(command.customInstructions === undefined || typeof command.customInstructions === "string");
       respond(command, { summary: "fixture summary" });
       break;

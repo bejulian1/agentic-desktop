@@ -45,6 +45,10 @@ export function acpPaletteItems({ thread: focused, project }: AcpPaletteContext)
   const agent = driverFor(engineId)?.name ?? engineId ?? t("Ukjent agent");
   const items: ActionDef[] = [
     {
+      id: "agent.model", workspace: true, icon: IconSliders, keys: "agent.model",
+      label: t("Velg agent og modell"), run: () => dispatchComposerCommand("open-model"),
+    },
+    {
       id: "acp.plan", workspace: true, icon: IconSpark,
       label: t("Slå planmodus på/av"), words: t("agent plan planlegging modus"),
       run: () => dispatchComposerCommand("toggle-plan"),
@@ -76,8 +80,8 @@ export function acpPaletteItems({ thread: focused, project }: AcpPaletteContext)
       label: t("Ny agentøkt (agenten glemmer samtalen)"), words: t("agent økt nullstill reset samtale"),
       run: async () => {
         const confirmed = await confirmDialog({
-          title: t("Starte en ny agentøkt?"),
-          text: t("Agenten glemmer samtalen. Meldingene blir liggende i tråden."),
+          title: t("Start ny agentøkt?"),
+          text: t("Trådens meldinger beholdes og brukes som kontekst i den nye økten."),
           confirm: t("Start ny økt"), danger: true,
         });
         if (confirmed) await post(`${url}/reset`, { confirm: true });
@@ -90,7 +94,7 @@ export function acpPaletteItems({ thread: focused, project }: AcpPaletteContext)
     },
   );
 
-  for (const mode of acpSession(thread.id)?.modes ?? []) {
+  for (const mode of thread.planMode ? [] : acpSession(thread.id)?.modes ?? []) {
     items.push({
       id: `acp.session.mode:${mode.id}`, workspace: true, icon: IconSliders,
       label: t("Bytt agentmodus: {mode}", { mode: mode.name }), words: t("agent økt modus"),

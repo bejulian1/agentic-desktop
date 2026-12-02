@@ -8,7 +8,7 @@ import type { DriverEventSink, DriverToolFinish, DriverTurnRequest } from "../ty
 import { AcpCallbacks, list, record, registerCallbacks } from "./callbacks.ts";
 import { SessionGrants } from "./grants.ts";
 import {
-  applySessionConfig, configOption, configSelections, modeIds, reasoningStepsFor, selections, sessionInfo, setLiveMode, text, type AcpSession,
+  applySessionConfig, availableModesOf, configOption, configSelections, modeAllowed, reasoningStepsFor, selections, sessionInfo, setLiveMode, text, type AcpSession,
 } from "./session-config.ts";
 import { AcpTerminals } from "./terminal.ts";
 import { agentTerminalHub } from "./terminal-hub.ts";
@@ -36,6 +36,7 @@ export type AcpMcpServer =
 
 interface Options extends JsonRpcStdioOptions {
   dataDir: string;
+  currentPolicy?(): { planMode: boolean; permissionCap: PermissionMode | null };
   commandTimeoutMs: number;
   onPeerInfo(info: AcpPeerInfo): void;
   /** OpenAI and Gemini count cached tokens inside inputTokens; Anthropic and OpenCode do not. */
@@ -49,7 +50,6 @@ interface PromptTurn {
   callbacks: AcpCallbacks;
   cwd: string;
   tools: Map<string, AcpToolTrack>;
-  terminalTools: Map<string, string>;
   startedOutput: boolean;
   linkTerminal(terminalId: string, toolCallId: string): void;
   markOutput(): void;
@@ -65,6 +65,7 @@ export class AcpClient {
   private capabilities: Record<string, unknown> = {};
   private authMethods: unknown[] = [];
   private authAttempted = false;
+  private modeChange?: Promise<void>;
   private active?: PromptTurn;
   private opening?: { expectedId?: string; sessions: Map<string, AcpSessionMetadata> };
 
@@ -79,15 +80,23 @@ export class AcpClient {
       const turn = this.active;
       // A permission request that arrives after cancellation still gets the cancelled outcome ACP expects.
       if (!turn || turn.session.id !== sessionId || (turn.signal.aborted && !cancellable)) throw new JsonRpcError(-32002, "No active ACP session");
+      // A callback may already have changed the workspace or asked the user for approval.
+      turn.markOutput();
       return turn.callbacks;
     });
     this.rpc.onNotification("session/update", (params) => this.update(record(params)));
   }
 
   get signal(): AbortSignal { return this.rpc.signal; }
-  get hasSessions(): boolean { return this.sessions.size > 0; }
+  get prompting(): boolean { return !!this.active && !this.active.signal.aborted; }
   get pid(): number | undefined { return this.rpc.pid; }
   stderrTail(): string { return this.rpc.tail(); }
+
+  failure(error: unknown, startedOutput: boolean): DriverError {
+    return new DriverError(classifyDriverFailure(error, {
+      stderrTail: this.stderrTail(), redact: (value) => this.redaction.text(value), aborted: false, startedOutput,
+    }), { cause: error });
+  }
 
   async start(signal: AbortSignal): Promise<void> {
     await this.rpc.start();
@@ -107,7 +116,8 @@ export class AcpClient {
 
   async turn(request: DriverTurnRequest, sink: DriverEventSink, signal: AbortSignal, permissionCap: PermissionMode | null,
     servers: AcpMcpServer[]): Promise<void> {
-    const { session, created } = await this.openSession(request, servers, signal);
+    await this.modeChange?.catch(() => undefined);
+    const { session, created } = await this.openSession(request, servers, signal, sink);
     const previous = this.sessions.get(request.threadId);
     if (previous && previous.id !== session.id) this.grants.clear(previous.id);
     this.sessions.set(request.threadId, session);
@@ -116,13 +126,12 @@ export class AcpClient {
     else this.modeRestrictions.delete(session);
     if (request.externalSessionId !== session.id) sink.onExternalSessionId(session.id);
     await applySessionConfig(this.rpc, session, request, permissionCap, signal);
-    sink.onSessionState?.({ sessionId: session.id, resumed: !created, ...sessionUpdateState(session) });
+    sink.onSessionState?.({ phase: "running", sessionId: session.id, resumed: !created, ...sessionUpdateState(session) });
 
     const prompt = this.promptBlocks(request, created);
     const finished = new AbortController();
     const callbackSignal = AbortSignal.any([signal, this.rpc.signal, finished.signal]);
     const terminalTools = new Map<string, string>();
-    // ── [T15] terminal link ──
     const terminalOutput = new Map<string, {
       redact: ReturnType<RunRedaction["stream"]>;
       buffered: string;
@@ -190,20 +199,21 @@ export class AcpClient {
       },
     });
     const callbacks = new AcpCallbacks({
-      request, sink, signal: callbackSignal, permissionCap, dataDir: this.options.dataDir,
+      request, sink, signal: callbackSignal, permissionCap, currentPolicy: this.options.currentPolicy, dataDir: this.options.dataDir,
       scrub: this.options.scrub ?? { names: [], values: [] }, terminals,
       grants: this.grants, redaction: this.redaction,
     });
     signal.throwIfAborted();
     const activeTurn: PromptTurn = {
       session,
-      // The terminal listener runs after the normal tool update, so the tool card already exists.
-      sink: { ...sink, onToolFinish: (tool) => { pendingToolFinishes.set(tool.id, tool); } },
+      sink: { ...sink, onToolFinish: (tool) => {
+        pendingToolFinishes.set(tool.id, tool);
+        finishTool(tool.id);
+      } },
       signal: callbackSignal,
       callbacks,
       cwd: request.cwd,
       tools: new Map(),
-      terminalTools,
       startedOutput: false,
       linkTerminal: (terminalId, toolCallId) => {
         if (!terminalOutput.has(terminalId) || terminalTools.has(terminalId)) return;
@@ -217,24 +227,6 @@ export class AcpClient {
       markOutput: () => { activeTurn.startedOutput = true; },
     };
     this.active = activeTurn;
-    const offTerminalUpdates = this.rpc.onNotification("session/update", (params) => {
-      const { sessionId, update } = record(params);
-      if (callbackSignal.aborted || sessionId !== session.id) return;
-      const change = record(update);
-      if (change.sessionUpdate !== "tool_call" && change.sessionUpdate !== "tool_call_update") return;
-      const toolCallId = text(change.toolCallId);
-      const tool = toolCallId && activeTurn.tools.get(toolCallId);
-      if (!toolCallId || !tool || (tool.done && !pendingToolFinishes.has(toolCallId))) return;
-      for (const content of list(change.content)) {
-        const block = record(content);
-        if (block.type === "terminal" && typeof block.terminalId === "string") activeTurn.linkTerminal(block.terminalId, toolCallId);
-      }
-      finishTool(toolCallId);
-    });
-    finished.signal.addEventListener("abort", () => {
-      offTerminalUpdates();
-      for (const terminalId of terminalTools.keys()) flushTerminal(terminalId);
-    }, { once: true });
     const costBefore = session.costUsd;
     let cancelTimer: NodeJS.Timeout | undefined;
     const cancel = () => {
@@ -243,7 +235,6 @@ export class AcpClient {
       cancelTimer = setTimeout(() => void this.close(), CANCEL_GRACE_MS).unref();
     };
     signal.addEventListener("abort", cancel, { once: true });
-    // ── [T04] turn outcome ──
     try {
       const result = record(await this.rpc.request("session/prompt", { sessionId: session.id, prompt }, { timeoutMs: PROMPT_TIMEOUT_MS }));
       if (!signal.aborted) {
@@ -277,23 +268,21 @@ export class AcpClient {
       if (signal.aborted && error instanceof JsonRpcError && error.code === -32800) return;
       if (signal.aborted) throw error;
       if (error instanceof JsonRpcError && error.code === AUTH_REQUIRED) throw this.loginRequired();
-      const failure = classifyDriverFailure(error, {
-        stderrTail: this.redaction.text(this.stderrTail()),
-        redact: (value) => this.redaction.text(value),
-        aborted: signal.aborted,
-        startedOutput: activeTurn.startedOutput,
-      });
-      throw new DriverError(failure, { cause: error });
+      throw this.failure(error, activeTurn.startedOutput);
     } finally {
       this.active = undefined;
       finished.abort();
       clearTimeout(cancelTimer);
       signal.removeEventListener("abort", cancel);
-      await terminals.close();
+      try {
+        await terminals.close();
+      } finally {
+        for (const output of terminalOutput.values()) clearTimeout(output.timer);
+      }
     }
   }
 
-  private async openSession(request: DriverTurnRequest, servers: AcpMcpServer[], signal: AbortSignal) {
+  private async openSession(request: DriverTurnRequest, servers: AcpMcpServer[], signal: AbortSignal, sink: DriverEventSink) {
     const http = record(this.capabilities.mcpCapabilities).http === true;
     const mcpServers = servers.filter((server) => !("type" in server) || http);
     const mcpKey = JSON.stringify(mcpServers);
@@ -322,6 +311,7 @@ export class AcpClient {
       if (externalSessionId && this.capabilities.loadSession === true) {
         try {
           // ACP replays history during load. Only an active prompt can emit live Runner events.
+          sink.onSessionState?.({ phase: "loading" });
           return { session: await open("session/load", externalSessionId), created: false };
         } catch (error) {
           // Adapters report a stale or unknown session with different codes. The peer answered, so
@@ -459,19 +449,24 @@ export class AcpClient {
     return this.rpc.close();
   }
 
-  async setMode(threadId: string, modeId: string, signal: AbortSignal): Promise<void> {
+  async setMode(threadId: string, modeId: string, signal: AbortSignal, currentCap: PermissionMode | "plan" | null): Promise<void> {
     signal.throwIfAborted();
     const session = this.sessions.get(threadId);
     if (!session) throw new DOMException("No live ACP session for this thread", "NotFoundError");
     const restriction = this.modeRestrictions.get(session);
-    const allowed = restriction === "plan" ? modeIds.plan
-      : restriction === "ask" ? [...modeIds.plan, ...modeIds.ask]
-      : restriction === "accept-edits" ? [...modeIds.plan, ...modeIds.ask, ...modeIds["accept-edits"]]
-      : undefined;
-    if (allowed && !allowed.includes(modeId.toLowerCase())) {
-      throw new Error("The ACP mode is incompatible with this thread’s permissions");
+    if (!modeAllowed(modeId, restriction) || !modeAllowed(modeId, currentCap)) {
+      throw new DOMException(sourceText("Modusen krever flere tillatelser enn tråden har."), "NotAllowedError");
     }
-    await setLiveMode(this.rpc, session, modeId, signal);
+    if (!availableModesOf(session).modes.some(({ id }) => id === modeId)) {
+      throw new RangeError(sourceText("Ugyldig agentmodus"));
+    }
+    if (this.modeChange) throw new DOMException(sourceText("Et modusbytte pågår."), "InvalidStateError");
+    this.modeChange = setLiveMode(this.rpc, session, modeId, signal);
+    try {
+      await this.modeChange;
+    } finally {
+      this.modeChange = undefined;
+    }
     this.reportSession(session);
   }
 }

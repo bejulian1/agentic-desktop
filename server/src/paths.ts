@@ -1,5 +1,5 @@
 // The one path check. Agent tools, the REST API and the preview server all go through here.
-import { lstatSync, realpathSync, statSync } from "node:fs";
+import { closeSync, constants, lstatSync, mkdirSync, openSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import type { Project } from "../../shared/protocol.ts";
@@ -33,6 +33,36 @@ export function realDeepest(target: string): string {
       missing.unshift(path.basename(current));
       current = parent;
     }
+  }
+}
+
+// Opens a directory and checks the descriptor lands on the real path guardPath resolved. With
+// create, missing folders are made one level at a time beneath an already pinned parent, so a
+// symlink swapped in along the way is refused instead of followed.
+export function openDirectory(dir: string, create: boolean): number {
+  const flags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
+  let fd: number;
+  try {
+    fd = openSync(dir, flags);
+  } catch (error) {
+    if (!create || (error as NodeJS.ErrnoException).code !== "ENOENT" || path.dirname(dir) === dir) throw error;
+    const parent = openDirectory(path.dirname(dir), true);
+    try {
+      const child = path.join(`/proc/self/fd/${parent}`, path.basename(dir));
+      try { mkdirSync(child); } catch (mkdirError) {
+        if ((mkdirError as NodeJS.ErrnoException).code !== "EEXIST") throw mkdirError;
+      }
+      fd = openSync(child, flags);
+    } finally {
+      closeSync(parent);
+    }
+  }
+  try {
+    if (realpathSync(`/proc/self/fd/${fd}`) !== dir) throw new PathError("Mappen har endret seg");
+    return fd;
+  } catch (error) {
+    closeSync(fd);
+    throw error;
   }
 }
 

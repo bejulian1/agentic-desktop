@@ -36,6 +36,7 @@ export interface AcpDriverOptions {
   idleTtlMs?: number;
   maxLive?: number;
   scrub(): EnvScrub;
+  planMode?(threadId: string): boolean;
   permissionCap?(threadId: string): PermissionMode | null;
   mcpServers?(request: DriverTurnRequest, cap: PermissionMode | null): Promise<AcpMcpServer[]>;
   availabilityChanged?(): void;
@@ -140,7 +141,7 @@ export class AcpAgentDriver implements AgentDriver {
 
   private async runWithRecovery(run: Run, request: DriverTurnRequest, signal: AbortSignal): Promise<void> {
     try {
-      await this.run(run, request, signal, false);
+      await this.run(run, request, signal);
       return;
     } catch (error) {
       if (signal.aborted || !(error instanceof DriverError) || !error.failure.retryable ||
@@ -149,17 +150,16 @@ export class AcpAgentDriver implements AgentDriver {
         throw error;
       }
     }
-    run.sink.onSessionState?.({ phase: "starting" });
     run.sink.onNotice?.(sourceText("Agentprosessen stoppet. Starter den på nytt…"));
     try {
-      await this.run(run, request, signal, true);
+      await this.run(run, request, signal);
     } catch (error) {
       if (!signal.aborted) run.sink.onSessionState?.({ phase: "crashed" });
       throw error;
     }
   }
 
-  private async run(run: Run, request: DriverTurnRequest, signal: AbortSignal, _isRetry: boolean): Promise<void> {
+  private async run(run: Run, request: DriverTurnRequest, signal: AbortSignal): Promise<void> {
     const { sink } = run;
     const { threadId, cwd } = request;
     let runtime: Runtime | undefined;
@@ -186,7 +186,7 @@ export class AcpAgentDriver implements AgentDriver {
       runtime = await this.pool.acquire({ threadId, cwd, processKey }, signal);
 
       const { client, startedAt } = runtime;
-      sink.onSessionState?.({ phase: "running", pid: client.pid, startedAt });
+      sink.onSessionState?.({ pid: client.pid, startedAt });
       const cap = this.options.permissionCap?.(threadId) ?? null;
       const mcp = await this.options.mcpServers?.(request, cap) ?? [];
       signal.throwIfAborted();
@@ -224,6 +224,9 @@ export class AcpAgentDriver implements AgentDriver {
     if (!config) throw new Error("No process configuration for this ACP turn");
     const client = new AcpClient({
       ...config, cwd: key.cwd,
+      currentPolicy: () => ({
+        planMode: this.options.planMode?.(key.threadId) === true, permissionCap: this.options.permissionCap?.(key.threadId) ?? null,
+      }),
       dataDir: this.options.dataDir, commandTimeoutMs: this.options.commandTimeoutMs,
       onPeerInfo: (peer) => this.updatePeer(peer), inputIncludesCache: this.adapter.inputIncludesCache,
     });
@@ -232,7 +235,9 @@ export class AcpAgentDriver implements AgentDriver {
       return client;
     } catch (error) {
       await client.close();
-      throw error;
+      signal.throwIfAborted();
+      // The pool only hands out initialized clients. Collect diagnostics while we still own this one.
+      throw client.failure(error, false);
     }
   }
 
@@ -324,22 +329,24 @@ export class AcpAgentDriver implements AgentDriver {
 
   sessionInfo(threadId: string) { return this.pool.info(threadId); }
 
-  restartSession(threadId: string): Promise<void> { return this.pool.evict(threadId); }
+  restartSession(threadId: string): Promise<void> { return this.retire(threadId, false); }
 
-  async closeSession(threadId: string): Promise<void> {
+  closeSession(threadId: string): Promise<void> { return this.retire(threadId, true); }
+
+  private async retire(threadId: string, closeSession: boolean): Promise<void> {
     const run = this.runs.get(threadId);
-    if (run) {
-      await this.cancel(threadId);
-      await run.work.catch(() => undefined);
-    }
-    await this.pool.evict(threadId, (client) => client.closeSession(threadId).catch(() => undefined));
+    run?.controller.abort(new DOMException("ACP session closed", "AbortError"));
+    // Capture the slot before yielding, so delayed cleanup cannot evict the next turn.
+    const eviction = this.pool.evict(threadId, closeSession && !run
+      ? (client) => client.closeSession(threadId).catch(() => undefined) : undefined);
+    await Promise.all([eviction, run?.work.catch(() => undefined)]);
   }
 
   close(): Promise<void> { return this.closeAll(); }
 
   /** Retires every adapter process without a waiting turn; the next turn starts the updated one. */
   async closeIdleSessions(): Promise<void> {
-    void this.pool.evictIdle().catch(() => undefined);
+    await this.pool.evictIdle();
   }
 
   closeAll(): Promise<void> {
@@ -354,7 +361,12 @@ export class AcpAgentDriver implements AgentDriver {
     const liveSignal = AbortSignal.any([signal, this.lifetime.signal]);
     liveSignal.throwIfAborted();
     const client = this.pool.client(threadId);
-    if (!client) throw new DOMException("No live ACP session for this thread", "NotFoundError");
-    await client.setMode(threadId, modeId, liveSignal);
+    if (!client) throw new DOMException(sourceText("Tråden har ingen aktiv agentøkt."), "NotFoundError");
+    if (this.runs.has(threadId) && !client.prompting) {
+      throw new DOMException(sourceText("Agentøkten er opptatt."), "InvalidStateError");
+    }
+    const cap = this.options.planMode?.(threadId) ? "plan" : this.options.permissionCap?.(threadId) ?? null;
+    await client.setMode(threadId, modeId, liveSignal, cap);
+    if (this.pool.client(threadId) !== client) throw new DOMException(sourceText("Agentøkten er lukket."), "InvalidStateError");
   }
 }

@@ -1,7 +1,7 @@
 .acp-row-status {
   flex: none;
-  padding-inline: 5px;
-  border-radius: 999px;
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-full);
   background: var(--surface-2);
   color: var(--text);
   font-variant-numeric: tabular-nums;

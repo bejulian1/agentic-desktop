@@ -1634,13 +1634,14 @@ export function Composer(props: {
     if (existing) return Promise.resolve(existing);
     creating ??= (async () => {
       const projectId = props.projectId;
+      const navigation = currentNavigationGeneration();
       const code = kode();
       const chatProjectId = props.chatProjectId;
       const reasoning = draftReasoning();
       const planMode = code && draftPlan();
       const chosen = draftPersonality();
       const tools = chatTools.draft();
-      const created = await createThreadFor(projectId, acp() ? modelId() : selectedModel, { code, chatProjectId, planMode, engineId: acp() ? engineId() : undefined });
+      const created = await createThreadFor(projectId, acp() ? modelId() : selectedModel, { code, chatProjectId, planMode, engineId: acp() ? engineId() : undefined, draftPaneKey: props.paneKey });
       if (reasoning !== undefined) await patch(`/api/threads/${created.id}`, { reasoning }).catch(report);
       if (chosen && !projectId && !chatProjectId) await patch(`/api/threads/${created.id}`, { personality: chosen }).catch(report);
       if (tools && !code) await patch(`/api/threads/${created.id}`, { chatTools: tools }).catch(report);
@@ -1653,7 +1654,9 @@ export function Composer(props: {
       draftOwners.set(created.id, draftOwner);
       draftRestorers.set(created.id, restoreHere);
       if (draftOwners.get(sourceKey) === draftOwner) { drafts.delete(sourceKey); draftParts.delete(sourceKey); draftOwners.delete(sourceKey); }
-      props.onThreadCreated(created);
+      if (created.projectId !== projectId && acp()) {
+        if (props.autofocus && navigation === currentNavigationGeneration()) await openThread(created);
+      } else props.onThreadCreated(created);
       return created.id;
     })().finally(() => (creating = null));
     return creating;
@@ -1822,8 +1825,10 @@ export function Composer(props: {
     if (id) post(`/api/threads/${id}/stop`).catch(report);
   };
 
+  let planShortcut: ((event: KeyboardEvent) => boolean) | undefined;
   const onKeyDown = (event: KeyboardEvent) => {
-    if (composing || event.isComposing || event.keyCode === 229) return;
+    if (event.defaultPrevented || composing || event.isComposing || event.keyCode === 229) return;
+    if (!textarea.value && !chips().length && !skill() && !menu() && planShortcut?.(event)) return;
     if (event.key === "Tab" && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey &&
       acp() && kode() && !menu() && !running() && agent()?.capabilities.planMode) {
       event.preventDefault();
@@ -2011,8 +2016,7 @@ export function Composer(props: {
   onMount(() => {
     const onComposerCommand = (event: Event) => {
       const detail = (event as CustomEvent<"open-model" | "toggle-plan" | "focus">).detail;
-      const scopeKey = kode() ? codeScope(props.projectId) : "chat";
-      if (!props.detached && gridFor(scopeKey).focused() !== props.paneKey) return;
+      if (!props.detached && !props.autofocus) return;
       if (detail === "open-model") {
         setModelOpen(true);
       } else if (detail === "toggle-plan") {
@@ -2059,7 +2063,7 @@ export function Composer(props: {
       <Show when={acp() && props.threadId()}>
         {(id) => <>
           <AcpSessionBanner threadId={id()} />
-          <AcpPlanCard threadId={id()} />
+          <AcpPlanCard threadId={id()} registerShortcut={(handler) => { planShortcut = handler; }} />
         </>}
       </Show>
       <BtwPanel controller={btw}/>

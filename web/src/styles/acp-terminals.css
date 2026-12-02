@@ -55,7 +55,7 @@
 }
 
 .agent-terminal-actions .btn {
-  min-height: 22px;
+  min-height: 24px;
   padding: 2px var(--space-2);
   font-size: var(--text-xs);
 }

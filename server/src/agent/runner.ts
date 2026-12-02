@@ -1283,6 +1283,10 @@ export class Runner {
       finally {
         await cancellation;
         signal.removeEventListener("abort", cancel);
+        if (signal.aborted) {
+          const live = driver.sessionInfo?.(threadId);
+          this.deps.sessionChanged?.(threadId, driver.id, { phase: live ? "idle" : "closed", pid: live?.pid, startedAt: live?.startedAt });
+        }
         events.finish();
       }
     }
@@ -1410,7 +1414,7 @@ export class Runner {
         status = active.shuttingDown ? "interrupted" : "stopped";
       } else {
         status = "error";
-        failure = driverFailureOf(err);
+        failure = driverFailureOf(err, (text) => active.secrets.redact.text(text));
         error = active.secrets.redact.text((err as Error).message || "Ukjent feil");
       }
     }

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -64,6 +64,22 @@ test("ACP disk edits emit turn changes and can be diffed and undone with conflic
   await h.api("POST", `${endpoint}/revert`);
   assert.equal(readFileSync(file("a.txt"), "utf8"), before);
   assert.equal(existsSync(file("b.txt")), false);
+});
+
+test("undo refuses files replaced by links after a checkpoint, including forced undo", async (t) => {
+  const { h, thread, file, send } = await setup(t);
+  writeFileSync(file("a.txt"), "first\nsecond\n");
+  await send("edit workspace");
+  const [turn] = ofType(await h.finished(thread.id), "turn.changes");
+  const after = readFileSync(file("a.txt"));
+  writeFileSync(file(".env.fixture"), after);
+  for (const create of [symlinkSync, linkSync]) {
+    unlinkSync(file("a.txt"));
+    create(file(".env.fixture"), file("a.txt"));
+    await assert.rejects(h.api("POST", `/api/turns/${turn.turnId}/revert`, { force: true }), { status: 409 });
+    assert.deepEqual(readFileSync(file(".env.fixture")), after);
+    assert.equal(existsSync(file("b.txt")), true);
+  }
 });
 
 test("ACP turn changes preserve binary bytes and skip oversized, protected, and symlink entries", async (t) => {

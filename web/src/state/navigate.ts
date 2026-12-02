@@ -1,10 +1,10 @@
 // Going to a thread. The model loads first, so the old content stays up until the new content can
 // be shown in one go: no spinner and no blank frame for local data.
-import { batch, createEffect, createRoot, createSignal } from "solid-js";
+import { batch, createSignal } from "solid-js";
 import type { GitWorkspaceState, Project, Thread } from "../../../shared/protocol";
 import { get, post } from "../lib/api";
-import { app, codeScope, projectOfScope, refreshProject, report, scope, scopeOf, setApp, setMode, setProjectId } from "./app";
-import { gridFor, peekGrid } from "./grid";
+import { app, codeScope, projectOfScope, refreshProject, report, scopeOf, setApp, setMode, setProjectId } from "./app";
+import { gridFor } from "./grid";
 import { openGitWorkspace } from "../ui/dialog-state";
 import { loadModel, peekModel } from "./thread-model";
 import { markSeen } from "./home";
@@ -98,19 +98,15 @@ export async function newThreadIn(projectId: string | null, code = false, chatPr
   });
 }
 
-export async function createThreadFor(projectId: string | null, modelId: string | null, options: { code?: boolean; engineId?: string; planMode?: boolean; chatProjectId?: string | null; sideOf?: string; chatTools?: Thread["chatTools"]; title?: string } = {}): Promise<Thread> {
+export async function createThreadFor(projectId: string | null, modelId: string | null, options: { draftPaneKey?: string; code?: boolean; engineId?: string; planMode?: boolean; chatProjectId?: string | null; sideOf?: string; chatTools?: Thread["chatTools"]; title?: string } = {}): Promise<Thread> {
   const acp = options.engineId ? options.engineId !== "direct" : isAcpWorkspace();
   const selected = acp && !options.engineId ? preferredExternal() : undefined;
   const engineId = options.engineId ?? selected?.engineId;
   if (acp && !projectId) throw new Error(t("Velg et prosjekt for å starte en agenttråd."));
   if (acp && !engineId) throw new Error(t("Sett opp agenter i Innstillinger"));
 
-  const sourceScope = codeScope(projectId, "acp");
-  // The first send supplies an engine explicitly and runs from the focused draft pane.
-  const sourceGrid = acp && options.engineId && !options.sideOf && scope() === sourceScope ? peekGrid(sourceScope) : undefined;
-  const sourcePane = sourceGrid?.panes().find((pane) => pane.id === sourceGrid.focused() && !pane.threadId());
-  const environment = sourcePane ? draftEnvironment(sourcePane.id) : "local";
-  const navigation = currentNavigationGeneration();
+  const paneKey = acp ? options.draftPaneKey : undefined;
+  const environment = paneKey ? draftEnvironment(paneKey) : "local";
   let targetProjectId = projectId;
   if (projectId && environment !== "local") {
     const apiPath = `/api/projects/${projectId}/git/workspace`;
@@ -136,31 +132,10 @@ export async function createThreadFor(projectId: string | null, modelId: string 
     chatTools: options.chatTools,
     ...(options.chatProjectId ? { chatProjectId: options.chatProjectId } : {}),
   });
-  if (environment === "local" || !sourceGrid || !sourcePane) {
-    await loadModel(thread.id, thread.mode === "code");
-    return thread;
-  }
-
-  if (draftEnvironment(sourcePane.id) === environment) clearDraftEnvironment(sourcePane.id);
+  if (environment !== "local" && paneKey && draftEnvironment(paneKey) === environment) clearDraftEnvironment(paneKey);
   if (!app.threads[thread.id]) setApp("threads", thread.id, thread);
-  await loadModel(thread.id, true).catch(report);
-
-  // The composer transfers edits entered during creation before it binds the new thread.
-  // Once it has done that, place the thread in the grid for the worktree project.
-  createRoot((dispose) => {
-    createEffect(() => {
-      const current = sourceGrid.panes().find((pane) => pane.id === sourcePane.id)?.threadId();
-      if (current === null && scope() === sourceScope) return;
-      dispose();
-      if (current !== thread.id) return;
-      queueMicrotask(() => {
-        sourceGrid.clearThread(thread.id);
-        if (sourceGrid.focused() === sourcePane.id && navigation === currentNavigationGeneration()) {
-          void openThread(thread).catch(report);
-        }
-      });
-    });
-  });
+  // The thread exists even if loading its history fails. Keep its ID for the first send.
+  await loadModel(thread.id, thread.mode === "code").catch(report);
   return thread;
 }
 

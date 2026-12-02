@@ -1,11 +1,11 @@
 // Per-turn snapshots: what each file looked like before and after this turn's file tools wrote it.
 // Changes made by shell commands are not captured, and the UI says so.
-import { closeSync, constants, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { ChangedFile, TurnDiff } from "../../../shared/protocol.ts";
 import type { Store, TurnFileRow } from "../db.ts";
 import { lineChangeCounts } from "../../../shared/line-diff.ts";
-import { guardPath } from "../paths.ts";
+import { guardPath, openDirectory } from "../paths.ts";
 
 export class TurnConflict extends Error {
   status = 409;
@@ -17,11 +17,30 @@ export class TurnConflict extends Error {
   }
 }
 
-function readOrNull(file: string): Buffer | null {
+function openTurnFile(file: string, flags: number, expected: string, rel: string): number {
+  const fd = openSync(file, flags | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o644);
   try {
-    return readFileSync(file);
-  } catch {
-    return null;
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.nlink !== 1 ||
+        (process.platform === "linux" && realpathSync(`/proc/self/fd/${fd}`) !== expected)) throw new TurnConflict([rel]);
+    return fd;
+  } catch (error) {
+    closeSync(fd);
+    throw error;
+  }
+}
+
+function matchesAfter(file: string, row: TurnFileRow): boolean {
+  try {
+    const fd = openTurnFile(file, constants.O_RDONLY, file, row.path);
+    try {
+      return row.after !== null && fstatSync(fd).size === row.after.length && equal(readFileSync(fd), row.after);
+    } finally {
+      closeSync(fd);
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return row.after === null;
+    throw error;
   }
 }
 
@@ -114,21 +133,33 @@ export class Turns {
   // Refuses to overwrite anything changed since the turn, unless forced.
   revert(turnId: string, root: string, force: boolean): string[] {
     const files = this.store.turnFiles(turnId).filter((row) => row.change);
-    const targets = files.map((row) => ({ row, abs: guardPath(root, row.path, this.dataDir).abs }));
-    const conflicts = targets.filter(({ row, abs }) => row.interleaved || !equal(row.after, readOrNull(abs))).map(({ row }) => row.path);
+    const targets = files.map((row) => {
+      const safe = guardPath(root, row.path, this.dataDir);
+      if (safe.rel !== row.path) throw new TurnConflict([row.path]);
+      return { row, abs: safe.abs };
+    });
+    const conflicts = targets.filter(({ row, abs }) => row.interleaved || !matchesAfter(abs, row)).map(({ row }) => row.path);
     if (conflicts.length && !force) throw new TurnConflict(conflicts);
     for (const { row, abs } of targets) {
-      if (row.before === null) {
-        rmSync(abs, { force: true });
-      } else {
-        mkdirSync(path.dirname(abs), { recursive: true });
-        // O_NOFOLLOW, as in the file tools: no symlink put there since the path check.
-        const fd = openSync(abs, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o644);
-        try {
-          writeFileSync(fd, row.before);
-        } finally {
-          closeSync(fd);
+      if (row.before === null && !lstatSync(abs, { throwIfNoEntry: false })) continue;
+      const dir = path.dirname(abs);
+      const parent = process.platform === "linux" ? openDirectory(dir, row.before !== null) : undefined;
+      try {
+        const target = parent === undefined ? abs : path.join(`/proc/self/fd/${parent}`, path.basename(abs));
+        if (row.before === null) {
+          rmSync(target, { force: true });
+        } else {
+          if (parent === undefined) mkdirSync(dir, { recursive: true });
+          const fd = openTurnFile(target, constants.O_WRONLY | constants.O_CREAT, abs, row.path);
+          try {
+            ftruncateSync(fd);
+            writeFileSync(fd, row.before);
+          } finally {
+            closeSync(fd);
+          }
         }
+      } finally {
+        if (parent !== undefined) closeSync(parent);
       }
     }
     return targets.map(({ row }) => row.path);

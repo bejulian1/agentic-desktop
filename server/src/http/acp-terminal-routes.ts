@@ -1,3 +1,4 @@
+import { sourceText } from "../../../shared/i18n.ts";
 import type { Thread } from "../../../shared/protocol.ts";
 import { agentTerminalHub } from "../drivers/acp/terminal-hub.ts";
 import { HttpError } from "../errors.ts";
@@ -9,7 +10,7 @@ export function acpTerminalRoutes(route: Route, _deps: ApiDeps, thread: (id: str
   route("GET", "/api/threads/:id/agent-terminals", ({ params }) => agentTerminalHub.list(thread(params.id).id));
   route("POST", "/api/threads/:id/agent-terminals/:tid/kill", ({ params }) => {
     const { id } = thread(params.id);
-    if (!agentTerminalHub.kill(id, params.tid)) throw new HttpError(404, "Fant ikke terminalen");
+    if (!agentTerminalHub.kill(id, params.tid)) throw new HttpError(404, sourceText("Fant ikke terminalen"));
     return { ok: true };
   });
 }

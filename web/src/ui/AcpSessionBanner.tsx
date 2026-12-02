@@ -55,7 +55,7 @@ function FailureNotice(props: { threadId: string; failure: DriverFailure; engine
         case "new-session": {
           const confirmed = await confirmDialog({
             title: t("Start ny agentøkt?"),
-            text: t("Agenten glemmer samtalen sin. Historikken i tråden beholdes og sendes med som kontekst."),
+            text: t("Trådens meldinger beholdes og brukes som kontekst i den nye økten."),
             confirm: t("Start ny økt"),
           });
           if (!confirmed || props.threadId !== threadId || lastFailure(threadId) !== failure) return;

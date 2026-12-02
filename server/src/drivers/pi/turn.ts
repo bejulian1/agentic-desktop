@@ -28,6 +28,7 @@ export class PiTurn {
   private failure?: Error;
   private cancellation?: Promise<void>;
   private prompted = false;
+  private compacting = false;
   private context?: number;
 
   constructor(client: PiRpcClient, sink: DriverEventSink) {
@@ -50,6 +51,20 @@ export class PiTurn {
     if (this.failure) {
       this.sink.onError(this.failure);
       throw this.failure;
+    }
+  }
+
+  async compact(instructions: string | undefined, signal: AbortSignal): Promise<void> {
+    this.compacting = true;
+    try {
+      await this.client.compact(instructions, AbortSignal.any([signal, this.ended.signal]));
+      signal.throwIfAborted();
+      if (this.failure) throw this.failure;
+    } catch (error) {
+      signal.throwIfAborted();
+      throw this.failure ?? error;
+    } finally {
+      this.compacting = false;
     }
   }
 
@@ -114,6 +129,16 @@ export class PiTurn {
   handle(event: PiRecord): void {
     if (event.type === "extension_ui_request") {
       this.ui.handle(event);
+      return;
+    }
+    if (this.compacting) {
+      if (event.type === "error") {
+        this.fail(new Error(String(event.error ?? event.message ?? "Pi reported an RPC error")));
+      } else if (event.type === "compaction_end" || event.type === "auto_compaction_end") {
+        if (typeof event.errorMessage === "string" || event.aborted === true) {
+          this.fail(new Error(typeof event.errorMessage === "string" ? event.errorMessage : "Pi aborted compaction"));
+        }
+      }
       return;
     }
     if (!this.prompted || this.ended.signal.aborted || this.cancellation) return;

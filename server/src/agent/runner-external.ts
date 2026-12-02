@@ -10,8 +10,10 @@ import type { Turns } from "./turns.ts";
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 
-export function driverFailureOf(error: unknown): DriverFailure | undefined {
-  return error instanceof DriverError ? error.failure : undefined;
+export function driverFailureOf(error: unknown, redact: (text: string) => string): DriverFailure | undefined {
+  if (!(error instanceof DriverError)) return;
+  const { failure } = error;
+  return { ...failure, message: redact(failure.message), ...(failure.detail && { detail: redact(failure.detail) }) };
 }
 
 export interface DriverTurnChangesContext {

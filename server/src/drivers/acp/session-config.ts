@@ -12,6 +12,13 @@ export const modeIds: Record<PermissionMode | "plan", string[]> = {
   full: ["full", "full-access", "danger-full-access", "bypass-permissions", "bypasspermissions", "yolo"],
 };
 
+export function modeAllowed(id: string, cap: PermissionMode | "plan" | null | undefined): boolean {
+  if (!cap || cap === "full") return true;
+  const mode = id.toLowerCase();
+  return modeIds.plan.includes(mode) || (cap !== "plan" && modeIds.ask.includes(mode)) ||
+    (cap === "accept-edits" && modeIds["accept-edits"].includes(mode));
+}
+
 export interface AcpSession {
   id: string;
   mcpKey: string;

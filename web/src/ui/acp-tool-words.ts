@@ -75,7 +75,7 @@ function toolResult(detail: AcpToolDetail | undefined): string {
 
 export function acpStepWords(facts: StepFacts, detail = facts.acp): StepWords {
   const verb = toolVerb(toolKind(facts, detail), acpStepKind(facts, detail));
-  const code = detail?.locations[0]?.path || detail?.command;
+  const code = detail?.locations[0]?.path || detail?.command || detail?.diffs[0]?.path;
   const target = code || facts.summary;
   return {
     phrase: target ? t("{verb} {target}", { verb }) : verb,

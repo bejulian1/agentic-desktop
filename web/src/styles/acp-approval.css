@@ -31,7 +31,7 @@
 .acp-approval-cmd {
   max-height: min(140px, 24vh);
   overflow: auto;
-  padding: 6px var(--space-2);
+  padding: var(--space-2);
   font: var(--text-xs) / 1.5 var(--font-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -46,14 +46,14 @@
   overflow-wrap: anywhere;
 }
 
-.queue-header:has(> .acp-queue-hint) { flex-wrap: wrap; gap: 4px 8px; }
+.queue-header:has(> .acp-queue-hint) { flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
 .acp-queue-hint {
   display: flex;
   flex: 1 1 auto;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 4px 8px;
+  gap: var(--space-1) var(--space-2);
   min-width: 0;
   color: var(--text-3);
   font-size: var(--text-xs);

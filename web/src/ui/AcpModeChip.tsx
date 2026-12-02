@@ -29,7 +29,7 @@ export function AcpModeChip(props: { threadId: string; planMode: boolean }) {
     setSaving(true);
     try {
       const saved = await post<AcpSessionState>(`/api/threads/${encodeURIComponent(props.threadId)}/acp-session/mode`, { modeId });
-      if (saved.updatedAt >= (acpSession(saved.threadId)?.updatedAt ?? 0)) setAcpSession(saved);
+      setAcpSession(saved);
     } catch (error) {
       report(error);
     } finally {
@@ -41,7 +41,7 @@ export function AcpModeChip(props: { threadId: string; planMode: boolean }) {
     <Popover open={open() && !props.planMode} onClose={() => setOpen(false)} align="right" fixed portal returnFocus
       class="acp-mode-anchor" panelClass="acp-mode-popover" trigger={
         <button ref={trigger} type="button" class="foot-chip acp-mode-chip" disabled={props.planMode}
-          title={props.planMode ? t("Planmodus styres av plan-knappen") : t("Velg agentmodus")}
+          title={props.planMode ? t("Planmodus styres med planknappen") : t("Velg agentmodus")}
           aria-haspopup="dialog" aria-expanded={open() && !props.planMode} aria-busy={saving()}
           onClick={() => { if (!saving()) setOpen(!open()); }}>
           <span>{props.planMode ? t("Plan") : current()?.name ?? t("Agentmodus")}</span>
