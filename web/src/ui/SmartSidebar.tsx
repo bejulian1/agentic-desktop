@@ -1,4 +1,4 @@
-import { isAcpWorkspace, threadInWorkspace } from "../state/workspace-kind";
+import { driverFor, isAcpWorkspace, threadInWorkspace, threadWorkspaceKind } from "../state/workspace-kind";
 import { NewThreadProjectButton, SidebarProjectsButton } from "./SidebarProjectPicker";
 // The smart sidebar, chosen in Settings: cards for the threads that need you now (an approval
 // waits, finished and not seen, recently active), and below them three groups that fold: Jobber
@@ -27,6 +27,7 @@ import { ContextMenu, type MenuAnchor } from "./ContextMenu";
 import { promptDialog } from "./dialogs";
 import { hideHoverCard, hoverIn, hoverOut, suppressHoverCards } from "./HoverCard";
 import { IconArchive, IconArtifact, IconBranch, IconChat, IconCheck, IconChevron, IconDiff, IconDots, IconSearch, IconSliders, IconPin, IconWarn } from "./icons";
+import { AgentIcon } from "./ModelMenu";
 import { IconChart, IconFilter } from "./nav-icons";
 import { ProjectGlyph } from "./ProjectGlyph";
 import { ChatProjectGlyph } from "./ChatProjectGlyph";
@@ -71,7 +72,15 @@ function ThreadCard(props: { thread: Thread; active: boolean; compact?: boolean;
   const chatProject = () => props.showProject && thread().chatProjectId ? app.chatProjects[thread().chatProjectId!] : undefined;
   const [menu, setMenu] = createSignal<MenuAnchor | null>(null);
   const stat = () => diffStats()[thread().id];
-  const branch = () => (project() ? gitInfo(project()!.id)?.branch : null);
+  const projectBranch = () => (project() ? gitInfo(project()!.id)?.branch : null);
+  const branch = () => thread().worktreeBranch || projectBranch();
+  const acp = () => threadWorkspaceKind(thread()) === "acp";
+  const driver = createMemo(() => acp() ? driverFor(thread().engineId) : undefined);
+  const agentTitle = () => {
+    const name = driver()?.name ?? thread().engineId ?? t("Agent");
+    const model = thread().modelId;
+    return model ? `${name} · ${model}` : name;
+  };
   const snoozed = () => snoozedAt(thread(), props.now);
   let el!: HTMLDivElement;
   createEffect(() => {
@@ -152,6 +161,9 @@ function ThreadCard(props: { thread: Thread; active: boolean; compact?: boolean;
           </span>
         </Show>
         <span class="sidebar-spacer" />
+        <Show when={acp()}>
+          <span class="thread-provider" role="img" aria-label={agentTitle()} title={agentTitle()}><AgentIcon driver={driver()} size={12} /></span>
+        </Show>
         <Show when={stat() && (stat()!.additions || stat()!.deletions)}>
           <span class="smart-diff" title={t("Linjer lagt til og fjernet i tråden")}><span class="add">+{stat()!.additions}</span> <span class="del">−{stat()!.deletions}</span></span>
         </Show>
