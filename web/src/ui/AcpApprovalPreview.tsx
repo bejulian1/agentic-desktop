@@ -5,7 +5,7 @@ import type { ApprovalDecision } from "../../../shared/protocol.ts";
 import { t } from "../lib/i18n";
 import { approvalButtons, approvalHeadline, commandNeedsBlock, shouldHandleApprovalShortcut } from "../state/acp-approval";
 import { DiffBlock } from "./DiffBlock";
-import { IconArrowUp, IconEye, IconFilePlus, IconGlobe, IconPencil, IconShield, IconTerminal, IconTrash } from "./icons";
+import { IconArrowUp, IconEye, IconFilePlus, IconGlobe, IconInfo, IconPencil, IconShield, IconTerminal, IconTrash } from "./icons";
 import { Rich } from "./settings/parts";
 import "../styles/acp-approval.css";
 
@@ -50,6 +50,9 @@ export function AcpApprovalPreview(props: {
 }) {
   const headline = createMemo(() => approvalHeadline(props.preview));
   const buttons = createMemo(() => approvalButtons(props.preview, props.canAllowAlways));
+  const persistentWarning = (decision: ApprovalDecision) => decision === "allow-always"
+    && ["execute", "delete", "move"].includes(props.preview.toolKind)
+    ? t("Agenten kan huske dette valget utover denne økten.") : undefined;
   const headlineTexts = createMemo<Record<string, string>>(() => ({
     "Vil opprette {target}": t("Vil opprette {target}"),
     "Vil redigere {target}": t("Vil redigere {target}"),
@@ -129,12 +132,16 @@ export function AcpApprovalPreview(props: {
               class="btn"
               classList={{ "btn-primary": button.primary }}
               disabled={props.busy}
-              title={button.title}
+              title={button.title ?? persistentWarning(button.decision)}
+              aria-description={persistentWarning(button.decision)}
               aria-keyshortcuts={button.key === "Esc" ? "Escape" : button.key}
               onClick={() => props.onAnswer(button.decision)}
             >
               {buttonLabels()[button.label]}
               <kbd class="approval-key" classList={{ "approval-key-card": button.key === "A" }} aria-hidden="true">{button.key}</kbd>
+              <Show when={persistentWarning(button.decision)}>
+                {(warning) => <span class="acp-approval-permission-info" title={warning()} aria-hidden="true"><IconInfo size={13} /></span>}
+              </Show>
             </button>
           )}
         </For>

@@ -1,5 +1,7 @@
 import { workspaceMenuEntries } from "./WorkspaceSwitcher";
-import { externalModelLabel, isAcpWorkspace, threadWorkspaceKind } from "../state/workspace-kind";
+import { driverFor, externalModelLabel, isAcpWorkspace, threadWorkspaceKind } from "../state/workspace-kind";
+import { acpView, closeAcpView } from "../state/acp-views";
+import { groupByProjectId } from "../state/repo-groups";
 import { language, t } from "../lib/i18n";
 import {setModsOpen} from "../state/ui-mods";
 import {IconPalette} from "./icons";
@@ -48,6 +50,7 @@ import { ThreadDetailsButton } from "./ThreadDetails";
 import { TerminalDrawerButton } from "./TerminalDrawer";
 import { ProjectScriptRunner } from "./ProjectScriptRunner";
 import { ProjectGlyph } from "./ProjectGlyph";
+import { AgentIcon } from "./ModelMenu";
 import { paneTools } from "./Pane";
 import { PANEL_TOOLS, needsProjectTip, shownTool, toggleTool, toolBlocked, toolById, toolOpen, toolTitle } from "./panel-tools";
 import { inStack, placement, setPlacement, stacking, stackTools } from "../state/stack";
@@ -67,7 +70,7 @@ function ThreadTitle() {
   const [editWidth, setEditWidth] = createSignal(240);
   let editRevision = 0;
   let editThreadId: string | null = null;
-  const thread = createMemo(() => (room() || profileOpen() || skillsOpen() ? undefined : focusedThread()));
+  const thread = createMemo(() => (acpPageOpen() || room() || profileOpen() || skillsOpen() ? undefined : focusedThread()));
   const model = createMemo(() => (thread() ? peekModel(thread()!.id) : undefined));
   let input!: HTMLInputElement;
   let trigger: HTMLButtonElement | undefined;
@@ -185,7 +188,8 @@ const narrowWindow = matchMedia("(max-width: 860px)");
 const [narrow, setNarrow] = createSignal(narrowWindow.matches);
 narrowWindow.addEventListener("change", () => setNarrow(narrowWindow.matches));
 
-const away = () => !!room() || profileOpen() || skillsOpen() || (mode() === "chat" && !!chatProjectPageId());
+const acpPageOpen = () => isAcpWorkspace() && !!acpView();
+const away = () => acpPageOpen() || !!room() || profileOpen() || skillsOpen() || (mode() === "chat" && !!chatProjectPageId());
 const grid = () => {
   const key = scope();
   return key ? gridFor(key) : null;
@@ -451,8 +455,8 @@ export function TopBar() {
           <Show when={!railShown()}>
             <button type="button" class="icon-button" title={t("Sidefane ({keys})", { keys: displayKeys(keysFor("view.sidebar")) })} aria-label={t("Vis eller skjul sidefanen")} aria-pressed={sidebarOpen()} onClick={() => setSidebarOpen(!sidebarOpen())}><IconSidebar /></button>
           </Show>
-          <button type="button" class="icon-button" title={t("Tilbake ({keys})", { keys: displayKeys(keysFor("thread.back")) })} aria-label={t("Forrige tråd")} disabled={!actions.canGoBack()} onClick={actions.back}><IconBack /></button>
-          <button type="button" class="icon-button" title={t("Frem ({keys})", { keys: displayKeys(keysFor("thread.forward")) })} data-action="thread-forward" aria-label={t("Neste tråd")} disabled={!actions.canGoForward()} onClick={actions.forward}><IconForward /></button>
+          <button type="button" class="icon-button" title={t("Tilbake ({keys})", { keys: displayKeys(keysFor("thread.back")) })} aria-label={t("Forrige tråd")} disabled={!actions.canGoBack()} onClick={() => { closeAcpView(); actions.back(); }}><IconBack /></button>
+          <button type="button" class="icon-button" title={t("Frem ({keys})", { keys: displayKeys(keysFor("thread.forward")) })} data-action="thread-forward" aria-label={t("Neste tråd")} disabled={!actions.canGoForward()} onClick={() => { closeAcpView(); actions.forward(); }}><IconForward /></button>
         </div>
         {/* v1.4.0: while the sidebar is open in a wide window, its search, notifications and ⋯ stand
             here, at the right of this column, above the sidebar (Sidebar.tsx renders them in). */}
@@ -502,8 +506,10 @@ export function TopBar() {
         <PaneButtons />
         <span class="topbar-divider" aria-hidden="true" />
         {/* v1.2.0: Tråddetaljer, a small card under its button (Kode). It does not open the panel. */}
-        <ThreadDetailsButton />
-        <TerminalDrawerButton />
+        <Show when={!acpPageOpen()}>
+          <ThreadDetailsButton />
+          <TerminalDrawerButton />
+        </Show>
         <PanelButtons />
         {/* The window controls of the Electron version (minimise, maximise, close), right of the panel
             buttons. Empty and without width in a browser (WindowControls.tsx). */}
@@ -525,8 +531,10 @@ function MinimalRight() {
         <PaneButtons />
         <span class="topbar-divider" aria-hidden="true" />
       </Show>
-      <ThreadDetailsButton />
-      <TerminalDrawerButton />
+      <Show when={!acpPageOpen()}>
+        <ThreadDetailsButton />
+        <TerminalDrawerButton />
+      </Show>
       <Show when={code()}><PanelToggle /></Show>
       <WindowControls />
     </div>
@@ -541,6 +549,11 @@ function ThreadCrumb() {
   const project = () => (thread()?.projectId ? app.projects[thread()!.projectId!] : undefined);
   const chatProject = () => (thread()?.chatProjectId ? app.chatProjects[thread()!.chatProjectId!] : undefined);
   const code = () => thread()?.mode === "code";
+  const acp = () => {
+    const current = thread();
+    return current && threadWorkspaceKind(current) === "acp" ? current : undefined;
+  };
+  const driver = createMemo(() => driverFor(acp()?.engineId));
   return (
     <Show when={named()}>
       <span class="topbar-thread-crumb" data-testid="topbar-thread-crumb" title={project()?.path}>
@@ -549,10 +562,15 @@ function ThreadCrumb() {
           fallback={<Show when={chatProject()} fallback={<><IconChat size={14} /><span class="crumb-name">{t("Chat")}</span></>}>{(p) => <><ChatProjectGlyph project={p()} size={14} /><span class="crumb-name">{p().name}</span></>}</Show>}
         >
           <Show when={project()} fallback={<><IconMonitor size={14} /><span class="crumb-name">{t("Denne datamaskinen")}</span></>}>
-            {(p) => <><ProjectGlyph project={p()} size={14} /><span class="crumb-name">{p().name}</span></>}
+            {(p) => <><ProjectGlyph project={p()} fallbackProjectId={acp() ? groupByProjectId().get(p().id)?.mainProjectId ?? undefined : undefined} size={14} /><span class="crumb-name">{p().name}</span></>}
           </Show>
         </Show>
         <span class="crumb-slash" aria-hidden="true">/</span>
+        <Show when={acp()}>{(current) => (
+          <span class="topbar-acp-agent" title={driver()?.name ?? current().engineId}>
+            <AgentIcon driver={driver()} engineId={current().engineId} size={14} />
+          </span>
+        )}</Show>
       </span>
     </Show>
   );

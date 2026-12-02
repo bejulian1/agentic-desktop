@@ -6,6 +6,7 @@ import { formatShortElapsed, rowMeta } from "../state/acp-row-meta";
 import { lastFailure } from "../state/acp-session";
 import { app } from "../state/app";
 import { useClock } from "../state/clock";
+import { groupByProjectId } from "../state/repo-groups";
 import { driverFor } from "../state/workspace-kind";
 import { IconPullRequest } from "./GitHubShared";
 import { IconBranch, IconMonitor } from "./icons";
@@ -78,7 +79,9 @@ export function AcpRowMeta(props: {
   return <>
     <Show when={props.listContext}>
       <span class="thread-where" title={props.whereTitle}>
-        <Show when={props.project} fallback={<IconMonitor size={12} />}>{(project) => <ProjectGlyph project={project()} size={12} />}</Show>
+        <Show when={props.project} fallback={<IconMonitor size={12} />}>
+          {(project) => <ProjectGlyph project={project()} fallbackProjectId={groupByProjectId().get(project().id)?.mainProjectId ?? undefined} size={12} />}
+        </Show>
         <span class="thread-where-name">{props.project?.name ?? t("Denne datamaskinen")}</span>
       </span>
     </Show>
@@ -93,6 +96,6 @@ export function AcpRowMeta(props: {
     <Show when={meta().status.text}>
       <span class="acp-row-status" data-kind={meta().status.kind} title={meta().status.title}>{statusText()}</span>
     </Show>
-    <span class="thread-provider" role="img" aria-label={agentTitle()} title={agentTitle()}><AgentIcon driver={driver()} size={12} /></span>
+    <span class="thread-provider" role="img" aria-label={agentTitle()} title={agentTitle()}><AgentIcon driver={driver()} engineId={props.thread.engineId} size={12} /></span>
   </>;
 }

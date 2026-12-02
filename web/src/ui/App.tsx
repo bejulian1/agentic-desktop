@@ -37,6 +37,9 @@ import { studioOpen } from "../state/studio";
 import StudioWorkspace from "../studio/StudioWorkspace";
 import { openWelcome, welcomeView } from "../state/welcome";
 import { isAcpWorkspace } from "../state/workspace-kind";
+import { acpView, autoDetecting, closeAcpView, lastAutoDetect, openAcpSetup, runAutoDetect } from "../state/acp-views";
+import { wireRepoGroups } from "../state/repo-groups";
+import { AcpUsageView } from "./AcpUsageView";
 import "../styles/workspace-kind.css";
 
 const UiModsDialogHost=lazy(()=>import("./UiModsDialog"));
@@ -46,6 +49,7 @@ const ProfilePage = lazy(() => import("./ProfilePage"));
 const SkillsRoom = lazy(() => import("./SkillsRoom"));
 const ChatProjectPage = lazy(() => import("./ChatProjectPage"));
 const GitHubRoom = lazy(() => import("./GitHubRoom"));
+const AcpSetupWizard = lazy(() => import("./AcpSetupWizard").then(({ AcpSetupWizard }) => ({ default: AcpSetupWizard })));
 const Welcome = lazy(() => import("./Welcome"));
 const WorkspaceWelcome = lazy(() => import("./Welcome").then(({ WorkspaceWelcome }) => ({ default: WorkspaceWelcome })));
 
@@ -92,6 +96,22 @@ export function App() {
   onCleanup(() => document.removeEventListener("click", followGitHubMessageLink));
   const [skillsVisited, setSkillsVisited] = createSignal(false);
   createEffect(() => { if (skillsOpen()) setSkillsVisited(true); });
+  let checkedAutoDetect = false;
+  createEffect(track(isAcpWorkspace, (active) => {
+    if (!active) {
+      closeAcpView();
+      return;
+    }
+    onCleanup(wireRepoGroups());
+    if (checkedAutoDetect) return;
+    checkedAutoDetect = true;
+    if (!lastAutoDetect() && !autoDetecting()) void runAutoDetect(false);
+  }));
+  createEffect(track(acpView, (view) => {
+    if (view) { closeGitHubRoom(); closeProfile(); }
+  }));
+  createEffect(track(githubRoom, (view) => { if (view) closeAcpView(); }));
+  const away = () => !!githubRoom() || (isAcpWorkspace() && !!acpView()) || (!isAcpWorkspace() && (!!room() || profileOpen() || skillsOpen()));
   const chatProjectPage = createMemo(() => mode() === "chat" ? app.chatProjects[chatProjectPageId() ?? ""] : undefined);
   createEffect(() => {
     const id = chatProjectPageId();
@@ -117,7 +137,7 @@ export function App() {
   // A thread that finishes in a pane on screen is not news.
   setVisibleCheck((id) => {
     const key = scope();
-    return !!key && !chatProjectPage() && !room() && !profileOpen() && !skillsOpen() && !githubRoom() && !settingsOpen() && gridFor(key).panes().some((p) => p.threadId() === id);
+    return !!key && !chatProjectPage() && !away() && !profileOpen() && !settingsOpen() && gridFor(key).panes().some((p) => p.threadId() === id);
   });
 
   // A project that is opened is read again, so a folder moved or deleted since shows (SPEC 21.2).
@@ -138,7 +158,6 @@ export function App() {
     if (room()) closeProfile();
     if (room() || profileOpen()) closeSkills();
   });
-  const away = () => !!githubRoom() || (!isAcpWorkspace() && (!!room() || profileOpen() || skillsOpen()));
   // Round 15 (SPEC 31.1): an open artifact has the right side, in Chat and in Kode. In Kode the tool
   // panel steps aside while it is open and comes back when it closes.
   const artifactShown = () => !isAcpWorkspace() && !away() && !chatProjectPage() && !!artifactPanel();
@@ -246,6 +265,12 @@ export function App() {
         </div>
         <Show when={chatProjectPage() && !away() ? chatProjectPageId() : null} keyed>
           {(id) => <Suspense><ChatProjectPage project={app.chatProjects[id]} /></Suspense>}
+        </Show>
+        <Show when={isAcpWorkspace() && acpView() === "usage"}>
+          <AcpUsageView onClose={closeAcpView} onOpenSetup={() => openAcpSetup()} />
+        </Show>
+        <Show when={isAcpWorkspace() && acpView() === "setup"}>
+          <Suspense><AcpSetupWizard /></Suspense>
         </Show>
         <Show when={!isAcpWorkspace() && room()}>
           <Suspense><ArtifactsRoom /></Suspense>

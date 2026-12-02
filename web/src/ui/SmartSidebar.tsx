@@ -12,6 +12,8 @@ import { get } from "../lib/api";
 import { relativeTime } from "../lib/format";
 import { on } from "../lib/socket";
 import { app, listed, renameThread, report, scope, scopeOf, setSettingsOpen } from "../state/app";
+import { closeAcpView } from "../state/acp-views";
+import { groupByProjectId } from "../state/repo-groups";
 import { actions } from "../state/actions";
 import { applyDrop, beginDrag } from "../state/drag";
 import { gridFor } from "../state/grid";
@@ -33,6 +35,7 @@ import { ProjectGlyph } from "./ProjectGlyph";
 import { ChatProjectGlyph } from "./ChatProjectGlyph";
 import { afterPick } from "./Sidebar";
 import { threadMenuEntries } from "./ThreadMenu";
+import { AcpInboxRows, AcpInboxTriage } from "./AcpSidebarNav";
 
 const RECENT_MS = 3 * 24 * 3_600_000;
 const FILTER_KEY = "ad-smart-filter";
@@ -66,7 +69,7 @@ function state(thread: Thread): "waiting" | "running" | "error" | "new" | "idle"
   return s === "stopped" ? "idle" : s;
 }
 
-function ThreadCard(props: { thread: Thread; active: boolean; compact?: boolean; now: number; showProject?: boolean }) {
+function ThreadCard(props: { thread: Thread; active: boolean; compact?: boolean; now: number; showProject?: boolean; inbox?: boolean }) {
   const thread = () => props.thread;
   const project = createMemo(() => (thread().projectId ? app.projects[thread().projectId!] : undefined));
   const chatProject = () => props.showProject && thread().chatProjectId ? app.chatProjects[thread().chatProjectId!] : undefined;
@@ -89,6 +92,7 @@ function ThreadCard(props: { thread: Thread; active: boolean; compact?: boolean;
   });
 
   const open = () => {
+    closeAcpView();
     markSeen(thread().id);
     void openThread(thread());
     afterPick();
@@ -145,7 +149,7 @@ function ThreadCard(props: { thread: Thread; active: boolean; compact?: boolean;
       <Show when={!props.compact || props.showProject}>
         <div class="smart-card-top">
           <Show when={project()} fallback={<Show when={chatProject()} fallback={<IconChat size={13} />}>{(p) => <ChatProjectGlyph project={p()} size={13} />}</Show>}>
-            {(p) => <ProjectGlyph project={p()} size={13} />}
+            {(p) => <ProjectGlyph project={p()} fallbackProjectId={groupByProjectId().get(p().id)?.mainProjectId ?? undefined} size={13} />}
           </Show>
           <Show when={thread().pinned}><span class="smart-pin" title={t("Festet")}><IconPin size={12} /></span></Show>
           <span class="smart-project">{project()?.name ?? chatProject()?.name ?? (props.showProject && thread().mode === "code" ? t("Denne datamaskinen") : t("Chat"))}</span>
@@ -162,7 +166,7 @@ function ThreadCard(props: { thread: Thread; active: boolean; compact?: boolean;
         </Show>
         <span class="sidebar-spacer" />
         <Show when={acp()}>
-          <span class="thread-provider" role="img" aria-label={agentTitle()} title={agentTitle()}><AgentIcon driver={driver()} size={12} /></span>
+          <span class="thread-provider" role="img" aria-label={agentTitle()} title={agentTitle()}><AgentIcon driver={driver()} engineId={thread().engineId} size={12} /></span>
         </Show>
         <Show when={stat() && (stat()!.additions || stat()!.deletions)}>
           <span class="smart-diff" title={t("Linjer lagt til og fjernet i tråden")}><span class="add">+{stat()!.additions}</span> <span class="del">−{stat()!.deletions}</span></span>
@@ -170,6 +174,7 @@ function ThreadCard(props: { thread: Thread; active: boolean; compact?: boolean;
         <Show when={snoozed()}>
           <button type="button" class="btn btn-small smart-wake" onClick={() => setSnoozed(thread(), null)}>{t("Hent tilbake")}</button>
         </Show>
+        <Show when={props.inbox && acp() && !thread().archived}><AcpInboxTriage thread={thread()} /></Show>
         <span class="smart-state" data-state={state(thread())} title={STATE_LABEL[state(thread())]}>
           <Show when={state(thread()) === "waiting"}><IconWarn size={12} /></Show>
           <Show when={state(thread()) === "new"}><IconCheck size={12} /></Show>
@@ -282,7 +287,7 @@ export function SmartSidebar(props: { activeIds: ReadonlySet<string> }) {
   // Stopp alt in the top bar no longer seem to disagree.
   const waiting = createMemo(() => cards().filter((t) => waitingCount(t) > 0));
   const recent = createMemo(() => cards().filter((t) => !waitingCount(t)));
-  const renderCard = (thread: Thread) => <ThreadCard thread={thread} active={props.activeIds.has(thread.id)} now={now()} showProject={inbox()} />;
+  const renderCard = (thread: Thread) => <ThreadCard thread={thread} active={props.activeIds.has(thread.id)} now={now()} showProject={inbox()} inbox={inbox()} />;
 
   // One timer, for the next snooze that runs out, so the thread comes back by itself.
   createEffect(() => {
@@ -316,8 +321,10 @@ export function SmartSidebar(props: { activeIds: ReadonlySet<string> }) {
         >
           <IconFilter size={16} />
         </button></Show>
-        <NewThreadProjectButton class="icon-button" onPick={afterPick} />
-        <SidebarProjectsButton class="icon-button" onPick={afterPick} />
+        <Show when={!isAcpWorkspace()}>
+          <NewThreadProjectButton class="icon-button" onPick={afterPick} />
+          <SidebarProjectsButton class="icon-button" onPick={afterPick} />
+        </Show>
         <Show when={filterMenu()}>
           {(anchor) => (
             <ContextMenu
@@ -339,7 +346,11 @@ export function SmartSidebar(props: { activeIds: ReadonlySet<string> }) {
           }
         >
           <Show when={!inbox()} fallback={<div data-testid="sidebar-inbox">
-            <For each={shownInboxCards()} fallback={<div class="sidebar-empty">{t("Innboksen er tom")}</div>}>{renderCard}</For>
+            <Show when={isAcpWorkspace()} fallback={
+              <For each={shownInboxCards()} fallback={<div class="sidebar-empty">{t("Innboksen er tom")}</div>}>{renderCard}</For>
+            }>
+              <AcpInboxRows threads={shownInboxCards()} unread={unread()} renderThread={renderCard} />
+            </Show>
             <Show when={shownInboxCards().length < cards().length || allInboxCards()}>
               <button type="button" class="show-more" onClick={() => setAllInboxCards(!allInboxCards())}>{allInboxCards() ? t("Vis færre") : t("Vis flere ({count})", { count: cards().length - shownInboxCards().length })}</button>
             </Show>

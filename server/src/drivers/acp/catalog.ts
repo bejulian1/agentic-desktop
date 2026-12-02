@@ -21,6 +21,18 @@ export const BUILT_IN_ACP_ADAPTERS: readonly AcpAdapter[] = [
     inputIncludesCache: true, verifySession: false,
   },
   { id: "acp:opencode", name: "OpenCode", command: "opencode", args: ["acp"], authHint: "Configure a provider in OpenCode on this machine." },
+  {
+    id: "acp:cursor", name: "Cursor", command: "cursor-agent", fallbackCommands: ["agent"], args: ["acp"],
+    authHint: "Sign in with Cursor CLI on this machine.", verifySession: false,
+  },
+  {
+    id: "acp:copilot", name: "GitHub Copilot", command: "copilot", args: ["--acp"],
+    authHint: "Sign in with GitHub Copilot CLI on this machine.", verifySession: false,
+  },
+  {
+    id: "acp:kiro", name: "Kiro", command: "kiro-cli", args: ["acp"],
+    authHint: "Sign in with Kiro CLI on this machine.", verifySession: false,
+  },
 ];
 
 export class AcpCatalog {

@@ -1680,6 +1680,35 @@ export class Store {
     };
   }
 
+  // Keep usage in sequence order so copied and pre-period events can establish the next delta.
+  externalUsageData(now: number, failureSince: number) {
+    const externalThreads = `t.engine_id IS NOT NULL AND t.engine_id != 'direct'`;
+    const externalEvents = `FROM events e JOIN threads t ON t.id = e.thread_id WHERE ${externalThreads}`;
+    const events = <Kind extends "usage" | "user.received" | "run.finished">(kind: Kind, since: number) => {
+      const query = this.q(`SELECT e.thread_id, e.at, e.event ${externalEvents}
+        AND e.event LIKE '{"type":"${kind}"%' AND e.at >= ? AND e.at <= ? ORDER BY e.thread_id, e.seq`);
+      return (function* () {
+        const rows = query.iterate(since, now) as Iterable<{ thread_id: string; at: number; event: string }>;
+        for (const { thread_id, at, event } of rows) {
+          yield { threadId: thread_id, at, event: JSON.parse(event) as Extract<ThreadEvent, { type: Kind }> };
+        }
+      })();
+    };
+    return {
+      threads: this.q(`SELECT t.id, t.engine_id AS driverId FROM threads t WHERE ${externalThreads}`)
+        .all() as Array<{ id: string; driverId: string }>,
+      runs: (this.q(`SELECT r.id, r.thread_id, r.model_id, r.started_at, t.engine_id
+        FROM runs r JOIN threads t ON t.id = r.thread_id WHERE ${externalThreads} AND r.started_at <= ?`)
+        .all(now) as Array<{ id: string; thread_id: string; model_id: string; started_at: number; engine_id: string }>)
+        .map(({ id, thread_id, model_id, started_at, engine_id }) => ({
+          id, threadId: thread_id, driverId: engine_id, modelId: model_id === engine_id ? null : model_id, startedAt: started_at,
+        })),
+      usage: events("usage", Number.MIN_SAFE_INTEGER),
+      received: events("user.received", Number.MIN_SAFE_INTEGER),
+      finished: events("run.finished", failureSince),
+    };
+  }
+
   // Bruk (ACP / Pi): tokens, sessions and API-equivalent value of the external agents. A fork
   // copies its source's events with the source's run IDs, so only events whose run belongs to the
   // same thread count. Each usage event holds the thread's running total; older events without the

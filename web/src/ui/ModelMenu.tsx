@@ -4,7 +4,7 @@ import { t } from "../lib/i18n";
 import { app, modelDisplayName, modelFor } from "../state/app";
 import { IconCheck, IconCpu, IconSearch, IconSliders } from "./icons";
 import { driverStatus, drivers, driverUsable, setupStep } from "../state/workspace-kind";
-import { brandFromModel, ProviderIcon, providerBrand } from "./ProviderIcon";
+import { brandFromDriver, ProviderIcon, providerBrand } from "./ProviderIcon";
 
 const FAVORITES_KEY = "ad-favorite-models";
 
@@ -223,8 +223,8 @@ export function ModelMenu(props: {
   );
 }
 
-export function AgentIcon(props: { driver?: DriverListing; size?: number }) {
-  const brand = () => brandFromModel({ name: props.driver?.name });
+export function AgentIcon(props: { driver?: DriverListing; engineId?: string; size?: number }) {
+  const brand = () => brandFromDriver(props.driver ?? props.engineId);
   return <Show when={brand()} fallback={<IconCpu size={props.size ?? 16} />}>
     {(value) => <ProviderIcon brand={value()} size={props.size ?? 16} decorative />}
   </Show>;
