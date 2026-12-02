@@ -1,1 +1,12 @@
-/* Styles for ACP sidebar row metadata (T11). */
+.acp-row-status {
+  flex: none;
+  padding-inline: 5px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.acp-row-status[data-kind="running"] { background: var(--accent-soft); }
+.acp-row-status[data-kind="waiting"] { background: var(--warn-soft); }
+.acp-row-status[data-kind="error"] { background: var(--danger-soft); }
