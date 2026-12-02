@@ -33,7 +33,8 @@ import "../styles/queue.css";
 import { Popover } from "./Popover";
 import { PermissionChoices } from "./PermissionPicker";
 import { AcpModelMenu, AgentIcon, ModelMenu } from "./ModelMenu";
-import { driverFor, driverUsable, externalModelLabel, isAcpWorkspace, openDriverSetup, preferredExternal, selectExternal, setupStep, threadWorkspaceKind } from "../state/workspace-kind";
+import { clearDraftExternal, draftExternalFor, driverFor, driverUsable, externalModelLabel, isAcpWorkspace, openDriverSetup, selectDraftExternal, setupStep, threadWorkspaceKind } from "../state/workspace-kind";
+import { ComposerFavorites } from "./ComposerFavorites";
 import { ProviderIcon, providerBrand } from "./ProviderIcon";
 import "../styles/permissions.css";
 import "../styles/composer-t3.css";
@@ -599,7 +600,7 @@ export function Composer(props: {
     return id ? app.threads[id] : undefined;
   });
   const acp = () => thread() ? threadWorkspaceKind(thread()!) === "acp" : isAcpWorkspace();
-  const engineId = () => thread()?.engineId ?? (acp() ? preferredExternal()?.engineId : undefined);
+  const engineId = () => thread()?.engineId ?? (acp() ? draftExternal()?.engineId : undefined);
   const agentSession = createMemo(() => acpSession(props.threadId()));
   const agentCommands = () => agentSession()?.commands ?? agentCommandCache().get(engineId() ?? "")?.commands ?? [];
   createEffect(() => {
@@ -639,6 +640,17 @@ export function Composer(props: {
   const enterNewline = () => app.settings.enterKey === "newline";
   const sendKeys = () => (enterNewline() ? "Mod+Enter" : "Enter");
   const project = createMemo(() => (props.projectId ? app.projects[props.projectId] : undefined));
+  // A new agent thread starts with the user's pick for this draft, else the project's own agent and
+  // model (Innstillinger → Prosjekter), else the last agent used.
+  const draftExternal = createMemo(() => draftExternalFor(props.paneKey, project()));
+  // Another agent for the draft (a pick in the hero, or another project's default): the effort and
+  // plan chosen for the previous agent no longer apply.
+  createEffect(on(() => (acp() && !props.threadId() ? draftExternal()?.engineId : undefined), (next, before) => {
+    if (next && before && next !== before) {
+      setDraftReasoning(undefined);
+      setDraftPlan(false);
+    }
+  }, { defer: true }));
   // Round 12 (SPEC 26.1): the folder is gone. The thread can be read, but nothing is sent until the
   // folder is chosen again (the line above the field); then it opens again by itself.
   const locked = () => !!project()?.folderMissing;
@@ -652,7 +664,7 @@ export function Composer(props: {
       const pending = pendingModelSelection(id);
       return pending ? pending.modelId : thread()?.modelId ?? null;
     }
-    return acp() ? preferredExternal()?.modelId ?? null : draftModel() ?? (kode() ? project()?.defaultModelId ?? null : null);
+    return acp() ? draftExternal()?.modelId ?? null : draftModel() ?? (kode() ? project()?.defaultModelId ?? null : null);
   });
   const chooseSingleModel = (id: string) => {
     const current = props.threadId();
@@ -1641,7 +1653,10 @@ export function Composer(props: {
       const planMode = code && draftPlan();
       const chosen = draftPersonality();
       const tools = chatTools.draft();
-      const created = await createThreadFor(projectId, acp() ? modelId() : selectedModel, { code, chatProjectId, planMode, engineId: acp() ? engineId() : undefined, draftPaneKey: props.paneKey });
+      const draftPane = props.paneKey;
+      const created = await createThreadFor(projectId, acp() ? modelId() : selectedModel, { code, chatProjectId, planMode, engineId: acp() ? engineId() : undefined, draftPaneKey: draftPane });
+      // The pane's next draft starts from the project's default again.
+      clearDraftExternal(draftPane);
       if (reasoning !== undefined) await patch(`/api/threads/${created.id}`, { reasoning }).catch(report);
       if (chosen && !projectId && !chatProjectId) await patch(`/api/threads/${created.id}`, { personality: chosen }).catch(report);
       if (tools && !code) await patch(`/api/threads/${created.id}`, { chatTools: tools }).catch(report);
@@ -1917,6 +1932,28 @@ export function Composer(props: {
     modelButton.focus({ preventScroll: true });
     comparison.clear();
     chooseSingleModel(id);
+  };
+  // The model menu and the favourite chips pick a model the same way. Shift adds it to a comparison.
+  const pickModel = (id: string, shift: boolean, close = true) => {
+    if (shift && allowCompare()) return comparison.toggle(id);
+    if (close) return setModel(id);
+    comparison.clear();
+    chooseSingleModel(id);
+  };
+  const pickExternal = (engine: string, model: string | null, close: boolean) => {
+    const id = props.threadId();
+    if (id) {
+      if (model !== modelId() && chosenEffort() !== null) setEffort(null);
+      selectThreadModel(id, model);
+    } else {
+      if (engine !== engineId() || model !== modelId()) setDraftReasoning(undefined);
+      if (engine !== engineId()) setDraftPlan(false);
+      selectDraftExternal(props.paneKey, props.projectId, { engineId: engine, modelId: model });
+    }
+    if (close) {
+      setModelOpen(false);
+      modelButton.focus({ preventScroll: true });
+    }
   };
 
   onMount(() => {
@@ -2414,6 +2451,16 @@ export function Composer(props: {
             void addTextFiles(files);
           }}
         />
+        <ComposerFavorites
+          acp={acp()}
+          fixedEngine={acp() && thread() ? thread()!.engineId : undefined}
+          chosen={comparing() ? comparison.ids() : [modelFor(modelId() ?? app.settings.defaultModelId)?.id ?? ""]}
+          engineId={engineId()}
+          modelId={modelId()}
+          disabled={locked()}
+          onPickModel={(id, shift) => pickModel(id, shift, false)}
+          onPickExternal={(engine, model) => pickExternal(engine, model, false)}
+        />
         <div class="composer-foot">
           {/* v1.4.1, Romslig (T3-stil): a paperclip that opens the file picker at once. Images and
               text files go the same way as a drop; folders and commands are still @ and /. */}
@@ -2519,27 +2566,13 @@ export function Composer(props: {
                 chosen={modelId() ?? app.settings.defaultModelId}
                 comparing={comparison.ids()}
                 allowCompare={allowCompare()}
-                onPick={(id, shift) => shift && allowCompare() ? comparison.toggle(id) : setModel(id)}
+                onPick={pickModel}
                 onManage={() => { setModelOpen(false); setSettingsOpen("models"); }}
               >{modelControls()}</ModelMenu>
             }>
               <AcpModelMenu engineId={engineId()} modelId={modelId()} fixedEngine={!!thread()} onManage={manageAgents}
                 onSetup={(id, step) => { setModelOpen(false); openDriverSetup(id, step); }}
-                onPick={(engine, model, close) => {
-                  const id = props.threadId();
-                  if (id) {
-                    if (model !== modelId() && chosenEffort() !== null) setEffort(null);
-                    selectThreadModel(id, model);
-                  } else {
-                    if (engine !== engineId() || model !== modelId()) setDraftReasoning(undefined);
-                    if (engine !== engineId()) setDraftPlan(false);
-                    selectExternal({ engineId: engine, modelId: model });
-                  }
-                  if (close) {
-                    setModelOpen(false);
-                    modelButton.focus({ preventScroll: true });
-                  }
-                }}>{modelControls()}</AcpModelMenu>
+                onPick={pickExternal}>{modelControls()}</AcpModelMenu>
             </Show>
           </Popover>
           <Show when={acp() && props.threadId()} keyed>{(id) => <AcpModeChip threadId={id} planMode={panelPlan()} />}</Show>

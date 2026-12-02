@@ -10,7 +10,7 @@ import { app, listed, report, setFolderPickerOpen, sortedProjects } from "../sta
 import { openThread } from "../state/navigate";
 import { openProjectPicker } from "../state/project-picker";
 import { groupByProjectId } from "../state/repo-groups";
-import { driverEnabled, driverFor, drivers, preferredExternal, readyDrivers, selectExternal, threadWorkspaceKind } from "../state/workspace-kind";
+import { draftExternalFor, driverEnabled, driverFor, drivers, readyDrivers, selectDraftExternal, threadWorkspaceKind } from "../state/workspace-kind";
 import { IconBranch, IconFolder, IconLaptop, IconSettings, IconWorktree } from "./icons";
 import { AgentIcon } from "./ModelMenu";
 import { IconFolderPlus } from "./nav-icons";
@@ -20,7 +20,8 @@ import "../styles/acp-draft.css";
 export function AcpDraftHero(props: { project?: Project; paneKey: string; onPick: (text: string) => void }) {
   const branchHintId = createUniqueId();
   const existing = () => app.threads[props.paneKey];
-  const activeEngineId = () => existing()?.engineId ?? preferredExternal()?.engineId;
+  // The same choice as the composer below: the pick for this draft, else the project's own agent.
+  const activeEngineId = () => existing()?.engineId ?? draftExternalFor(props.paneKey, props.project)?.engineId;
   const activeAgentName = () => driverFor(activeEngineId())?.name ?? t("agenten");
   const environment = () => draftEnvironment(props.paneKey);
   const branch = () => {
@@ -100,7 +101,7 @@ export function AcpDraftHero(props: { project?: Project; paneKey: string; onPick
                   return (
                     <Show when={status().action} fallback={
                       <button type="button" class="acp-draft-chip" aria-pressed={driver.id === activeEngineId()}
-                        onClick={() => selectExternal({ engineId: driver.id, modelId: null })}>
+                        onClick={() => selectDraftExternal(props.paneKey, props.project?.id, { engineId: driver.id, modelId: null })}>
                         {chip()}
                       </button>
                     }>

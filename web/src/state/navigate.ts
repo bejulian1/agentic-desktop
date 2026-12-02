@@ -10,7 +10,7 @@ import { loadModel, peekModel } from "./thread-model";
 import { markSeen } from "./home";
 import { beginNavigation, currentNavigationGeneration, showChatProjectPage } from "./nav";
 import { focusDetachedWindow } from "./windows";
-import { chooseWorkspace, isAcpWorkspace, preferredExternal, threadInWorkspace, threadWorkspaceKind } from "./workspace-kind";
+import { chooseWorkspace, isAcpWorkspace, preferredExternalForProject, threadInWorkspace, threadWorkspaceKind } from "./workspace-kind";
 import { t } from "../lib/i18n";
 import { clearDraftEnvironment, draftEnvironment, prepareDraftWorktree } from "./acp-draft";
 
@@ -100,7 +100,7 @@ export async function newThreadIn(projectId: string | null, code = false, chatPr
 
 export async function createThreadFor(projectId: string | null, modelId: string | null, options: { draftPaneKey?: string; code?: boolean; engineId?: string; planMode?: boolean; chatProjectId?: string | null; sideOf?: string; chatTools?: Thread["chatTools"]; title?: string } = {}): Promise<Thread> {
   const acp = options.engineId ? options.engineId !== "direct" : isAcpWorkspace();
-  const selected = acp && !options.engineId ? preferredExternal() : undefined;
+  const selected = acp && !options.engineId ? preferredExternalForProject(projectId ? app.projects[projectId] : undefined) : undefined;
   const engineId = options.engineId ?? selected?.engineId;
   if (acp && !projectId) throw new Error(t("Velg et prosjekt for å starte en agenttråd."));
   if (acp && !engineId) throw new Error(t("Sett opp agenter i Innstillinger"));
