@@ -1310,6 +1310,8 @@ export class Runner {
   private async checkpoint(active: ActiveRun, phase: "before" | "after"): Promise<boolean> {
     const { checkpointPath, threadId, turnId } = active;
     if (!checkpointPath) return false;
+    const engineId = this.store.thread(threadId)?.engineId;
+    if (engineId && engineId !== "direct" && this.store.settings().acpCaptureCheckpoints === false) return false;
     try {
       const checkpoint = await captureCheckpoint(checkpointPath, threadId, turnId, undefined, phase);
       if (!checkpoint) return false;

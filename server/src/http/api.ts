@@ -856,7 +856,9 @@ export class Api {
       const chatProjectId: string | null = body.chatProjectId ?? null;
       if (chatProjectId && (mode !== "chat" || projectId || !store.chatProject(chatProjectId))) throw new HttpError(400, "Fant ikke Chat-prosjektet");
       const side = typeof body.sideOf === "string" ? this.thread(body.sideOf) : undefined;
-      const engineId = body.engineId ?? side?.engineId ?? "direct";
+      const preferred = store.settings().workspaceKind === "acp" && mode === "code"
+        ? this.deps.drivers.defaultExternalDriverId(store.settings()) : undefined;
+      const engineId = body.engineId ?? side?.engineId ?? preferred ?? "direct";
       if (typeof engineId !== "string" || !this.deps.drivers.get(engineId)) throw new HttpError(400, "Ukjent leverandør");
       if (engineId !== "direct" && mode !== "code") throw new HttpError(400, "Ugyldig modus");
       if (engineId === "direct" ? body.modelId && !store.model(body.modelId) : body.modelId != null && typeof body.modelId !== "string") throw new HttpError(400, "Fant ikke modellen");

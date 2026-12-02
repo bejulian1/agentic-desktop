@@ -1,4 +1,4 @@
-import type { CustomAcpAgentConfig, DriverListing, DriverSetupStage, ExternalUsageRange, Settings, Thread } from "../../../shared/protocol.ts";
+import type { AcpDriverOverride, CustomAcpAgentConfig, DriverListing, DriverSetupStage, ExternalUsageRange, Settings, Thread } from "../../../shared/protocol.ts";
 import { listCheckpoints } from "../agent/checkpoints.ts";
 import type { ApiDeps, RouteHandler } from "./api.ts";
 import { HttpError } from "../errors.ts";
@@ -9,6 +9,8 @@ const STAGES: readonly DriverSetupStage[] = ["cli", "auth", "ready"];
 const RANGES: readonly ExternalUsageRange[] = ["today", "7d", "30d", "all"];
 
 export function driverRoutes(route: Route, { drivers, driverSetup, store, runner, publish, settingsChanged }: ApiDeps & { settingsChanged: () => void }, thread: (id: string) => Thread): void {
+  drivers.configureRuntimeSettings(() => store.settings());
+  route("POST", "/api/drivers/close-idle", async () => ({ closed: await drivers.closeIdleProcesses() }));
   route("GET", "/api/drivers", () => drivers.listings());
   route("POST", "/api/drivers/discover", async () => {
     const available = await drivers.discoverAll({ force: true });
@@ -81,10 +83,39 @@ export function workspaceSettings(body: Record<string, unknown>): Partial<Settin
     if (body.workspaceKind !== "api" && body.workspaceKind !== "acp" && body.workspaceKind !== null) throw new HttpError(400, "Ugyldig modus");
     patch.workspaceKind = body.workspaceKind ?? "api";
   }
-  for (const field of ["workspaceChosen", "showStartScreenOnLaunch"] as const) {
+  for (const field of ["workspaceChosen", "showStartScreenOnLaunch", "acpAutoResumeSessions", "acpCaptureCheckpoints", "acpForwardMcpDefault"] as const) {
     if (body[field] === undefined) continue;
     if (typeof body[field] !== "boolean") throw new HttpError(400, "Bruk true/false.");
     patch[field] = body[field];
+  }
+  if (body.acpDefaultDriverId !== undefined) {
+    if (body.acpDefaultDriverId !== null && (!id(body.acpDefaultDriverId) || body.acpDefaultDriverId === "direct")) throw new HttpError(400, "Ugyldig standardagent.");
+    patch.acpDefaultDriverId = body.acpDefaultDriverId as string | null;
+  }
+  if (body.acpDriverOverrides !== undefined) {
+    if (!record(body.acpDriverOverrides) || Object.keys(body.acpDriverOverrides).length > MAX_AGENTS) throw new HttpError(400, "Ugyldige agentoverstyringer.");
+    const overrides: Record<string, AcpDriverOverride> = {};
+    for (const [driverId, value] of Object.entries(body.acpDriverOverrides)) {
+      if (!id(driverId) || driverId === "direct" || !record(value)) throw new HttpError(400, "Ugyldig agentoverstyring.");
+      const { command, extraArgs, extraEnv, defaultModel, idleTimeoutMin, forwardMcp } = value;
+      if ((command !== undefined && (!string(command, 4096) || !command.trim())) ||
+        (defaultModel !== undefined && (!string(defaultModel, 512) || !defaultModel.trim())) ||
+        (extraArgs !== undefined && (!Array.isArray(extraArgs) || extraArgs.length > 20 || !extraArgs.every((arg) => string(arg, 4096)))) ||
+        (extraEnv !== undefined && (!record(extraEnv) || Object.keys(extraEnv).length > 20 || Object.entries(extraEnv).some(([key, val]) =>
+          !/^[a-zA-Z_][a-zA-Z0-9_]{0,255}$/.test(key) || !string(val, 32_768)))) ||
+        (idleTimeoutMin !== undefined && (typeof idleTimeoutMin !== "number" || !Number.isFinite(idleTimeoutMin))) ||
+        (forwardMcp !== undefined && typeof forwardMcp !== "boolean")) throw new HttpError(400, "Ugyldig agentoverstyring.");
+      // Keep driver IDs as own properties, including names inherited by ordinary objects.
+      Object.defineProperty(overrides, driverId, { enumerable: true, configurable: true, writable: true, value: {
+        ...(command !== undefined && { command: command.trim() }),
+        ...(defaultModel !== undefined && { defaultModel: defaultModel.trim() }),
+        ...(extraArgs !== undefined && { extraArgs: [...extraArgs as string[]] }),
+        ...(extraEnv !== undefined && { extraEnv: { ...extraEnv as Record<string, string> } }),
+        ...(idleTimeoutMin !== undefined && { idleTimeoutMin: Math.max(1, Math.min(120, idleTimeoutMin as number)) }),
+        ...(forwardMcp !== undefined && { forwardMcp }),
+      } });
+    }
+    patch.acpDriverOverrides = overrides;
   }
   if (body.enabledExternalDrivers !== undefined) {
     if (!Array.isArray(body.enabledExternalDrivers) || body.enabledExternalDrivers.length > MAX_ITEMS || !body.enabledExternalDrivers.every(id)) throw new HttpError(400, "Ugyldig verdi.");

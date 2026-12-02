@@ -4,7 +4,7 @@ import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import type { DriverAvailability, DriverCapabilities, DriverModelInfo } from "../../../../shared/protocol.ts";
+import type { DriverAvailability, DriverCapabilities, DriverModelInfo, Settings } from "../../../../shared/protocol.ts";
 import { renderTranscript } from "../../agent/context.ts";
 import type { EnvScrub } from "../../env.ts";
 import { sanitizedChildEnv } from "../../rpc/jsonrpc-stdio.ts";
@@ -12,6 +12,7 @@ import { managedHarnessFile } from "../../updates/npm-harness.ts";
 import type { AgentDriver, DriverEventSink, DriverPrompt, DriverTurnRequest, DriverTurnResult, DriverVerification } from "../types.ts";
 import { PiRpcClient, model, record, type PiRecord } from "./client.ts";
 import { dialogId } from "./extension-ui.ts";
+import { externalIdleTimeout, externalRuntimeSettings, type ExternalRuntimeSettings } from "../acp/runtime-settings.ts";
 import { PiTurn } from "./turn.ts";
 
 const exec = promisify(execFile);
@@ -38,6 +39,7 @@ interface Session {
   turn?: PiTurn;
   idle?: ReturnType<typeof setTimeout>;
   closing?: Promise<void>;
+  processKey: string;
 }
 
 /**
@@ -91,6 +93,10 @@ export class PiAgentDriver implements AgentDriver {
   private readonly sessions = new Map<string, Session>();
   private readonly running = new Set<string>();
   private closing?: Promise<void>;
+  private runtimeSettings?: () => Settings;
+
+  configureRuntimeSettings(settings: () => Settings): void { this.runtimeSettings = settings; }
+  private runtime(): ExternalRuntimeSettings { return externalRuntimeSettings(this.runtimeSettings?.(), this.id); }
 
   constructor(options: PiAgentDriverOptions = {}) {
     this.options = options;
@@ -149,6 +155,9 @@ export class PiAgentDriver implements AgentDriver {
 
   async startTurn(request: DriverTurnRequest, sink: DriverEventSink, signal: AbortSignal): Promise<DriverTurnResult> {
     signal.throwIfAborted();
+    const runtime = this.runtime();
+    request = { ...request, modelId: request.modelId ?? runtime.override.defaultModel ?? null,
+      externalSessionId: runtime.autoResume ? request.externalSessionId : null };
     const { threadId } = request;
     if (this.closing) throw new Error("Pi driver is closed");
     if (this.running.has(threadId)) throw new Error("Pi already has an active turn in this thread");
@@ -159,7 +168,7 @@ export class PiAgentDriver implements AgentDriver {
     signal.addEventListener("abort", stop, { once: true });
     try {
       if (session && (session.closing || session.client.signal.aborted || session.cwd !== request.cwd ||
-        session.externalId !== request.externalSessionId)) {
+        session.externalId !== request.externalSessionId || session.processKey !== runtime.processKey || !runtime.autoResume)) {
         await this.closeSession(threadId);
         session = undefined;
       }
@@ -167,7 +176,7 @@ export class PiAgentDriver implements AgentDriver {
       if (this.closing) throw new Error("Pi driver is closed");
 
       const fresh = !session;
-      session ??= this.openSession(request);
+      session ??= this.openSession(request, runtime);
       clearTimeout(session.idle);
       const { client } = session;
       const turn = new PiTurn(client, sink);
@@ -208,7 +217,7 @@ export class PiAgentDriver implements AgentDriver {
           session.turn?.closeDialogs();
           if (keepSession) {
             session.turn = undefined;
-            session.idle = setTimeout(() => { void this.closeSession(threadId); }, this.options.idleTtlMs ?? IDLE_TTL_MS);
+            session.idle = setTimeout(() => { void this.closeSession(threadId); }, externalIdleTimeout(runtime, this.options.idleTtlMs ?? IDLE_TTL_MS));
             session.idle.unref();
           } else {
             await this.closeSession(threadId);
@@ -244,8 +253,13 @@ export class PiAgentDriver implements AgentDriver {
 
   /** Closes the Pi processes between turns, so the next turn runs an updated Pi. */
   async closeIdleSessions(): Promise<void> {
-    await Promise.all([...this.sessions].filter(([threadId, session]) => !session.turn && !this.running.has(threadId))
-      .map(([threadId]) => this.closeSession(threadId)));
+    await this.closeIdleProcesses();
+  }
+
+  async closeIdleProcesses(): Promise<number> {
+    const idle = [...this.sessions].filter(([threadId, session]) => !session.turn && !session.closing && !this.running.has(threadId));
+    await Promise.all(idle.map(([threadId]) => this.closeSession(threadId)));
+    return idle.length;
   }
 
   /**
@@ -287,9 +301,9 @@ export class PiAgentDriver implements AgentDriver {
 
   close(): Promise<void> { return this.closeAll(); }
 
-  private openSession(request: DriverTurnRequest): Session {
+  private openSession(request: DriverTurnRequest, runtime: ExternalRuntimeSettings): Session {
     const externalId = resumable(request.externalSessionId, request.cwd);
-    const options = this.processOptions();
+    const options = this.processOptions(runtime);
     const args = [...options.args, "--mode", "rpc", ...(externalId ? ["--session", externalId] : [])];
     const client = new PiRpcClient({
       ...options, args, cwd: request.cwd, timeoutMs: this.options.commandTimeoutMs,
@@ -309,13 +323,13 @@ export class PiAgentDriver implements AgentDriver {
         }
       },
     });
-    const session: Session = { client, cwd: request.cwd, externalId };
+    const session: Session = { client, cwd: request.cwd, externalId, processKey: runtime.processKey };
     this.sessions.set(request.threadId, session);
     return session;
   }
 
-  private processOptions() {
-    const command = this.options.command ?? (process.env.AD_PI_COMMAND || this.managedCommand() || "pi");
+  private processOptions(runtime = this.runtime()) {
+    const command = runtime.override.command ?? this.options.command ?? (process.env.AD_PI_COMMAND || this.managedCommand() || "pi");
     let args = this.options.args;
     if (!args && process.env.AD_PI_ARGS) {
       const parsed: unknown = JSON.parse(process.env.AD_PI_ARGS);
@@ -324,7 +338,8 @@ export class PiAgentDriver implements AgentDriver {
       }
       args = parsed;
     }
-    return { command, args: args ?? [], env: this.options.env, scrub: this.options.scrub?.() };
+    return { command, args: [...args ?? [], ...runtime.override.extraArgs ?? []],
+      env: { ...this.options.env, ...runtime.override.extraEnv }, scrub: this.options.scrub?.() };
   }
 
   private managedCommand(): string | undefined {

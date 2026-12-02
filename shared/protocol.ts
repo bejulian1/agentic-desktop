@@ -613,6 +613,16 @@ export function modelAllowsTools(model?: Pick<ModelConfig, "supportsTools">, loc
 
 export const AUTO_SETTLE_HOURS = [24, 72, 168, 336, 720] as const;
 
+/** Overrides apply to the next external-agent turn; omitted values keep the driver's defaults. */
+export interface AcpDriverOverride {
+  command?: string;
+  extraArgs?: string[];
+  extraEnv?: Record<string, string>;
+  defaultModel?: string;
+  idleTimeoutMin?: number;
+  forwardMcp?: boolean;
+}
+
 export interface Settings {
   /** Legacy settings select the Direct API workspace. */
   workspaceKind?: WorkspaceKind;
@@ -620,6 +630,11 @@ export interface Settings {
   showStartScreenOnLaunch?: boolean;
   enabledExternalDrivers?: string[];
   customAcpAgents?: CustomAcpAgentConfig[];
+  acpDefaultDriverId?: string | null;
+  acpDriverOverrides?: Record<string, AcpDriverOverride>;
+  acpAutoResumeSessions?: boolean; // default true
+  acpCaptureCheckpoints?: boolean; // default true; external-agent turns only
+  acpForwardMcpDefault?: boolean; // default true; agents with MCP forwarding support
   checkUpdatesOnStartup?: boolean; // opt-in
   githubAuth?: "gh" | "token" | null;
   agentGitHubAccess?: "off" | "read" | "read-write";
