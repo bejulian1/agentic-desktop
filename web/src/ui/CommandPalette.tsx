@@ -15,6 +15,7 @@ import { on } from "../lib/socket";
 import { gitInfo } from "../state/home";
 import { threadState, STATE_LABEL } from "../state/thread-status";
 import { threadSlashActions } from "./slash-thread";
+import { acpPaletteItems } from "./command-palette-acp";
 import { confirmDialog } from "./dialogs";
 import { ScriptIcon } from "./project-script-icons";
 import { actions, focusedThread } from "../state/actions";
@@ -59,7 +60,7 @@ interface Section {
 type Icon = (p: { size?: number }) => JSX.Element;
 const icon = (I: Icon) => () => <I size={15} />;
 
-interface ActionDef {
+export interface ActionDef {
   id: string;
   workspace?: boolean;
   label: string;
@@ -75,6 +76,7 @@ const hasListedThread = () => listed(focusedThread());
 
 const ACTIONS = (): ActionDef[] => [
   { id: "thread.new", label: t("Ny tråd"), icon: IconCompose, keys: "thread.new", quick: true, run: actions.newThread },
+  ...acpPaletteItems({ thread: focusedThread(), project: currentProject() }),
   { id: "workspace.start", workspace: true, label: t("Åpne startskjerm"), icon: IconCode, run: () => openWorkspaceStart() },
   { id: "workspace.acp", workspace: true, label: t("Bytt til ACP & Pi"), icon: IconCode, when: () => !isAcpWorkspace(), run: () => chooseWorkspace("acp") },
   { id: "workspace.api", workspace: true, label: t("Bytt til Direkte API"), icon: IconChat, when: isAcpWorkspace, run: () => chooseWorkspace("api") },
