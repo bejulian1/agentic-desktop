@@ -136,6 +136,10 @@
 .turn-checkpoints li time, .turn-checkpoints li .muted { display: block; overflow-wrap: anywhere; }
 .turn-checkpoints li .btn { flex: none; }
 
+/* Over a narrow sidebar the machine's name gives way, so search and notifications stay in the
+   sidebar's column instead of running in over the thread's name. */
+.app.sidebar-open .topbar-sidebar-tools:not(:empty):has(.workspace-sidebar-host) { flex: 0 1 auto; min-width: 0; }
+
 .workspace-sidebar-host {
   min-width: 0;
   margin-inline-end: auto;

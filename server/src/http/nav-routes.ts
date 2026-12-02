@@ -9,7 +9,7 @@ import { COMPACT_AT, estimateTokens } from "../agent/context.ts";
 import { REPO_ROOT } from "../config.ts";
 import { HttpError } from "../errors.ts";
 import { defaultDownloadDir } from "../downloads.ts";
-import { findFavicon, MAX_FAVICON_BYTES } from "../favicon.ts";
+import { findProjectFavicon, MAX_FAVICON_BYTES } from "../favicon.ts";
 import { readProjectIcon, removeProjectIcon, saveProjectIcon } from "../project-icons.ts";
 import { chromeConfigHome, listChromeProfiles, previewChromeImport, readImported, removeImported, runChromeImport } from "../chrome-import.ts";
 import { DEFAULT_CONTEXT_WINDOW } from "../providers/presets.ts";
@@ -83,7 +83,7 @@ export function navRoutes(route: Route, deps: ApiDeps, h: { project: (id: string
   route("GET", "/api/favicons", () => {
     const out: Record<string, number> = {};
     for (const project of store.projects()) {
-      const found = findFavicon(project.path);
+      const found = findProjectFavicon(project.path);
       if (found) out[project.id] = found.mtimeMs;
     }
     return out;
@@ -91,7 +91,7 @@ export function navRoutes(route: Route, deps: ApiDeps, h: { project: (id: string
 
   // Served for an <img> only: its own type, no sniffing, and a policy that lets an SVG run nothing.
   route("GET", "/api/projects/:id/favicon", ({ params, res }) => {
-    const found = findFavicon(h.project(params.id).path);
+    const found = findProjectFavicon(h.project(params.id).path);
     if (!found) throw new HttpError(404, "Prosjektet har ikke noe favicon");
     const bytes = readFileSync(found.file);
     if (bytes.length > MAX_FAVICON_BYTES) throw new HttpError(404, "Faviconet er for stort");

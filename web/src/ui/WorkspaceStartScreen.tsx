@@ -1,9 +1,16 @@
-import { createSignal, For, Show } from "solid-js";
-import type { WorkspaceKind } from "../../../shared/protocol";
+import { createMemo, createSignal, For, Show } from "solid-js";
+import type { DriverListing, WorkspaceKind } from "../../../shared/protocol";
 import { t } from "../lib/i18n";
 import { app } from "../state/app";
-import { chooseWorkspace, drivers, driverStatus, saveWorkspaceSettings, switchingWorkspace, workspaceKind } from "../state/workspace-kind";
+import { chooseWorkspace, drivers, driverReady, driverStatus, saveWorkspaceSettings, switchingWorkspace, workspaceKind } from "../state/workspace-kind";
 import { IconCode, IconTerminal } from "./icons";
+import { AgentIcon } from "./ModelMenu";
+
+function driverPriority(driver: DriverListing): number {
+  if (driverReady(driver)) return 0;
+  if (driver.availability?.installed) return 1;
+  return 2;
+}
 
 // dismiss: the screen stands alone over a workspace that is already in use, so it names the current
 // one and can be left without choosing. Without it the cards are a step in the first-run welcome.
@@ -40,6 +47,7 @@ export function WorkspaceStartScreen(props: { dismiss?: () => void; disabled?: b
     });
   };
   const busy = () => switchingWorkspace() || saving() > 0 || props.disabled;
+  const shownDrivers = createMemo(() => [...drivers()].sort((a, b) => driverPriority(a) - driverPriority(b)).slice(0, 5));
   const current = (kind: WorkspaceKind) => !!props.dismiss && workspaceKind() === kind;
   const active = (kind: WorkspaceKind) => <Show when={current(kind)}><span class="pill pill-accent">{t("Aktiv")}</span></Show>;
   return (
@@ -55,10 +63,10 @@ export function WorkspaceStartScreen(props: { dismiss?: () => void; disabled?: b
           <div class="workspace-card-top"><span class="welcome-mark"><IconTerminal size={22} /></span>{active("acp")}</div>
           <header><h2>{t("Agent-kontrollplan (ACP & Pi)")}</h2><p>{t("Offisielle CLI- og ACP-agenter")}</p></header>
           <p class="workspace-description">{t("Jobb med Claude Code, Codex, Gemini CLI, OpenCode og Pi med innloggingen i hver agent. Administrer agentene i egne innstillinger.")}</p>
-          <Show when={drivers().length} fallback={<p class="workspace-driver-status" role="status">{t("Ingen eksterne agenter funnet.")}</p>}>
+          <Show when={shownDrivers().length} fallback={<p class="workspace-driver-status" role="status">{t("Ingen eksterne agenter funnet.")}</p>}>
             <ul class="workspace-driver-status" aria-live="polite">
-              <For each={drivers().slice(0, 5)}>{(driver) =>
-                <li data-state={driver.availability?.authState}><strong>{driver.name}</strong><span>{driverStatus(driver)}</span></li>
+              <For each={shownDrivers()}>{(driver) =>
+                <li data-state={driver.availability?.authState}><AgentIcon driver={driver} size={14} /><strong>{driver.name}</strong><span>{driverStatus(driver)}</span></li>
               }</For>
             </ul>
           </Show>

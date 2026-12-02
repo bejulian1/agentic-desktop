@@ -1,0 +1,424 @@
+.usage-meter-view {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  container-type: inline-size;
+  background: var(--bg);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-meter-body {
+  max-width: 76rem;
+  margin-inline: auto;
+  padding: var(--space-6) clamp(var(--space-4), 4cqi, var(--space-10)) var(--space-12);
+}
+
+.usage-meter-header, .usage-meter-content {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.usage-meter-header { margin-bottom: var(--space-6); }
+
+.usage-meter-view :is(h1, h2, h3, p) { margin: 0; }
+
+.usage-meter-heading h1 {
+  font-size: clamp(1.55rem, 3.2cqi, 2rem);
+  line-height: 1.2;
+  font-weight: 650;
+}
+
+.usage-meter-heading p { margin-top: var(--space-2); }
+
+.usage-meter-heading,
+.usage-meter-section-head,
+.usage-meter-provider-head,
+.usage-meter-provider-name,
+.usage-meter-window-row,
+.usage-meter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.usage-meter-heading,
+.usage-meter-section-head,
+.usage-meter-provider-head,
+.usage-meter-window-row {
+  justify-content: space-between;
+}
+
+.usage-meter-heading { align-items: flex-end; gap: var(--space-4); }
+
+.usage-meter-toolbar {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.usage-meter-toolbar .segmented,
+.usage-meter-section-head .segmented {
+  flex-wrap: wrap;
+}
+
+.usage-meter-toolbar .segment,
+.usage-meter-section-head .segment {
+  min-width: 0;
+}
+
+.usage-meter-refresh {
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.usage-meter-refresh:disabled { opacity: 0.6; }
+
+.usage-meter-back {
+  display: inline-flex;
+  justify-self: start;
+  align-items: center;
+  gap: var(--space-1);
+  margin-inline-start: calc(-1 * var(--space-2));
+  padding: var(--space-1) var(--space-2);
+  color: var(--text);
+  border-radius: var(--radius-md);
+  font-size: 0.8125rem;
+}
+
+.usage-meter-back:hover { background: var(--surface-2); }
+
+.usage-meter-view :is(button, input, [tabindex]):focus-visible,
+.usage-meter-sidebar:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.usage-meter-muted {
+  color: var(--muted, color-mix(in srgb, var(--text) 77%, var(--surface)));
+}
+
+.usage-meter-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.usage-meter-card {
+  min-width: 0;
+  padding: var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.usage-meter-stats h2 {
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.usage-meter-stat {
+  display: block;
+  margin-block: var(--space-2);
+  font-size: 1.6rem;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.usage-meter-stat-note {
+  display: grid;
+  gap: var(--space-1);
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+
+.usage-meter-section {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-3);
+}
+
+.usage-meter-section h2 { font-size: 1.0625rem; font-weight: 650; }
+
+.usage-meter-providers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 27rem), 1fr));
+  gap: var(--space-3);
+  align-items: start;
+}
+
+.usage-meter-provider { display: grid; gap: var(--space-4); }
+
+.usage-meter-provider-name { gap: var(--space-2); min-width: 0; }
+.usage-meter-provider-name h3 { font-size: 0.9375rem; font-weight: 650; overflow-wrap: anywhere; }
+
+.usage-meter-provider-icon {
+  display: grid;
+  place-items: center;
+  min-width: var(--space-8);
+  min-height: var(--space-8);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+
+.usage-meter-status,
+.usage-meter-pace,
+.usage-meter-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-0) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  font-size: 0.75rem;
+}
+
+.usage-meter-dot {
+  display: inline-block;
+  flex: none;
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-radius: var(--radius-full);
+  background: var(--muted, var(--text));
+}
+
+.usage-meter-dot-warn { background: var(--warn); }
+.usage-meter-dot-ok { background: var(--ok); }
+
+.usage-meter-windows {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13.5rem), 1fr));
+  gap: var(--space-3);
+}
+
+.usage-meter-window {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  font-size: 0.75rem;
+}
+
+.usage-meter-window-row { width: 100%; align-items: baseline; }
+
+.usage-meter-track,
+.usage-meter-share-track {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 0.5rem;
+  background: var(--border);
+  border-radius: var(--radius-full);
+}
+
+.usage-meter-fill {
+  height: 100%;
+  border-radius: inherit;
+  transition: width 160ms ease-out;
+}
+
+/* Without a limit the bar only compares the providers with each other, so it is quieter than a gauge. */
+.usage-meter-fill-relative { opacity: 0.55; }
+
+.usage-meter-marker {
+  position: absolute;
+  top: calc(-1 * var(--space-0));
+  bottom: calc(-1 * var(--space-0));
+  width: 2px;
+  transform: translateX(-50%);
+  border-radius: var(--radius-full);
+  background: var(--text);
+  box-shadow: 0 0 0 1px var(--surface);
+}
+
+.usage-meter-pace { background: var(--surface); }
+.usage-meter-pace-ahead { border-color: var(--warn); }
+
+.usage-meter-budget {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  font-size: 0.8125rem;
+}
+
+.usage-meter-budget-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: var(--space-2);
+}
+
+.usage-meter-budget-fields label { display: grid; gap: var(--space-1); }
+
+.usage-meter-budget input {
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.usage-meter-budget input[aria-invalid="true"] { border-color: var(--danger); }
+.usage-meter-view .usage-meter-error { color: var(--danger); }
+.usage-meter-view > .usage-meter-body > .usage-meter-error { margin-bottom: var(--space-4); }
+
+.usage-meter-chart { padding: var(--space-2); }
+.usage-meter-chart-scroll, .usage-meter-table-scroll { overflow: auto; }
+.usage-meter-chart-canvas { position: relative; min-width: 34rem; }
+.usage-meter-chart svg { display: block; width: 100%; }
+
+.usage-meter-chart text {
+  fill: var(--muted, var(--text));
+  font-size: 13px;
+}
+
+.usage-meter-gridline { stroke: var(--border); vector-effect: non-scaling-stroke; }
+.usage-meter-chart-bar {
+  stroke: color-mix(in srgb, var(--text) 65%, var(--surface));
+  stroke-width: 0.75px;
+  vector-effect: non-scaling-stroke;
+}
+
+.usage-meter-chart-target {
+  fill: transparent;
+  stroke: transparent;
+  vector-effect: non-scaling-stroke;
+}
+
+.usage-meter-chart-target.usage-meter-chart-highlight { stroke: var(--border); }
+.usage-meter-chart .usage-meter-chart-target:focus-visible { outline: none; stroke: var(--accent); stroke-width: 2px; }
+
+.usage-meter-tooltip {
+  position: absolute;
+  top: var(--space-3);
+  z-index: 1;
+  display: grid;
+  width: min(15rem, 100%);
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.75rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.usage-meter-tooltip-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.usage-meter-share-track {
+  height: 0.75rem;
+  overflow: hidden;
+}
+
+.usage-meter-share-track > span {
+  flex-basis: 0;
+  box-shadow: inset -1px 0 var(--surface);
+}
+
+.usage-meter-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: 0;
+  margin: var(--space-3) 0 0;
+  list-style: none;
+}
+
+.usage-meter-legend li { gap: var(--space-2); }
+
+.usage-meter-table-card { padding: 0; }
+/* Columns that do not fit are a scroll away: a soft edge shows on the side that has more. */
+.usage-meter-table-scroll {
+  border-radius: inherit;
+  background:
+    linear-gradient(to right, var(--surface) 40%, transparent) left center / var(--space-8) 100% no-repeat local,
+    linear-gradient(to left, var(--surface) 40%, transparent) right center / var(--space-8) 100% no-repeat local,
+    linear-gradient(to right, color-mix(in srgb, var(--text) 16%, transparent), transparent) left center / var(--space-3) 100% no-repeat scroll,
+    linear-gradient(to left, color-mix(in srgb, var(--text) 16%, transparent), transparent) right center / var(--space-3) 100% no-repeat scroll;
+}
+.usage-meter-table { width: 100%; border-collapse: collapse; font-size: 0.8125rem; text-align: end; }
+.usage-meter-table thead { background: var(--surface-2); }
+.usage-meter-table tbody tr:hover { background: var(--surface-2); }
+
+.usage-meter-table :is(th, td) {
+  padding: var(--space-2) var(--space-3);
+  white-space: nowrap;
+}
+
+.usage-meter-table tr > :first-child { text-align: start; }
+.usage-meter-table tbody tr { border-top: 1px solid var(--border); }
+.usage-meter-table thead th { padding-block: var(--space-1); }
+
+/* The button's padding hangs outside the cell, so each heading lines up with the values under it.
+   In the number columns the sort arrow stands before the heading for the same reason. */
+.usage-meter-table thead button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-inline: calc(-1 * var(--space-1));
+  padding: var(--space-1);
+  border-radius: var(--radius-sm);
+  font-weight: 600;
+}
+
+.usage-meter-table thead th:not(:first-child) button { flex-direction: row-reverse; }
+
+.usage-meter-table thead button:hover { background: var(--surface); }
+.usage-meter-table-name { display: flex; align-items: center; gap: var(--space-2); }
+.usage-meter-table-name span { display: block; font-size: 0.75rem; font-weight: 400; }
+
+.usage-meter-view .usage-meter-empty {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  font-size: 0.8125rem;
+}
+
+.usage-meter-sidebar { min-width: 0; }
+
+.usage-meter-sidebar .usage-meter-sidebar-readout {
+  margin-inline-start: auto;
+  padding: var(--space-0) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--muted, var(--text));
+  font-size: 0.6875rem;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+
+@container (max-width: 54rem) {
+  .usage-meter-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@container (max-width: 29rem) {
+  .usage-meter-stats { grid-template-columns: minmax(0, 1fr); }
+  .usage-meter-body { padding-top: var(--space-4); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .usage-meter-fill { transition: none; }
+}

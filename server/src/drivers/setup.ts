@@ -16,13 +16,15 @@ import { updateError } from "../updates/registry.ts";
 import type { DriverRegistry } from "./registry.ts";
 import type { AgentDriver } from "./types.ts";
 
-type AuthCheck = "claude" | "codex" | "gemini" | "opencode" | "discovery";
+type AuthCheck = "claude" | "codex" | "gemini" | "opencode" | "cursor" | "copilot" | "kiro" | "discovery";
 
 export interface SetupPlan {
   id: string;
   /** npm packages installed together into the app's managed prefix. */
   packages: readonly string[];
   npmFlags?: readonly string[];
+  /** Installer instructions shown to the user. */
+  customInstallCommand?: string;
   /** The managed prefix the driver resolves its executable from (updates/npm-harness.ts). */
   prefix: string;
   /** The CLI the user signs in with, then older names. */
@@ -61,14 +63,35 @@ export const SETUP_PLANS: Readonly<Record<string, SetupPlan>> = {
     id: "acp:opencode", packages: ["opencode-ai"], prefix: "opencode", cli: ["opencode"],
     login: ["opencode", "auth", "login"], auth: "opencode",
   },
+  "acp:cursor": {
+    id: "acp:cursor", packages: [], prefix: "cursor-agent", cli: ["cursor-agent", "agent"],
+    login: ["cursor-agent", "login"], auth: "cursor", customInstallCommand: "curl https://cursor.com/install -fsS | bash",
+  },
+  "acp:copilot": {
+    id: "acp:copilot", packages: ["@github/copilot"], prefix: "copilot", cli: ["copilot"],
+    login: ["copilot", "login"], auth: "copilot",
+  },
+  "acp:kiro": {
+    id: "acp:kiro", packages: [], prefix: "kiro-cli", cli: ["kiro-cli"],
+    login: ["kiro-cli", "login"], auth: "kiro", customInstallCommand: "curl -fsSL https://cli.kiro.dev/install | bash",
+  },
   pi: {
     id: "pi", packages: ["@earendil-works/pi-coding-agent"], npmFlags: ["--ignore-scripts"], prefix: "pi", cli: ["pi"],
     login: ["pi"], auth: "discovery",
   },
 };
 
-export const installCommand = (plan: SetupPlan) => ["npm", "install", "-g", ...plan.npmFlags ?? [], ...plan.packages].join(" ");
+export const installCommand = (plan: SetupPlan) =>
+  plan.customInstallCommand ?? ["npm", "install", "-g", ...plan.npmFlags ?? [], ...plan.packages].join(" ");
 const loginCommand = (plan: SetupPlan) => plan.login.join(" ");
+
+const AUTH_ARGS = {
+  claude: ["auth", "status"], codex: ["login", "status"], opencode: ["auth", "list"],
+  cursor: ["status"], copilot: ["auth", "status"], kiro: ["whoami"],
+} satisfies Record<Exclude<AuthCheck, "gemini" | "discovery">, readonly string[]>;
+const SIGNED_OUT = /\b(?:not (?:logged|signed) in(?:to)?|not authenticated|unauthenticated|failed to (?:log|sign) in|(?:login|sign[- ]in|authentication) (?:is )?required|you (?:must|need to) (?:log|sign) in)\b/i;
+const SIGNED_IN = /\b(?:(?:logged|signed) in|authenticated)\b/i;
+const readyAuth = (state: DriverSetupAuthState) => state === "authenticated" || state === "configured" || state === "not-required";
 
 const CLI_TIMEOUT_MS = 10_000;
 const AUTH_TIMEOUT_MS = 15_000;
@@ -85,6 +108,13 @@ interface Cached {
   installing?: boolean;
 }
 
+export interface AutoDetectResult {
+  detectedIds: string[];
+  readyIds: string[];
+  needsAuthIds: string[];
+  missingIds: string[];
+}
+
 /** Runs a fixed argv with closed stdin. A timeout or abort kills its whole process group. */
 export function capture(file: string, args: readonly string[], options: { cwd: string; env: NodeJS.ProcessEnv; signal: AbortSignal; timeoutMs: number }):
   Promise<{ code: number | null; output: string }> {
@@ -98,8 +128,11 @@ export function capture(file: string, args: readonly string[], options: { cwd: s
     child.stdout.on("data", read);
     child.stderr.on("data", read);
     const kill = () => {
-      if (!child.pid) return;
-      try { process.kill(posix ? -child.pid : child.pid, "SIGKILL"); } catch { /* already gone */ }
+      if (child.pid) {
+        try { process.kill(posix ? -child.pid : child.pid, "SIGKILL"); } catch { /* already gone */ }
+      }
+      child.stdout.destroy();
+      child.stderr.destroy();
     };
     signal.addEventListener("abort", kill, { once: true });
     child.once("error", (error) => { signal.removeEventListener("abort", kill); reject(error); });
@@ -160,7 +193,7 @@ export class DriverSetup {
       guided: !!plan,
       cli: {
         ok: cliOk, binaries, installCommand: plan ? installCommand(plan) : availability?.command ?? "",
-        canManagedInstall: !!plan && process.platform !== "win32", ...(cached.installing && { installing: true }),
+        canManagedInstall: !!plan?.packages.length && process.platform !== "win32", ...(cached.installing && { installing: true }),
         ...(cached.cli?.error && { error: cached.cli.error }),
       },
       auth: {
@@ -249,24 +282,72 @@ export class DriverSetup {
     });
   }
 
-  private async runStages(driver: AgentDriver, stage: DriverSetupStage): Promise<void> {
+  /** Discovers external CLIs and checks auth without opening a login or starting an agent session. */
+  async autoDetectAll({ concurrency = 4 }: { concurrency?: number } = {}): Promise<AutoDetectResult> {
+    const { drivers } = this.options;
+    const { signal } = this.shutdown;
+    signal.throwIfAborted();
+    await drivers.discoverAll({ force: true });
+    signal.throwIfAborted();
+
+    const external = drivers.list().filter(({ kind }) => kind !== "direct");
+    const entries = external.entries();
+    const statuses: Array<DriverSetupStatus | undefined> = [];
+    const worker = async () => {
+      for (const [index, driver] of entries) {
+        signal.throwIfAborted();
+        await this.serialized(driver.id, async () => {
+          signal.throwIfAborted();
+          const found = drivers.availability(driver.id);
+          if (!found || drivers.get(driver.id) !== driver) return;
+          await this.runStages(driver, "auth", found);
+          signal.throwIfAborted();
+          if (drivers.get(driver.id) === driver) statuses[index] = this.status(driver, drivers.availability(driver.id));
+        });
+      }
+    };
+    const limit = Number.isFinite(concurrency) ? Math.max(1, Math.floor(concurrency)) : 4;
+    await Promise.all(Array.from({ length: Math.min(limit, external.length) }, worker));
+
+    const result: AutoDetectResult = { detectedIds: [], readyIds: [], needsAuthIds: [], missingIds: [] };
+    for (const [index, { id }] of external.entries()) {
+      const status = statuses[index];
+      if (!status?.cli.ok) {
+        result.missingIds.push(id);
+        continue;
+      }
+      result.detectedIds.push(id);
+      if (readyAuth(status.auth.state)) result.readyIds.push(id);
+      else if (status.auth.state === "needs-auth") result.needsAuthIds.push(id);
+    }
+    return result;
+  }
+
+  private async runStages(driver: AgentDriver, stage: DriverSetupStage, discovered?: DriverAvailability): Promise<void> {
     const plan = this.plan(driver);
     const cached = this.cached(driver.id);
     const signal = (ms: number) => AbortSignal.any([this.shutdown.signal, AbortSignal.timeout(ms)]);
-    if (plan) {
+    if (discovered && driver.kind === "pi") {
+      // Pi's offline discovery already probes the configured command and lists its models.
+      cached.cli = undefined;
+    } else if (plan) {
       cached.cli = await this.checkCli(plan, signal(CLI_TIMEOUT_MS));
       if (!cached.cli.ok) return;
       if (plan.acpFlag && legacyCapable(driver)) driver.useLegacyArgs(await this.legacyFlag(plan, signal(CLI_TIMEOUT_MS)));
-    } else {
+    } else if (!discovered) {
       const found = await this.options.drivers.refresh(driver.id);
       if (!found?.installed) return;
     }
-    if (stage === "cli") return;
+    if (stage === "cli" || discovered?.installed === false) return;
+    if (discovered) this.shutdown.signal.throwIfAborted();
 
     if (plan) {
-      cached.auth = await this.checkAuth(plan, driver, signal(AUTH_TIMEOUT_MS));
-      if (cached.auth.state !== "needs-auth") driver.clearAuthState?.();
+      cached.auth = await this.checkAuth(plan, driver, signal(AUTH_TIMEOUT_MS), discovered);
       if (cached.auth.state === "needs-auth") return;
+      if (!discovered || readyAuth(cached.auth.state)) {
+        driver.clearAuthState?.();
+        if (discovered?.authState === "needs-auth" && driver.clearAuthState) await this.options.drivers.refresh(driver.id);
+      }
     } else if (this.options.drivers.availability(driver.id)?.authState === "needs-auth") return;
     if (stage === "auth") return;
 
@@ -325,22 +406,32 @@ export class DriverSetup {
     return { ...env, PATH: [bin, env.PATH].filter(Boolean).join(path.delimiter) };
   }
 
-  private async checkAuth(plan: SetupPlan, driver: AgentDriver, signal: AbortSignal): Promise<NonNullable<Cached["auth"]>> {
+  private async checkAuth(plan: SetupPlan, driver: AgentDriver, signal: AbortSignal, discovered?: DriverAvailability): Promise<NonNullable<Cached["auth"]>> {
     const checkedAt = Date.now();
     const unknown = (error = sourceText("Kunne ikke lese innloggingsstatus.")) => ({ state: "unknown" as const, error, checkedAt });
     if (plan.auth === "gemini") return { ...await this.geminiAuth(), checkedAt };
     if (plan.auth === "discovery") {
-      const found = await this.options.drivers.refresh(driver.id);
+      const found = discovered ?? await this.options.drivers.refresh(driver.id);
       if (found?.authState === "ready") return { state: "authenticated", checkedAt };
       if (found?.authState === "needs-auth") return { state: "needs-auth", checkedAt };
       return unknown();
     }
     const cli = await this.locate(plan, plan.cli);
     if (!cli) return unknown(sourceText("CLI-en ble ikke funnet."));
-    const args = plan.auth === "claude" ? ["auth", "status"] : plan.auth === "codex" ? ["login", "status"] : ["auth", "list"];
+    const options = { cwd: this.options.harness.home, env: this.withManagedPath(plan), signal, timeoutMs: AUTH_TIMEOUT_MS };
     let result: { code: number | null; output: string };
     try {
-      result = await capture(cli.file, args, { cwd: this.options.harness.home, env: this.withManagedPath(plan), signal, timeoutMs: AUTH_TIMEOUT_MS });
+      result = await capture(cli.file, AUTH_ARGS[plan.auth], options);
+      if (plan.auth === "copilot") {
+        if (SIGNED_OUT.test(result.output)) return { state: "needs-auth", checkedAt };
+        if (result.code === 0 && SIGNED_IN.test(result.output)) return { state: "authenticated", checkedAt };
+        const gh = await findExecutable("gh", this.env());
+        if (!gh) return unknown();
+        const status = await capture(gh, ["auth", "status"], { ...options, env: { ...options.env, GH_PROMPT_DISABLED: "1" } });
+        if (SIGNED_OUT.test(status.output)) return { state: "needs-auth", checkedAt };
+        if (status.code === 0) return { state: "authenticated", checkedAt };
+        return unknown();
+      }
     } catch (error) {
       if (this.shutdown.signal.aborted) throw error;
       return unknown((error as Error).name === "TimeoutError" ? sourceText("Tidsavbrudd") : undefined);
@@ -358,6 +449,11 @@ export class DriverSetup {
     if (plan.auth === "codex") {
       if (code === 0) return { state: "authenticated", checkedAt, ...(/api key/i.test(output) ? { detail: sourceText("API-nøkkel") } : /chatgpt/i.test(output) ? { detail: "ChatGPT" } : {}) };
       if (code === 1) return { state: "needs-auth", checkedAt };
+      return unknown();
+    }
+    if (plan.auth === "cursor" || plan.auth === "kiro") {
+      if (code === 1 || SIGNED_OUT.test(output)) return { state: "needs-auth", checkedAt };
+      if (code === 0 && (plan.auth === "kiro" || SIGNED_IN.test(output))) return { state: "authenticated", checkedAt };
       return unknown();
     }
     if (code !== 0) return unknown();
@@ -403,6 +499,7 @@ export class DriverSetup {
   /** Step 1: the fixed npm plan, into the app's own prefix for this harness. */
   install(id: string): Promise<{ ok: boolean; logs: string[]; error?: string }> {
     const plan = this.guidedPlan(id);
+    if (!plan.packages.length) throw new HttpError(409, "Installer i terminal i stedet.");
     if (this.options.drivers.activeRunsForDriver(id) > 0) throw new HttpError(409, "Agenten har en aktiv kjøring.");
     if (this.options.updating?.(id) || this.isInstalling(id)) throw new HttpError(409, "Agenten oppdateres nå. Prøv igjen når oppdateringen er ferdig.");
     const cached = this.cached(id);
@@ -454,10 +551,12 @@ export class DriverSetup {
     let file: string | undefined;
     let args: string[];
     if (action === "login") {
-      file = (await this.locate(plan, [plan.login[0]]))?.file;
+      const names = plan.login[0] === plan.cli[0] ? plan.cli : [plan.login[0]];
+      file = (await this.locate(plan, names))?.file;
       if (!file) throw new HttpError(409, "Installer CLI-en først.");
       args = plan.login.slice(1);
     } else {
+      if (!plan.packages.length) throw new HttpError(409, "Installer i terminal i stedet.");
       file = await findExecutable("npm", this.env());
       if (!file) throw new HttpError(409, "npm ble ikke funnet.");
       args = ["install", "-g", ...plan.npmFlags ?? [], ...plan.packages];

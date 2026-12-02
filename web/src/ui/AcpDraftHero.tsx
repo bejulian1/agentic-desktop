@@ -5,11 +5,13 @@ import { relativeTime } from "../lib/format";
 import { t } from "../lib/i18n";
 import { on } from "../lib/socket";
 import { branchSlug, draftEnvironment, readinessOf, setDraftEnvironment } from "../state/acp-draft";
+import { openAcpSetup } from "../state/acp-views";
 import { app, listed, report, setFolderPickerOpen, sortedProjects } from "../state/app";
 import { openThread } from "../state/navigate";
 import { openProjectPicker } from "../state/project-picker";
-import { driverEnabled, driverFor, drivers, openDriverSetup, preferredExternal, selectExternal, threadWorkspaceKind } from "../state/workspace-kind";
-import { IconBranch, IconFolder, IconLaptop, IconWorktree } from "./icons";
+import { groupByProjectId } from "../state/repo-groups";
+import { driverEnabled, driverFor, drivers, preferredExternal, readyDrivers, selectExternal, threadWorkspaceKind } from "../state/workspace-kind";
+import { IconBranch, IconFolder, IconLaptop, IconSettings, IconWorktree } from "./icons";
 import { AgentIcon } from "./ModelMenu";
 import { IconFolderPlus } from "./nav-icons";
 import { ProjectGlyph } from "./ProjectGlyph";
@@ -78,7 +80,7 @@ export function AcpDraftHero(props: { project?: Project; paneKey: string; onPick
             }>
               <button type="button" class="acp-draft-chip" aria-haspopup="dialog" onClick={() => openProjectPicker(props.paneKey)}>
                 <Show when={props.project} fallback={<><IconFolder size={16} />{t("Velg prosjekt")}</>}>
-                  {(project) => <><ProjectGlyph project={project()} size={16} /><span title={project().name}>{project().name}</span></>}
+                  {(project) => <><ProjectGlyph project={project()} fallbackProjectId={groupByProjectId().get(project().id)?.mainProjectId ?? undefined} size={16} /><span title={project().name}>{project().name}</span></>}
                 </Show>
               </button>
             </Show>
@@ -86,32 +88,38 @@ export function AcpDraftHero(props: { project?: Project; paneKey: string; onPick
 
           <div class="acp-draft-group" role="group" aria-label={t("Agent")}>
             <span class="acp-draft-label">{t("Agent")}</span>
-            <div class="acp-draft-agent-list">
-              <For each={agents()}>{(driver) => {
-                const status = () => readinessOf(driver, driverEnabled(driver.id));
-                const chip = () => <>
-                  <AgentIcon driver={driver} size={16} />
-                  <span title={driver.name}>{driver.name}</span>
-                  <span class="acp-draft-status" data-tone={status().tone}>{status().label}</span>
-                </>;
-                return (
-                  <Show when={status().action} fallback={
-                    <button type="button" class="acp-draft-chip" aria-pressed={driver.id === activeEngineId()}
-                      onClick={() => selectExternal({ engineId: driver.id, modelId: null })}>
-                      {chip()}
-                    </button>
-                  }>
-                    {(action) => <div class="acp-draft-chip">
-                      {chip()}
-                      <button type="button" class="acp-draft-setup"
-                        aria-label={action() === "login" ? t("Logg inn på {agent}", { agent: driver.name }) : t("Sett opp {agent}", { agent: driver.name })}
-                        onClick={() => openDriverSetup(driver.id, action() === "login" ? 2 : status().tone === "error" ? 1 : 3)}>
-                        {action() === "login" ? t("Logg inn") : t("Sett opp")}
+            <div class="acp-draft-agent-controls">
+              <div class="acp-draft-agent-list">
+                <For each={agents()}>{(driver) => {
+                  const status = () => readinessOf(driver, driverEnabled(driver.id));
+                  const chip = () => <>
+                    <AgentIcon driver={driver} engineId={driver.id} size={16} />
+                    <span title={driver.name}>{driver.name}</span>
+                    <span class="acp-draft-status" data-tone={status().tone}>{status().label}</span>
+                  </>;
+                  return (
+                    <Show when={status().action} fallback={
+                      <button type="button" class="acp-draft-chip" aria-pressed={driver.id === activeEngineId()}
+                        onClick={() => selectExternal({ engineId: driver.id, modelId: null })}>
+                        {chip()}
                       </button>
-                    </div>}
-                  </Show>
-                );
-              }}</For>
+                    }>
+                      {(action) => <div class="acp-draft-chip">
+                        {chip()}
+                        <button type="button" class="acp-draft-setup"
+                          aria-label={action() === "login" ? t("Logg inn på {agent}", { agent: driver.name }) : t("Sett opp {agent}", { agent: driver.name })}
+                          onClick={() => openAcpSetup(driver.id)}>
+                          {action() === "login" ? t("Logg inn") : t("Sett opp")}
+                        </button>
+                      </div>}
+                    </Show>
+                  );
+                }}</For>
+              </div>
+              <button type="button" class="btn btn-small acp-draft-setup-link" classList={{ "btn-primary": readyDrivers().length === 0 }}
+                onClick={() => openAcpSetup()}>
+                <IconSettings size={14} />{t("Åpne 3-trinns oppsett")}
+              </button>
             </div>
           </div>
 

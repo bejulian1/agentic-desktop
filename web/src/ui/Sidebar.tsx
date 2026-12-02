@@ -1,4 +1,6 @@
 import { isAcpWorkspace, threadInWorkspace, threadWorkspaceKind } from "../state/workspace-kind";
+import { acpView, closeAcpView } from "../state/acp-views";
+import { AcpInboxRows, AcpInboxTriage, AcpSidebarNav, partitionInboxAttention } from "./AcpSidebarNav";
 import { AcpRowMeta } from "./sidebar-acp-meta";
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 import { NewThreadProjectButton, SidebarProjectsButton } from "./SidebarProjectPicker";
@@ -72,7 +74,7 @@ import { showPanel } from "../state/panel";
 import { IconPullRequest } from "./GitHubShared";
 import { Portal } from "solid-js/web";
 import { sidebarSimple, sidebarToolsSlot } from "../state/workspace-look";
-import { groupByProjectId, wireRepoGroups } from "../state/repo-groups";
+import { groupByProjectId } from "../state/repo-groups";
 import "../styles/acp-repo-groups.css";
 
 // Round 14 (SPEC 30.4): a project's threads, live and archived, for its menu.
@@ -137,10 +139,12 @@ function ThreadItem(props: { thread: Thread; active: boolean; depth?: number; sh
   // v1.4.0: Kode rows have two lines. In a list across projects (by date, the inbox, Festet, search
   // hits) the second line names the project; under a project's own head it names the branch.
   const code = () => thread.mode === "code";
+  const triage = () => props.inbox && isAcpWorkspace() && !thread.archived;
   const listContext = () => !!(props.showProject || props.inbox);
   const whereTitle = () => (project() ? `${project()!.name} · ${project()!.path}` : t("Denne datamaskinen"));
 
   const open = () => {
+    closeAcpView();
     markSeen(thread.id);
     void openThread(thread);
     afterPick();
@@ -148,7 +152,7 @@ function ThreadItem(props: { thread: Thread; active: boolean; depth?: number; sh
 
   const startDrag = (event: PointerEvent) => {
     hideHoverCard();
-    if ((event.target as HTMLElement).closest("button.thread-menu, button.thread-pin, button.thread-snooze, input, .popover")) return;
+    if ((event.target as HTMLElement).closest("button.thread-menu, button.thread-pin, button.thread-snooze, button.thread-triage-done, button.thread-triage-snooze, input, .popover")) return;
     if (event.button !== 0) return;
     beginDrag(event, {
       source: { kind: "thread", threadId: thread.id, label: thread.title },
@@ -208,6 +212,7 @@ function ThreadItem(props: { thread: Thread; active: boolean; depth?: number; sh
     <div
       ref={row}
       class="thread-item"
+      data-acp-triage={triage() ? "" : undefined}
       classList={{ "code-row": code(), active: props.active, archived: thread.archived, pinned: thread.pinned, child: (props.depth ?? 0) > 0, "menu-open": !!menu(), snoozed: isSnoozed(thread) }}
       style={props.depth ? `--depth:${props.depth}` : undefined}
       data-thread-item={thread.id}
@@ -287,7 +292,9 @@ function ThreadItem(props: { thread: Thread; active: boolean; depth?: number; sh
               <Show when={waitingCount(thread) > 0}>
                 <span class="badge" title={STATE_LABEL.waiting}><IconWarn size={11} />{waitingCount(thread)}</span>
               </Show>
-              <Show when={!isSnoozed(thread)}>{when()}</Show>
+              <Show when={!isSnoozed(thread)}>
+                <Show when={triage()} fallback={when()}><span class="acp-inbox-age">{when()}</span></Show>
+              </Show>
             </span>
             <span class="thread-meta" data-testid="thread-meta">
               <Show when={threadWorkspaceKind(thread) === "acp"} fallback={<>
@@ -328,6 +335,7 @@ function ThreadItem(props: { thread: Thread; active: boolean; depth?: number; sh
           <IconSnooze size={13} />
         </button>
       </Show>
+      <Show when={triage()}><AcpInboxTriage thread={thread} /></Show>
       <button type="button" class="icon-button thread-pin" aria-label={thread.pinned ? t("Løsne tråden") : t("Fest tråden")} aria-pressed={thread.pinned} title={thread.pinned ? t("Løsne fra Festet") : t("Fest øverst i sidefanen")} disabled={pinBusy()} onClick={() => void togglePin()}>
         <IconPinned size={14} />
       </button>
@@ -449,7 +457,7 @@ function ProjectGroup(props: {
   const foldId = () => projectFoldId(props.project.id, props.repo);
   const isCollapsed = () => props.headOnly || collapsed().includes(foldId());
   const pending = () => props.threads.reduce((sum, t) => sum + waitingCount(t), 0);
-  const selected = () => mode() === "code" && projectId() === props.project.id && !room() && !skillsOpen() && !githubRoom();
+  const selected = () => mode() === "code" && projectId() === props.project.id && !room() && !skillsOpen() && !githubRoom() && !acpView();
   let head!: HTMLDivElement;
   return (
     <div class="group" classList={{ "acp-worktree": !!props.worktree }} data-project={props.project.name}>
@@ -468,7 +476,10 @@ function ProjectGroup(props: {
         >
           <button type="button" class="group-toggle" aria-expanded={!isCollapsed()} aria-label={isCollapsed() ? t("Vis tråder") : t("Skjul tråder")} title={isCollapsed() ? t("Vis trådene i prosjektet") : t("Skjul trådene i prosjektet")} onClick={() => toggleCollapsed(foldId())}>
             <Show when={props.worktree} fallback={<ProjectGlyph project={props.project} size={16} open={!isCollapsed()} />}>
-              <span class="acp-worktree-glyph" aria-hidden="true"><IconWorktree size={16} /></span>
+              <span class="acp-worktree-glyph" aria-hidden="true">
+                <ProjectGlyph project={props.project} fallbackProjectId={mainProjectId() ?? undefined} size={14} />
+                <IconWorktree size={10} />
+              </span>
             </Show>
             <span class="fold-chevron" classList={{ open: !isCollapsed() }}><IconChevron size={12} /></span>
           </button>
@@ -478,6 +489,7 @@ function ProjectGroup(props: {
           class="group-title"
           title={props.worktree ? branch() : undefined}
           onClick={() => {
+            closeAcpView();
             setProjectId(props.project.id);
             setMode("code");
             afterPick();
@@ -503,6 +515,7 @@ function ProjectGroup(props: {
             data-testid="project-new-thread"
             onClick={() => {
               if (props.project.folderMissing) return;
+              closeAcpView();
               void newThreadIn(props.project.id);
               afterPick();
             }}
@@ -1012,15 +1025,18 @@ function InboxFold(props: { kind: "working" | "snoozed"; threads: Thread[]; acti
   );
 }
 
-function InboxList(props: { threads: Thread[]; activeIds: ReadonlySet<string> }) {
+function InboxList(props: { threads: Thread[]; activeIds: ReadonlySet<string>; unread: ReadonlySet<string> }) {
   const [all, setAll] = createSignal(false);
   const LIMIT = THREADS_SHOWN * 2;
   const shown = () => (all() || props.threads.length <= LIMIT + 2 ? props.threads : props.threads.filter((t, i) => i < LIMIT || props.activeIds.has(t.id) || t.running || t.pendingApprovals > 0));
+  const renderThread = (thread: Thread) => <ThreadItem thread={thread} active={props.activeIds.has(thread.id)} inbox />;
   return (
     <div class="group" data-testid="sidebar-inbox">
-      <For each={shown()} fallback={<div class="sidebar-empty">{t("Innboksen er tom")}</div>}>
-        {(thread) => <ThreadItem thread={thread} active={props.activeIds.has(thread.id)} inbox />}
-      </For>
+      <Show when={isAcpWorkspace()} fallback={
+        <For each={shown()} fallback={<div class="sidebar-empty">{t("Innboksen er tom")}</div>}>{renderThread}</For>
+      }>
+        <AcpInboxRows threads={shown()} unread={props.unread} renderThread={renderThread} />
+      </Show>
       <Show when={shown().length < props.threads.length || all()}>
         <button type="button" class="show-more" onClick={() => setAll(!all())}>{all() ? t("Vis færre") : t("Vis flere ({count})", { count: props.threads.length - shown().length })}</button>
       </Show>
@@ -1054,9 +1070,11 @@ export function Sidebar() {
     setSearchOpen(false);
   };
 
-  const smart = () => app.settings.sidebarLayout === "smart";
   const inChat = () => mode() === "chat";
   const inbox = () => (app.settings.sidebarGroupBy ?? (isAcpWorkspace() ? "inbox" : "project")) === "inbox";
+  // Smart cards remain available for triage. The grouped views use the project and date lists.
+  const smart = () => app.settings.sidebarLayout === "smart" && (!isAcpWorkspace() || inbox());
+  const afterProjectPick = () => { closeAcpView(); afterPick(); };
   const hideWorking = () => app.settings.hideWorkingThreads === true;
   const separateInbox = () => inbox() || hideWorking();
   const [inboxFolds, setInboxFolds] = createSignal<InboxFoldState>(readInboxFolds());
@@ -1083,6 +1101,8 @@ export function Sidebar() {
   const live = () => groups().active;
   const inMode = (thread: Thread) => thread.mode === mode();
   const inboxThreads = createMemo(() => live().filter(inMode).sort(inboxOrder(unread(), order)));
+  const attentionCount = createMemo(() => isAcpWorkspace()
+    ? partitionInboxAttention(inboxThreads().filter((thread) => !isSnoozed(thread)), unread()).attention.length : 0);
   const visibleInFold = (thread: Thread) => inMode(thread) || (!inbox() && showPinned() && thread.pinned);
   const workingFoldThreads = createMemo(() => (separateInbox() ? groups().working.filter(visibleInFold) : []));
   const snoozedFoldThreads = createMemo(() => (separateInbox() ? groups().snoozed.filter(visibleInFold) : []));
@@ -1117,9 +1137,6 @@ export function Sidebar() {
     const list = otherProjects();
     if (allProjects() || list.length <= PROJECTS_SHOWN + 1) return list;
     return list.filter((p, i) => i < PROJECTS_SHOWN || p.id === projectId() || forProject(p.id).some((t) => t.running || t.pendingApprovals > 0));
-  });
-  createEffect(() => {
-    if (isAcpWorkspace()) onCleanup(wireRepoGroups());
   });
   const visibleRepoMainIds = createMemo(() => {
     if (!isAcpWorkspace() || inChat() || inbox() || projectGroup() !== "project") return;
@@ -1262,8 +1279,10 @@ export function Sidebar() {
               if (e.key === "Escape") closeSearch();
             }}
           />
-          <NewThreadProjectButton class="icon-button" size={15} onPick={afterPick} />
-          <SidebarProjectsButton class="icon-button" size={15} onPick={afterPick} />
+          <Show when={!isAcpWorkspace()}>
+            <NewThreadProjectButton class="icon-button" size={15} onPick={afterPick} />
+            <SidebarProjectsButton class="icon-button" size={15} onPick={afterPick} />
+          </Show>
         </div>
       </Show>
       <Show when={searchOpen() && !smart() && !simple()}>
@@ -1284,13 +1303,15 @@ export function Sidebar() {
         </div>
       </Show>
       <Show when={!isAcpWorkspace() && !simple()}><ModeSwitch class="sidebar-mode" /></Show>
-      <Show when={!smart()} fallback={<SmartSidebar activeIds={activeIds()} />}>
-        <Show when={!simple()}>
+      <Show when={isAcpWorkspace() || (!smart() && !simple())}>
         <nav class="sidebar-nav" aria-label={t("Navigasjon")}>
           <div class="nav-row">
-            <NewThreadProjectButton class="nav-item" showLabel onPick={afterPick} />
-            <SidebarProjectsButton class="icon-button nav-row-extra" onPick={afterPick} />
+            <NewThreadProjectButton class="nav-item" showLabel onPick={afterProjectPick} />
+            <SidebarProjectsButton class="icon-button nav-row-extra" onPick={afterProjectPick} />
           </div>
+          <Show when={isAcpWorkspace()}>
+            <AcpSidebarNav inbox={inbox()} attentionCount={attentionCount()} afterPick={afterPick} />
+          </Show>
           <Show when={!isAcpWorkspace()}>
           <button
             type="button"
@@ -1306,7 +1327,8 @@ export function Sidebar() {
           </button>
           </Show>
         </nav>
-        </Show>
+      </Show>
+      <Show when={!smart()} fallback={<SmartSidebar activeIds={activeIds()} />}>
         <div class="sidebar-scroll" onScroll={hideHoverCard}>
           <Show
             when={!query().trim()}
@@ -1372,7 +1394,7 @@ export function Sidebar() {
                   by itself when its folder is chosen in the message field or on the start page, and
                   ⋯ → Legg til prosjekt adds one without a thread. */}
               <div class="section-head" data-section="chats">
-                <span class="section-label">{isAcpWorkspace() ? t("Prosjekter") : t("Chatter")}</span>
+                <span class="section-label">{isAcpWorkspace() ? (projectGroup() === "list" ? t("Tråder") : t("Prosjekter")) : t("Chatter")}</span>
               </div>
               <Show
                 when={projectGroup() === "project"}
@@ -1397,7 +1419,7 @@ export function Sidebar() {
               </Show>
             </Show>
             </>}>
-              <InboxList threads={inboxThreads()} activeIds={activeIds()} />
+              <InboxList threads={inboxThreads()} activeIds={activeIds()} unread={unread()} />
             </Show>
             <InboxFold kind="working" threads={workingFoldThreads()} activeIds={activeIds()} open={inboxFolds().working} onToggle={() => toggleInboxFold("working")} />
             <InboxFold kind="snoozed" threads={snoozedFoldThreads()} activeIds={activeIds()} open={inboxFolds().snoozed} onToggle={() => toggleInboxFold("snoozed")} />
