@@ -4,7 +4,10 @@ import { JsonRpcError, JsonRpcStdioTransport, type JsonRpcStdioOptions } from ".
 import type { DriverAuthState, DriverCapabilities, DriverModelInfo, PermissionMode } from "../../../../shared/protocol.ts";
 import type { DriverEventSink, DriverTurnRequest } from "../types.ts";
 import { AcpCallbacks, list, record, registerCallbacks } from "./callbacks.ts";
-import { applySessionConfig, configOption, configSelections, selections, sessionInfo, text, type AcpSession } from "./session-config.ts";
+import { SessionGrants } from "./grants.ts";
+import {
+  applySessionConfig, configOption, configSelections, modeIds, reasoningStepsFor, selections, sessionInfo, setLiveMode, text, type AcpSession,
+} from "./session-config.ts";
 import { AcpTerminals } from "./terminal.ts";
 import {
   applyReplaySessionUpdate, applySessionUpdate, restoreReplaySession, sessionUpdateState,
@@ -53,6 +56,8 @@ export class AcpClient {
   private readonly rpc: JsonRpcStdioTransport;
   private readonly redaction = new RunRedaction();
   private readonly sessions = new Map<string, AcpSession>();
+  private readonly grants = new SessionGrants();
+  private readonly modeRestrictions = new WeakMap<AcpSession, PermissionMode | "plan">();
   private readonly options: Options;
   private capabilities: Record<string, unknown> = {};
   private authMethods: unknown[] = [];
@@ -100,7 +105,12 @@ export class AcpClient {
   async turn(request: DriverTurnRequest, sink: DriverEventSink, signal: AbortSignal, permissionCap: PermissionMode | null,
     servers: AcpMcpServer[]): Promise<void> {
     const { session, created } = await this.openSession(request, servers, signal);
+    const previous = this.sessions.get(request.threadId);
+    if (previous && previous.id !== session.id) this.grants.clear(previous.id);
     this.sessions.set(request.threadId, session);
+    const restriction = request.planMode ? "plan" : permissionCap;
+    if (restriction) this.modeRestrictions.set(session, restriction);
+    else this.modeRestrictions.delete(session);
     if (request.externalSessionId !== session.id) sink.onExternalSessionId(session.id);
     await applySessionConfig(this.rpc, session, request, permissionCap, signal);
     sink.onSessionState?.({ sessionId: session.id, resumed: !created, ...sessionUpdateState(session) });
@@ -114,6 +124,7 @@ export class AcpClient {
     const callbacks = new AcpCallbacks({
       request, sink, signal: callbackSignal, permissionCap, dataDir: this.options.dataDir,
       scrub: this.options.scrub ?? { names: [], values: [] }, terminals,
+      grants: this.grants, redaction: this.redaction,
     });
     signal.throwIfAborted();
     const activeTurn: PromptTurn = {
@@ -233,10 +244,12 @@ export class AcpClient {
   private reportSession(session: AcpSession): void {
     const option = configOption(session, "model");
     const models = option ? configSelections(option) : selections(session.models.availableModels, "modelId");
+    const reasoningSteps = reasoningStepsFor(session.configOptions);
     this.options.onPeerInfo({
       authState: "ready",
       models: models.map(({ id, name, description }) => ({
         id, name: this.redaction.text(name), description: description === undefined ? undefined : this.redaction.text(description),
+        reasoningSteps,
       })).filter(({ id }) => this.redaction.text(id) === id),
       capabilities: { multiModel: models.length > 0 },
     });
@@ -310,11 +323,31 @@ export class AcpClient {
     const session = this.sessions.get(threadId);
     if (!session) return false;
     this.sessions.delete(threadId);
+    this.grants.clear(session.id);
     if (record(this.capabilities.sessionCapabilities).close && !this.rpc.signal.aborted) {
       await this.rpc.request("session/close", { sessionId: session.id }, { timeoutMs: 1000 });
     }
     return true;
   }
 
-  close(): Promise<void> { return this.rpc.close(); }
+  close(): Promise<void> {
+    this.grants.clearAll();
+    return this.rpc.close();
+  }
+
+  async setMode(threadId: string, modeId: string, signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted();
+    const session = this.sessions.get(threadId);
+    if (!session) throw new DOMException("No live ACP session for this thread", "NotFoundError");
+    const restriction = this.modeRestrictions.get(session);
+    const allowed = restriction === "plan" ? modeIds.plan
+      : restriction === "ask" ? [...modeIds.plan, ...modeIds.ask]
+      : restriction === "accept-edits" ? [...modeIds.plan, ...modeIds.ask, ...modeIds["accept-edits"]]
+      : undefined;
+    if (allowed && !allowed.includes(modeId.toLowerCase())) {
+      throw new Error("The ACP mode is incompatible with this thread’s permissions");
+    }
+    await setLiveMode(this.rpc, session, modeId, signal);
+    this.reportSession(session);
+  }
 }

@@ -324,4 +324,20 @@ export class AcpAgentDriver implements AgentDriver {
     this.retiring.set(cwd, closing);
     return closing;
   }
+
+  async setMode(threadId: string, modeId: string, signal: AbortSignal): Promise<void> {
+    const liveSignal = AbortSignal.any([signal, this.lifetime.signal]);
+    liveSignal.throwIfAborted();
+    for (const { client } of this.workspaces.values()) {
+      if (!client || client.signal.aborted) continue;
+      try {
+        await client.setMode(threadId, modeId, liveSignal);
+        return;
+      } catch (error) {
+        liveSignal.throwIfAborted();
+        if (!(error instanceof DOMException) || error.name !== "NotFoundError") throw error;
+      }
+    }
+    throw new DOMException("No live ACP session for this thread", "NotFoundError");
+  }
 }

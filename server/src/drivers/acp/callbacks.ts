@@ -1,16 +1,24 @@
 import { randomUUID } from "node:crypto";
 import { closeSync, constants, fstatSync, ftruncateSync, mkdirSync, openSync, readSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import type { AcpDiff, AcpToolKind, ApprovalOption, ApprovalPreview } from "../../../../shared/acp-session.ts";
 import type { ApprovalDecision, PermissionMode } from "../../../../shared/protocol.ts";
 import { lowerMode } from "../../agent/permissions.ts";
+import { RunRedaction } from "../../agent/redact.ts";
 import type { EnvScrub } from "../../env.ts";
 import { guardPath, isInside, isProtectedCommand, isProtectedPath, type SafePath } from "../../paths.ts";
 import { JsonRpcError, sanitizedChildEnv, type JsonRpcStdioTransport } from "../../rpc/jsonrpc-stdio.ts";
 import type { DriverEventSink, DriverTurnRequest } from "../types.ts";
+import { SessionGrants } from "./grants.ts";
 import { AcpTerminals } from "./terminal.ts";
 
 const MAX_FILE_BYTES = 1024 * 1024;
+const MAX_DIFF_BYTES = 64 * 1024;
 const CANCELLED = { outcome: { outcome: "cancelled" } };
+const TOOL_KINDS = new Set<unknown>(["read", "edit", "delete", "move", "search", "execute", "think", "fetch", "switch_mode", "other"]);
+const APPROVAL_KINDS = new Set<unknown>(["allow_once", "allow_always", "reject_once", "reject_always"]);
+type ApprovalRequest = Parameters<DriverEventSink["onRequestApproval"]>[0];
+type Redact = (value: string) => string;
 
 export function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -114,6 +122,84 @@ function readText(safe: SafePath): string {
   });
 }
 
+function clipCharacters(value: string, limit: number): string {
+  let end = Math.min(value.length, limit);
+  if (end < value.length && /[\uD800-\uDBFF]/.test(value[end - 1])) end--;
+  return value.slice(0, end).toWellFormed();
+}
+
+function clipDiffText(value: string): string {
+  if (Buffer.byteLength(value) <= MAX_DIFF_BYTES) return value.toWellFormed();
+  let length = 0;
+  let remaining = MAX_DIFF_BYTES;
+  for (const character of value) {
+    remaining -= Buffer.byteLength(character);
+    if (remaining < 0) break;
+    length += character.length;
+  }
+  return value.slice(0, length).toWellFormed();
+}
+
+function previewPath(cwd: string, value: unknown, redact: Redact): string | undefined {
+  if (typeof value !== "string" || !value || value.includes("\0")) return undefined;
+  const absolute = path.resolve(cwd, value);
+  return clipCharacters(redact(isInside(cwd, absolute) ? path.relative(cwd, absolute) || "." : absolute), 4096);
+}
+
+function approvalDiff(content: unknown, displayPath: (value: unknown) => string | undefined, redact: Redact): AcpDiff | undefined {
+  const diff = list(content).map(record).find(({ type }) => type === "diff");
+  if (!diff || typeof diff.newText !== "string") return undefined;
+  const file = displayPath(diff.path);
+  if (!file) return undefined;
+  const oldText = typeof diff.oldText === "string" ? redact(diff.oldText) : null;
+  const newText = redact(diff.newText);
+  const oldPreview = oldText === null ? null : clipDiffText(oldText);
+  const newPreview = clipDiffText(newText);
+  const truncated = oldPreview?.length !== oldText?.length || newPreview.length < newText.length;
+  return { path: file, oldText: oldPreview, newText: newPreview, ...(truncated && { truncated }) };
+}
+
+function approvalPreview(
+  call: Record<string, unknown>, toolKind: AcpToolKind, options: Record<string, unknown>[], cwd: string, redact: Redact,
+): ApprovalPreview {
+  const displayPath = (value: unknown) => previewPath(cwd, value, redact);
+  const locations = list(call.locations).slice(0, 20).flatMap((entry) => {
+    const { path, line } = record(entry);
+    const file = displayPath(path);
+    if (!file) return [];
+    return [{ path: file, ...(typeof line === "number" && Number.isSafeInteger(line) && line >= 0 && { line }) }];
+  });
+  const rawInput = record(call.rawInput);
+  const rawCommand = rawInput.command;
+  const command = typeof rawCommand === "string" ? rawCommand
+    : Array.isArray(rawCommand) && rawCommand.every((arg) => typeof arg === "string") ? rawCommand.join(" ") : undefined;
+  return {
+    toolKind, locations,
+    diff: approvalDiff(call.content, displayPath, redact),
+    command: command === undefined ? undefined : clipCharacters(redact(command), 2000),
+    cwd: displayPath(rawInput.cwd),
+    options: options.flatMap(({ optionId, kind, name }) => {
+      if (typeof optionId !== "string" || !optionId || !APPROVAL_KINDS.has(kind)) return [];
+      return [{ id: redact(optionId), kind: kind as ApprovalOption["kind"],
+        label: typeof name === "string" ? clipCharacters(redact(name), 80) : "" }];
+    }),
+  };
+}
+
+function approvalDetail(title: string, { toolKind, locations, diff, command }: ApprovalPreview): string {
+  const file = diff?.path ?? locations[0]?.path;
+  let detail = title;
+  if (toolKind === "execute" && command) detail = `Kjør: ${command}`;
+  if (file) {
+    if (toolKind === "edit") detail = `${diff?.oldText === null ? "Opprett" : "Rediger"} ${file}`;
+    if (toolKind === "delete") detail = `Slett ${file}`;
+    if (toolKind === "move") detail = `Flytt ${file}`;
+    if (toolKind === "read") detail = `Les ${file}`;
+    if (toolKind === "search") detail = `Søk i ${file}`;
+  }
+  return detail.replace(/\s+/g, " ").trim() || "ACP tool";
+}
+
 interface CallbackOptions {
   request: DriverTurnRequest;
   sink: DriverEventSink;
@@ -122,21 +208,34 @@ interface CallbackOptions {
   permissionCap: PermissionMode | null;
   scrub: EnvScrub;
   terminals: AcpTerminals;
+  grants?: SessionGrants;
+  redaction?: Pick<RunRedaction, "text">;
 }
 
 export class AcpCallbacks {
   private readonly options: CallbackOptions;
+  private readonly grants: SessionGrants;
+  private readonly redaction: Pick<RunRedaction, "text">;
 
-  constructor(options: CallbackOptions) { this.options = options; }
+  constructor(options: CallbackOptions) {
+    this.options = options;
+    this.grants = options.grants ?? new SessionGrants();
+    if (options.redaction) this.redaction = options.redaction;
+    else {
+      const redaction = new RunRedaction();
+      for (const value of options.scrub.values) redaction.add(value);
+      this.redaction = redaction;
+    }
+  }
 
-  private async approval(callId: string, title: string, detail: string): Promise<ApprovalDecision | "cancelled"> {
+  private async approval(input: ApprovalRequest): Promise<ApprovalDecision | "cancelled"> {
     const { sink, signal } = this.options;
     if (signal.aborted) return "cancelled";
     const cancellation = Promise.withResolvers<"cancelled">();
     const abort = () => cancellation.resolve("cancelled");
     signal.addEventListener("abort", abort, { once: true });
     try {
-      return await Promise.race([sink.onRequestApproval({ callId, title, detail }), cancellation.promise]);
+      return await Promise.race([sink.onRequestApproval(input), cancellation.promise]);
     } finally {
       signal.removeEventListener("abort", abort);
     }
@@ -147,7 +246,7 @@ export class AcpCallbacks {
     if (request.planMode || permissionCap === "ask" || (permissionCap === "accept-edits" && kind === "execute")) throw forbidden();
     const mode = permissionCap ? lowerMode(request.permissionMode, permissionCap) : request.permissionMode;
     if (mode === "ask" || (mode === "accept-edits" && kind === "execute")) {
-      const decision = await this.approval(randomUUID(), title, detail);
+      const decision = await this.approval({ callId: randomUUID(), title, detail });
       if (decision !== "allow" && decision !== "allow-always") throw forbidden();
     }
     signal.throwIfAborted();
@@ -160,7 +259,7 @@ export class AcpCallbacks {
     if (!Array.isArray(params.options) || params.options.length > 64) throw invalid();
     const options = params.options.map(record);
     if (signal.aborted) return CANCELLED;
-    const select = (kind: "allow_once" | "reject_once") => {
+    const select = (kind: ApprovalOption["kind"]) => {
       const option = options.find((item) => item.kind === kind && typeof item.optionId === "string" && item.optionId);
       return option ? { outcome: { outcome: "selected", optionId: option.optionId } } : CANCELLED;
     };
@@ -168,12 +267,27 @@ export class AcpCallbacks {
     const edits = call.kind === "edit" || call.kind === "delete" || call.kind === "move";
     if ((request.planMode || permissionCap === "ask") && !readOnly) return select("reject_once");
     if (permissionCap === "accept-edits" && !readOnly && !edits) return select("reject_once");
-    if (select("allow_once") === CANCELLED) return select("reject_once");
-    const title = typeof call.title === "string" ? call.title.slice(0, 500) : "ACP tool";
-    const detail = JSON.stringify({ kind: call.kind, input: call.rawInput, locations: call.locations }).slice(0, 8000);
-    const decision = await this.approval(id, title, detail);
+    const allowOnce = select("allow_once");
+    const allowAlways = select("allow_always");
+    if (allowOnce === CANCELLED && allowAlways === CANCELLED) return select("reject_once");
+    const toolKind = TOOL_KINDS.has(call.kind) ? call.kind as AcpToolKind : "other";
+    const grantTitle = typeof call.title === "string" ? call.title : "";
+    const sessionId = typeof params.sessionId === "string" ? params.sessionId : "";
+    const canUseGrant = !request.planMode && !!sessionId;
+    if (canUseGrant && allowOnce !== CANCELLED && this.grants.isAllowed(sessionId, toolKind, grantTitle)) return allowOnce;
+    const redact = (value: string) => this.redaction.text(value);
+    const title = clipCharacters(redact(grantTitle), 500) || "ACP tool";
+    const preview = approvalPreview(call, toolKind, options, request.cwd, redact);
+    const decision = await this.approval({
+      callId: id, title, detail: approvalDetail(title, preview), preview, canAllowAlways: allowAlways !== CANCELLED,
+    });
     if (signal.aborted || decision === "cancelled") return CANCELLED;
-    return select(decision === "deny" ? "reject_once" : "allow_once");
+    if (decision === "deny") return select("reject_once");
+    if (decision === "allow-always") {
+      if (allowAlways !== CANCELLED) return allowAlways;
+      if (canUseGrant && allowOnce !== CANCELLED) this.grants.allow(sessionId, toolKind, grantTitle);
+    }
+    return allowOnce;
   }
 
   read(params: Record<string, unknown>) {
