@@ -2,13 +2,14 @@ import type { Project, Thread } from "../../../shared/protocol";
 import { post } from "../lib/api";
 import { language, t } from "../lib/i18n";
 import { acpSession } from "../state/acp-session";
+import { closeAcpView, openAcpSetup, openAcpUsage } from "../state/acp-views";
 import { dispatchComposerCommand } from "../state/actions";
 import { toast } from "../state/app";
 import { createThreadFor, openThread } from "../state/navigate";
 import { driverFor, isAcpWorkspace, preferredExternal, threadWorkspaceKind } from "../state/workspace-kind";
 import type { ActionDef } from "./CommandPalette";
 import { confirmDialog } from "./dialogs";
-import { IconCompose, IconInfo, IconReset, IconSliders, IconSpark } from "./icons";
+import { IconCompose, IconGauge, IconInfo, IconReset, IconSettings, IconSliders, IconSpark } from "./icons";
 
 interface AcpPaletteContext {
   thread: Thread | undefined;
@@ -44,6 +45,8 @@ export function acpPaletteItems({ thread: focused, project }: AcpPaletteContext)
   const engineId = selection?.engineId;
   const agent = driverFor(engineId)?.name ?? engineId ?? t("Ukjent agent");
   const items: ActionDef[] = [
+    { id: "acp.usage", workspace: true, icon: IconGauge, label: t("Bruk og grenser"), run: openAcpUsage },
+    { id: "acp.setup", workspace: true, icon: IconSettings, label: t("Sett opp ACP-agenter"), run: () => openAcpSetup() },
     {
       id: "agent.model", workspace: true, icon: IconSliders, keys: "agent.model",
       label: t("Velg agent og modell"), run: () => dispatchComposerCommand("open-model"),
@@ -59,7 +62,11 @@ export function acpPaletteItems({ thread: focused, project }: AcpPaletteContext)
     items.push({
       id: "acp.thread.new", workspace: true, icon: IconCompose,
       label: t("Ny tråd med {agent} i {project}", { agent, project: project.name }), words: t("agent prosjekt ny tråd"),
-      run: async () => openThread(await createThreadFor(project.id, selection?.modelId ?? null, { engineId })),
+      run: async () => {
+        const created = await createThreadFor(project.id, selection?.modelId ?? null, { engineId });
+        closeAcpView();
+        await openThread(created);
+      },
     });
   }
 
