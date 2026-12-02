@@ -12,6 +12,7 @@ import {
   activateDriver, driverEnabled, driverFor, drivers, installDriver, openSetupTerminal,
   preferredExternal, probeDriver, readyDrivers, selectExternal,
 } from "../state/workspace-kind";
+import { restorePageFocus } from "./acp-page-focus";
 import { AgentIcon } from "./ModelMenu";
 import { ProjectGlyph } from "./ProjectGlyph";
 import { IconCheck, IconChevron, IconClose, IconCopy, IconPlus, IconSearch, IconTerminal } from "./icons";
@@ -22,6 +23,8 @@ const TerminalView = lazy(() => import("./TerminalDrawerView"));
 type Step = 1 | 2 | 3;
 type DriverAction = "activate" | "ready" | "auth" | "cli" | "install" | "terminal";
 type SetupTerminal = { driverId: string; terminalId: string; projectId: string; action: "login" | "install" };
+// What the server reports for a CLI it did not find (drivers/setup.ts).
+const CLI_NOT_FOUND = "CLI-en ble ikke funnet.";
 
 function Command(props: { value: string }) {
   const [copied, setCopied] = createSignal(false);
@@ -68,6 +71,11 @@ function DriverCard(props: {
   const binary = () => setup()?.cli.binaries.find((item) => item.installed);
   const version = () => binary()?.version ?? availability()?.version;
   const models = () => availability()?.authState === "ready" ? availability()?.models ?? [] : [];
+  // «Ikke installert» already says that the CLI is missing. A failed install is still reported.
+  const cliError = () => {
+    const error = setup()?.cli.error;
+    return readiness() === "missing" && error === CLI_NOT_FOUND ? undefined : error;
+  };
   const statusLabel = () => {
     if (!availability()) return t("Status ukjent");
     switch (readiness()) {
@@ -176,7 +184,7 @@ function DriverCard(props: {
           </button>
         </div>
       </Show>
-      <Show when={props.error || setup()?.cli.error || (props.step === 2 && (setup()?.auth.error || setup()?.probe.error))}>
+      <Show when={props.error || cliError() || (props.step === 2 && (setup()?.auth.error || setup()?.probe.error))}>
         {(message) => <p class="acp-wizard-error" role="alert">{lookupMessage(message())}</p>}
       </Show>
     </article>
@@ -270,7 +278,12 @@ export function AcpSetupWizard() {
       case 3: return sortedProjects().length;
     }
   };
-  const cardIds = createMemo(() => (step() === 1 ? drivers() : installed()).map((driver) => driver.id));
+  // Step 1 lists what was found first, then what can be installed, each in the catalog's order.
+  const cardIds = createMemo(() => {
+    const found = installed();
+    const missing = step() === 1 ? drivers().filter((driver) => !found.includes(driver)) : [];
+    return [...found, ...missing].map((driver) => driver.id);
+  });
   const goTo = (value: Step) => {
     setFocusedDriver(undefined);
     setStep(value);
@@ -279,7 +292,7 @@ export function AcpSetupWizard() {
 
   const leaveWizard = () => {
     closeAcpView();
-    if (opener?.isConnected) opener.focus({ preventScroll: true });
+    restorePageFocus(opener);
   };
 
   function navigateSteps(event: KeyboardEvent, value: Step) {

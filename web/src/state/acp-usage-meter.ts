@@ -67,6 +67,21 @@ export function formatResetCountdown(resetsAt: number, now = Date.now()): string
   return t("Nullstilles om {minutes} min", { minutes: totalMinutes });
 }
 
+const AXIS_STEPS = [1, 1.5, 2, 2.5, 3, 4, 5, 10];
+
+/**
+ * The top of the chart's value axis. The axis has four equal steps, so the top is four times a
+ * round step: every gridline then reads as a round number (0, 1, 2, 3, 4 mill.) instead of a
+ * rounded one (2,25 shown as «2,3 mill.»). Token counts get whole steps.
+ */
+export function chartAxisMaximum(peak: number, whole = false): number {
+  if (!(peak > 0)) return whole ? 4 : 1;
+  const quarter = peak / 4;
+  const scale = 10 ** Math.floor(Math.log10(quarter));
+  const step = (AXIS_STEPS.find((candidate) => candidate * scale >= quarter * (1 - 1e-9)) ?? 10) * scale;
+  return 4 * (whole ? Math.max(1, Math.ceil(step)) : step);
+}
+
 const driverColors = new Map([
   ["acp:claude-code", "#D97757"],
   ["acp:codex", "#10A37F"],

@@ -210,6 +210,10 @@
   background: var(--surface);
 }
 
+/* A long name or path wraps inside its own column; the button keeps its place at the end. */
+.acp-wizard-project { flex-wrap: nowrap; }
+.acp-wizard-project-info { flex: 1 1 auto; }
+.acp-wizard-project > .btn { flex: none; }
 .acp-wizard-project:first-child { border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
 .acp-wizard-project:last-child { border-block-end: 1px solid var(--border); border-end-start-radius: var(--radius-lg); border-end-end-radius: var(--radius-lg); }
 .acp-wizard-project-info > div { display: grid; min-width: 0; overflow-wrap: anywhere; }

@@ -17,7 +17,7 @@ Object.defineProperty(globalThis, "localStorage", {
   value: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) },
 });
 const {
-  applyLocalBudget, driverAccentColor, formatResetCountdown, localUsageBudget, parseUsageBudget, refreshUsageMeter,
+  applyLocalBudget, chartAxisMaximum, driverAccentColor, formatResetCountdown, localUsageBudget, parseUsageBudget, refreshUsageMeter,
   setLocalUsageBudget, setUsageRange, todayUsageSummary, usageError, usageLoading, usageReport,
 } = await import(stateUrl.href);
 const { finishRun } = await import(home);
@@ -166,4 +166,22 @@ test("et ugyldig svar beholder sist viste rapport og kan hentes på nytt", async
   await refreshUsageMeter();
   assert.equal(usageError(), undefined);
   assert.equal(usageReport()?.todayTokens, 420);
+});
+
+test("diagrammets akse ender på fire runde trinn som rommer toppen", () => {
+  // Every gridline is a quarter of the top, so the top is four times a round step.
+  for (const [peak, top] of [
+    [2_767_500, 4_000_000], [25_000, 40_000], [10_300_000, 12_000_000], [4_000_000, 4_000_000], [4_000_001, 6_000_000],
+    [960_000, 1_000_000], [36_000, 40_000], [199, 200], [7, 8], [1, 4], [0.0728, 0.08], [31.6, 40], [0.004, 0.004],
+  ]) {
+    const whole = Number.isInteger(peak);
+    const maximum = chartAxisMaximum(peak, whole);
+    assert.ok(Math.abs(maximum - top) <= top * 1e-9, `${peak} → ${maximum}, expected ${top}`);
+    assert.ok(maximum >= peak, `${peak} fits under ${maximum}`);
+    if (whole) assert.ok(Number.isInteger(maximum / 4), `${peak}: whole tokens on every gridline`);
+  }
+  // An empty chart still has an axis to draw.
+  assert.equal(chartAxisMaximum(0), 1);
+  assert.equal(chartAxisMaximum(0, true), 4);
+  assert.equal(chartAxisMaximum(Number.NaN), 1);
 });

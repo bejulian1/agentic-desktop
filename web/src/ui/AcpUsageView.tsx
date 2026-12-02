@@ -3,12 +3,13 @@ import type { UsageMeterRange, UsageMeterReport, UsageProviderMeter, UsageWindow
 import { formatTokens } from "../lib/format";
 import { language, localizedFormat, t } from "../lib/i18n";
 import {
-  applyLocalBudget, driverAccentColor, formatResetCountdown, localUsageBudget, parseUsageBudget,
+  applyLocalBudget, chartAxisMaximum, driverAccentColor, formatResetCountdown, localUsageBudget, parseUsageBudget,
   refreshUsageMeter, setLocalUsageBudget, setUsageRange, todayUsageSummary, usageError,
   usageLoading, usageRange, usageReport,
 } from "../state/acp-usage-meter";
 import { runsFinished } from "../state/home";
 import { driverFor } from "../state/workspace-kind";
+import { restorePageFocus } from "./acp-page-focus";
 import { IconArrowDown, IconArrowUp, IconBack, IconGauge, IconReload } from "./icons";
 import { AgentIcon } from "./ModelMenu";
 import { Segmented } from "./settings/parts";
@@ -98,9 +99,10 @@ function WindowMeter(props: { window: UsageWindowMeter; reference: number | null
         <Show when={hasBudget()}><strong>{remaining()}</strong></Show>
       </div>
       <div class="usage-meter-track" aria-hidden="true">
-        <span class="usage-meter-fill" style={{ width: `${fill()}%`, "background-color": fillColor() }} />
+        <span class="usage-meter-fill" classList={{ "usage-meter-fill-relative": !hasBudget() }} style={{ width: `${fill()}%`, "background-color": fillColor() }} />
         <Show when={hasBudget()}>
-          <span class="usage-meter-marker" style={{ left: `${marker()}%` }} />
+          {/* The tick stays inside the track at 0 % and 100 %. */}
+          <span class="usage-meter-marker" style={{ left: `clamp(1px, ${marker()}%, 100% - 1px)` }} />
         </Show>
       </div>
       <div class="usage-meter-window-row usage-meter-muted">
@@ -163,7 +165,8 @@ function ProviderWindows(props: { provider: UsageProviderMeter; now: number; max
         </button>
       </div>
       <Show when={editing()}>
-        <form id={formId} class="usage-meter-budget" onSubmit={save} onKeyDown={(event) => {
+        {/* A native listener: it must stop Escape before the page's own listener closes the page. */}
+        <form id={formId} class="usage-meter-budget" onSubmit={save} on:keydown={(event) => {
           if (event.key === "Escape") {
             event.stopPropagation();
             close();
@@ -186,7 +189,7 @@ function ProviderWindows(props: { provider: UsageProviderMeter; now: number; max
           <p class="usage-meter-muted">{t("Personlige referansegrenser i tokens. La et felt stå tomt for å fjerne grensen.")}</p>
           <Show when={invalid()}><p class="usage-meter-error" role="alert">{t("Skriv et positivt antall tokens, for eksempel 500000 eller 5M.")}</p></Show>
           <div class="usage-meter-actions">
-            <button type="submit" class="btn btn-small">{t("Lagre")}</button>
+            <button type="submit" class="btn btn-small btn-primary">{t("Lagre")}</button>
             <Show when={budget()}>
               <button type="button" class="btn btn-small" onClick={() => { setLocalUsageBudget(props.provider.driverId, {}); close(); }}>{t("Fjern grensene")}</button>
             </Show>
@@ -240,11 +243,6 @@ const plotWidth = chart.width - chart.left - chart.right;
 const plotHeight = chart.bottom - chart.top;
 const axisSteps = [1, 0.75, 0.5, 0.25, 0];
 
-function tickMaximum(max: number): number {
-  const scale = 10 ** Math.floor(Math.log10(max));
-  return Math.ceil(max / scale) * scale;
-}
-
 function ActivityChart(props: { report: UsageMeterReport; metric: Metric }) {
   const [hovered, setHovered] = createSignal<number>();
   const [focused, setFocused] = createSignal<number>();
@@ -263,12 +261,32 @@ function ActivityChart(props: { report: UsageMeterReport; metric: Metric }) {
     return { bucket, parts, total: metricValue(props.metric, bucket.totalTokens, bucket.apiEquivalentUsd) };
   }));
   const peak = () => Math.max(0, ...bins().map(({ total }) => total ?? 0));
-  const maximum = () => peak() > 0 ? tickMaximum(peak()) : 1;
+  const maximum = () => chartAxisMaximum(peak(), props.metric === "tokens");
   const step = () => plotWidth / Math.max(1, bins().length);
   const barWidth = () => Math.min(64, step() * 0.72);
   const xAt = (index: number) => chart.left + (index + 0.5) * step();
   const yAt = (value: number) => chart.bottom - (value / maximum()) * plotHeight;
   const active = () => bins()[highlighted() ?? -1];
+  // One tab stop for the whole chart: the arrow keys, Home and End move between the columns.
+  const [cursor, setCursor] = createSignal(Number.POSITIVE_INFINITY);
+  const tabStop = () => Math.min(cursor(), bins().length - 1);
+  const targets: SVGRectElement[] = [];
+  const moveTo = (index: number) => {
+    const next = Math.max(0, Math.min(bins().length - 1, index));
+    setCursor(next);
+    targets[next]?.focus();
+  };
+  // The tooltip stands beside its column, on the side with more room, so it never covers the
+  // column it describes and never leaves the chart.
+  const tooltipPlace = () => {
+    const index = highlighted()!;
+    const center = xAt(index) / chart.width * 100;
+    const offset = (barWidth() / 2 + 8) / chart.width * 100;
+    const room = "100% - min(15rem, 100%)";
+    return index >= bins().length / 2
+      ? { left: "auto", right: `clamp(0px, ${100 - center + offset}%, ${room})` }
+      : { left: `clamp(0px, ${center + offset}%, ${room})`, right: "auto" };
+  };
   const displayDate = (bin: (ReturnType<typeof bins>)[number]) => {
     const { startAt, endAt } = bin.bucket;
     const start = new Date(startAt);
@@ -316,18 +334,33 @@ function ActivityChart(props: { report: UsageMeterReport; metric: Metric }) {
                     </Show>
                     <rect x={xAt(index()) - step() / 2 + 1} y={chart.top} width={step() - 2} height={plotHeight}
                       rx={4} class="usage-meter-chart-target" classList={{ "usage-meter-chart-highlight": highlighted() === index() }}
-                      tabIndex={0} role="img" aria-label={breakdown(bin)}
+                      ref={(target) => { targets[index()] = target; }}
+                      tabindex={tabStop() === index() ? 0 : -1} role="img" aria-label={breakdown(bin)}
                       onPointerEnter={() => setHovered(index())} onPointerLeave={() => setHovered(undefined)}
-                      onFocus={() => setFocused(index())} onBlur={() => setFocused(undefined)}
-                      onKeyDown={(event) => {
-                        if (event.key === "Escape") { setHovered(undefined); setFocused(undefined); }
+                      onFocus={() => { setCursor(index()); setFocused(index()); }} onBlur={() => setFocused(undefined)}
+                      on:keydown={(event) => {
+                        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                        switch (event.key) {
+                          case "ArrowRight": moveTo(index() + 1); break;
+                          case "ArrowLeft": moveTo(index() - 1); break;
+                          case "Home": moveTo(0); break;
+                          case "End": moveTo(bins().length - 1); break;
+                          case "Escape":
+                            // The first Escape puts the tooltip away; the next one leaves the page.
+                            if (highlighted() === undefined) return;
+                            setHovered(undefined);
+                            setFocused(undefined);
+                            event.stopPropagation();
+                            return;
+                          default: return;
+                        }
+                        event.preventDefault();
                       }} />
                   </g>
                 }</For>
               </svg>
               <Show when={active()}>{(bin) =>
-                <div class="usage-meter-tooltip" aria-hidden="true"
-                  style={{ left: `clamp(0px, ${(xAt(highlighted()!) + 14) / chart.width * 100}%, 100% - min(15rem, 100%))` }}>
+                <div class="usage-meter-tooltip" aria-hidden="true" style={tooltipPlace()}>
                   <strong>{displayDate(bin())}</strong>
                   <span>{metricLabel(props.metric)} · {exactMetric(props.metric, bin().total)}</span>
                   <For each={bin().parts}>{(part) =>
@@ -422,7 +455,9 @@ function Breakdown(props: { report: UsageMeterReport }) {
   const rows = createMemo(() => {
     const list: BreakdownRow[] = group() === "driver"
       ? props.report.providers.map((row) => ({ ...row, driverName: row.name, cache: cacheTokens(row) }))
-      : props.report.models.map((row) => ({
+      // A turn is counted under the thread's chosen model and its tokens under the model the agent
+      // reports, so «the agent's default» leaves a nameless row without tokens. It says nothing.
+      : props.report.models.filter((row) => row.modelId || row.tokens > 0).map((row) => ({
         ...row, name: row.modelId || t("Ukjent modell"), cache: cacheTokens(row),
         cacheHitRatio: row.cacheReadTokens / Math.max(1, row.uncachedInputTokens + row.cacheReadTokens),
       }));
@@ -494,17 +529,29 @@ export function AcpUsageView(props: { onClose: () => void; onOpenSetup?: () => v
   const [metric, setMetric] = createSignal<Metric>("tokens");
   const [now, setNow] = createSignal(Date.now());
   const headingId = createUniqueId();
+  let opener: HTMLElement | null = null;
+  const close = () => {
+    props.onClose();
+    restorePageFocus(opener);
+  };
   createEffect(on([usageRange, runsFinished], ([range]) => void refreshUsageMeter(range)));
   onMount(() => {
+    opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
     onCleanup(() => window.clearInterval(timer));
   });
 
   return (
-    <section class="usage-meter-view" aria-labelledby={headingId} data-testid="acp-usage-view">
+    <section class="usage-meter-view" aria-labelledby={headingId} data-testid="acp-usage-view"
+      on:keydown={(event) => {
+        if (event.key !== "Escape" || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      }}>
       <div class="usage-meter-body">
         <header class="usage-meter-header">
-          <button type="button" class="usage-meter-back" onClick={props.onClose}><IconBack size={16} />{t("Tilbake til tråder")}</button>
+          <button type="button" class="usage-meter-back" onClick={close}><IconBack size={16} />{t("Tilbake til tråder")}</button>
           <div class="usage-meter-heading">
             <div>
               <h1 id={headingId}>{t("Bruk og grenser")}</h1>

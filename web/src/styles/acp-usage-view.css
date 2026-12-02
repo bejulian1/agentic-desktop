@@ -226,6 +226,9 @@
   transition: width 160ms ease-out;
 }
 
+/* Without a limit the bar only compares the providers with each other, so it is quieter than a gauge. */
+.usage-meter-fill-relative { opacity: 0.55; }
+
 .usage-meter-marker {
   position: absolute;
   top: calc(-1 * var(--space-0));
@@ -344,7 +347,15 @@
 .usage-meter-legend li { gap: var(--space-2); }
 
 .usage-meter-table-card { padding: 0; }
-.usage-meter-table-scroll { border-radius: inherit; }
+/* Columns that do not fit are a scroll away: a soft edge shows on the side that has more. */
+.usage-meter-table-scroll {
+  border-radius: inherit;
+  background:
+    linear-gradient(to right, var(--surface) 40%, transparent) left center / var(--space-8) 100% no-repeat local,
+    linear-gradient(to left, var(--surface) 40%, transparent) right center / var(--space-8) 100% no-repeat local,
+    linear-gradient(to right, color-mix(in srgb, var(--text) 16%, transparent), transparent) left center / var(--space-3) 100% no-repeat scroll,
+    linear-gradient(to left, color-mix(in srgb, var(--text) 16%, transparent), transparent) right center / var(--space-3) 100% no-repeat scroll;
+}
 .usage-meter-table { width: 100%; border-collapse: collapse; font-size: 0.8125rem; text-align: end; }
 .usage-meter-table thead { background: var(--surface-2); }
 .usage-meter-table tbody tr:hover { background: var(--surface-2); }
@@ -358,14 +369,19 @@
 .usage-meter-table tbody tr { border-top: 1px solid var(--border); }
 .usage-meter-table thead th { padding-block: var(--space-1); }
 
+/* The button's padding hangs outside the cell, so each heading lines up with the values under it.
+   In the number columns the sort arrow stands before the heading for the same reason. */
 .usage-meter-table thead button {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
+  margin-inline: calc(-1 * var(--space-1));
   padding: var(--space-1);
   border-radius: var(--radius-sm);
   font-weight: 600;
 }
+
+.usage-meter-table thead th:not(:first-child) button { flex-direction: row-reverse; }
 
 .usage-meter-table thead button:hover { background: var(--surface); }
 .usage-meter-table-name { display: flex; align-items: center; gap: var(--space-2); }
