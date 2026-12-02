@@ -642,12 +642,7 @@ export function AllowAlwaysScope(props: { rule: string; command?: boolean }) {
 export function ApprovalCard(props: { row: ApprovalRow }) {
   const { row } = props;
   const [busy, setBusy] = createSignal(false);
-  const [all, setAll] = createSignal(false);
-  const ask = createMemo(() => describeApproval(row));
-  const lines = createMemo(() => ask().lines?.slice(0, MAX_LINES) ?? []);
-  const hidden = () => (ask().lines?.length ?? 0) - lines().length;
   let card!: HTMLDivElement;
-  let allow!: HTMLButtonElement;
   let returnTo: HTMLElement | null = null;
   const answer = async (decision: ApprovalDecision) => {
     if (busy()) return;
@@ -661,6 +656,19 @@ export function ApprovalCard(props: { row: ApprovalRow }) {
       setBusy(false);
     }
   };
+  if (row.preview) {
+    return (
+      <div class="approval-card acp-approval-card" data-row="approval" role="group" aria-label={t("Godkjenning")} tabIndex={0} ref={card}>
+        <AcpApprovalPreview preview={row.preview} canAllowAlways={row.canAllowAlways} busy={busy()} onAnswer={answer} />
+      </div>
+    );
+  }
+
+  const [all, setAll] = createSignal(false);
+  const ask = createMemo(() => describeApproval(row));
+  const lines = createMemo(() => ask().lines?.slice(0, MAX_LINES) ?? []);
+  const hidden = () => (ask().lines?.length ?? 0) - lines().length;
+  let allow!: HTMLButtonElement;
   // Asked while the message field of this pane is empty and has the focus: the card takes it, so
   // Enter allows and Esc says no, like in a terminal agent. With text in the field, nothing moves.
   onMount(() => {
@@ -703,7 +711,6 @@ export function ApprovalCard(props: { row: ApprovalRow }) {
           <button type="button" class="approval-more" aria-expanded={all()} onClick={() => setAll(!all())}>{all() ? t("Vis mindre") : t("Vis alt ({count} linjer)", { count: ask().lines!.length })}</button>
         </Show>
       </Show>
-      <Show when={row.preview}>{(preview) => <AcpApprovalPreview preview={preview()} />}</Show>
       <Show when={ask().text}><pre class="approval-detail">{ask().text}</pre></Show>
       <Show when={row.canAllowAlways && row.allowAlways}>
         <p class="approval-always" data-testid="approval-always"><AllowAlwaysScope rule={row.allowAlways!} command={row.tool === "run_command"} /></p>
