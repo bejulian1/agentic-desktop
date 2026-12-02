@@ -1,10 +1,10 @@
 // Going to a thread. The model loads first, so the old content stays up until the new content can
 // be shown in one go: no spinner and no blank frame for local data.
-import { batch, createSignal } from "solid-js";
-import type { Thread } from "../../../shared/protocol";
-import { post } from "../lib/api";
-import { app, codeScope, projectOfScope, refreshProject, report, scopeOf, setMode, setProjectId } from "./app";
-import { gridFor } from "./grid";
+import { batch, createEffect, createRoot, createSignal } from "solid-js";
+import type { GitWorkspaceState, Project, Thread } from "../../../shared/protocol";
+import { get, post } from "../lib/api";
+import { app, codeScope, projectOfScope, refreshProject, report, scope, scopeOf, setApp, setMode, setProjectId } from "./app";
+import { gridFor, peekGrid } from "./grid";
 import { openGitWorkspace } from "../ui/dialog-state";
 import { loadModel, peekModel } from "./thread-model";
 import { markSeen } from "./home";
@@ -12,6 +12,7 @@ import { beginNavigation, currentNavigationGeneration, showChatProjectPage } fro
 import { focusDetachedWindow } from "./windows";
 import { chooseWorkspace, isAcpWorkspace, preferredExternal, threadInWorkspace, threadWorkspaceKind } from "./workspace-kind";
 import { t } from "../lib/i18n";
+import { clearDraftEnvironment, draftEnvironment, prepareDraftWorktree } from "./acp-draft";
 
 export function preloadThread(id: string): void {
   if (!peekModel(id)) void loadModel(id).catch(() => undefined);
@@ -103,8 +104,29 @@ export async function createThreadFor(projectId: string | null, modelId: string 
   const engineId = options.engineId ?? selected?.engineId;
   if (acp && !projectId) throw new Error(t("Velg et prosjekt for å starte en agenttråd."));
   if (acp && !engineId) throw new Error(t("Sett opp agenter i Innstillinger"));
+
+  const sourceScope = codeScope(projectId, "acp");
+  // The first send supplies an engine explicitly and runs from the focused draft pane.
+  const sourceGrid = acp && options.engineId && !options.sideOf && scope() === sourceScope ? peekGrid(sourceScope) : undefined;
+  const sourcePane = sourceGrid?.panes().find((pane) => pane.id === sourceGrid.focused() && !pane.threadId());
+  const environment = sourcePane ? draftEnvironment(sourcePane.id) : "local";
+  const navigation = currentNavigationGeneration();
+  let targetProjectId = projectId;
+  if (projectId && environment !== "local") {
+    const apiPath = `/api/projects/${projectId}/git/workspace`;
+    // Let the composer report the server error and restore the first message if Git rejects it.
+    targetProjectId = await prepareDraftWorktree(environment, async () => {
+      const { branch: base } = await get<GitWorkspaceState>(apiPath);
+      const { project } = await post<{ project: Project }>(`/api/projects/${projectId}/git/worktrees`, {
+        branch: environment.worktree.trim(), base: base ?? "HEAD", existing: false,
+      });
+      if (!app.projects[project.id]) setApp("projects", project.id, project);
+      return project.id;
+    });
+  }
+
   const thread = await post<Thread>("/api/threads", {
-    projectId,
+    projectId: targetProjectId,
     mode: projectId || options.code || acp ? "code" : "chat",
     engineId,
     modelId: modelId ?? selected?.modelId ?? undefined,
@@ -114,7 +136,31 @@ export async function createThreadFor(projectId: string | null, modelId: string 
     chatTools: options.chatTools,
     ...(options.chatProjectId ? { chatProjectId: options.chatProjectId } : {}),
   });
-  await loadModel(thread.id, thread.mode === "code");
+  if (environment === "local" || !sourceGrid || !sourcePane) {
+    await loadModel(thread.id, thread.mode === "code");
+    return thread;
+  }
+
+  if (draftEnvironment(sourcePane.id) === environment) clearDraftEnvironment(sourcePane.id);
+  if (!app.threads[thread.id]) setApp("threads", thread.id, thread);
+  await loadModel(thread.id, true).catch(report);
+
+  // The composer transfers edits entered during creation before it binds the new thread.
+  // Once it has done that, place the thread in the grid for the worktree project.
+  createRoot((dispose) => {
+    createEffect(() => {
+      const current = sourceGrid.panes().find((pane) => pane.id === sourcePane.id)?.threadId();
+      if (current === null && scope() === sourceScope) return;
+      dispose();
+      if (current !== thread.id) return;
+      queueMicrotask(() => {
+        sourceGrid.clearThread(thread.id);
+        if (sourceGrid.focused() === sourcePane.id && navigation === currentNavigationGeneration()) {
+          void openThread(thread).catch(report);
+        }
+      });
+    });
+  });
   return thread;
 }
 

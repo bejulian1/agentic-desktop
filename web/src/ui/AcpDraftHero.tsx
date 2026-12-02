@@ -1,6 +1,155 @@
-import type { Project } from "../../../shared/protocol";
+import { createMemo, createResource, createUniqueId, For, onCleanup, Show } from "solid-js";
+import type { GitWorkspaceState, Project } from "../../../shared/protocol";
+import { get } from "../lib/api";
+import { relativeTime } from "../lib/format";
+import { t } from "../lib/i18n";
+import { on } from "../lib/socket";
+import { branchSlug, draftEnvironment, readinessOf, setDraftEnvironment } from "../state/acp-draft";
+import { app, listed, setFolderPickerOpen, sortedProjects } from "../state/app";
+import { openThread } from "../state/navigate";
+import { openProjectPicker } from "../state/project-picker";
+import { driverEnabled, driverFor, drivers, openDriverSetup, preferredExternal, selectExternal, threadWorkspaceKind } from "../state/workspace-kind";
+import { IconBranch, IconFolder, IconLaptop, IconWorktree } from "./icons";
+import { AgentIcon } from "./ModelMenu";
+import { IconFolderPlus } from "./nav-icons";
+import { ProjectGlyph } from "./ProjectGlyph";
 import "../styles/acp-draft.css";
 
-export function AcpDraftHero(_props: { project?: Project; paneKey: string; onPick: (text: string) => void }) {
-  return null;
+export function AcpDraftHero(props: { project?: Project; paneKey: string; onPick: (text: string) => void }) {
+  const branchHintId = createUniqueId();
+  const existing = () => app.threads[props.paneKey];
+  const activeEngineId = () => existing()?.engineId ?? preferredExternal()?.engineId;
+  const activeAgentName = () => driverFor(activeEngineId())?.name ?? t("agenten");
+  const environment = () => draftEnvironment(props.paneKey);
+  const branch = () => {
+    const selected = environment();
+    return selected === "local" ? undefined : selected.worktree;
+  };
+  const gitProjectId = () => props.project?.folderMissing || existing() ? undefined : props.project?.id;
+  const [git, { refetch }] = createResource(gitProjectId, async (projectId) => ({
+    projectId,
+    state: await get<GitWorkspaceState>(`/api/projects/${projectId}/git/workspace`).catch(() => null),
+  }));
+  const gitState = () => {
+    const info = git();
+    return info?.projectId === gitProjectId() && info?.state?.repository ? info.state : undefined;
+  };
+  onCleanup(on("git.changed", ({ projectId }) => {
+    if (projectId === gitProjectId()) void refetch();
+  }));
+
+  const recent = createMemo(() => {
+    const projectId = props.project?.id;
+    if (!projectId) return [];
+    return Object.values(app.threads)
+      .filter((thread) => listed(thread) && !thread.archived && thread.projectId === projectId && threadWorkspaceKind(thread) === "acp")
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, 3);
+  });
+
+  function chooseWorktree(button: HTMLButtonElement): void {
+    if (branch() !== undefined) return;
+    const prompt = button.closest(".pane-inner")?.querySelector<HTMLTextAreaElement>(".composer-input textarea");
+    setDraftEnvironment(props.paneKey, { worktree: branchSlug(prompt?.value ?? "") });
+  }
+
+  return (
+    <div class="pane-empty home-code home-start acp-draft-hero" data-testid="pane-empty">
+      <div class="acp-draft-content">
+        <h2 class="home-title">{props.project
+          ? t("Hva skal {agent} gjøre i {project}?", { agent: activeAgentName(), project: props.project.name })
+          : t("Velg et prosjekt for å starte")}</h2>
+
+        <div class="acp-draft-choices">
+          <div class="acp-draft-group" role="group" aria-label={t("Prosjekt")}>
+            <span class="acp-draft-label">{t("Prosjekt")}</span>
+            <Show when={props.project || sortedProjects().length} fallback={
+              <button type="button" class="acp-draft-chip" onClick={() => setFolderPickerOpen(true)}>
+                <IconFolderPlus size={16} />{t("Åpne mappe…")}
+              </button>
+            }>
+              <button type="button" class="acp-draft-chip" aria-haspopup="dialog" onClick={() => openProjectPicker(props.paneKey)}>
+                <Show when={props.project} fallback={<><IconFolder size={16} />{t("Velg prosjekt")}</>}>
+                  {(project) => <><ProjectGlyph project={project()} size={16} /><span title={project().name}>{project().name}</span></>}
+                </Show>
+              </button>
+            </Show>
+          </div>
+
+          <div class="acp-draft-group" role="group" aria-label={t("Agent")}>
+            <span class="acp-draft-label">{t("Agent")}</span>
+            <div class="acp-draft-agent-list">
+              <For each={drivers()}>{(driver) => {
+                const status = () => readinessOf(driver, driverEnabled(driver.id));
+                const chip = () => <>
+                  <AgentIcon driver={driver} size={16} />
+                  <span title={driver.name}>{driver.name}</span>
+                  <span class="acp-draft-status" data-tone={status().tone}>{status().label}</span>
+                </>;
+                return (
+                  <Show when={status().action} fallback={
+                    <button type="button" class="acp-draft-chip" aria-pressed={driver.id === activeEngineId()}
+                      onClick={() => selectExternal({ engineId: driver.id, modelId: null })}>
+                      {chip()}
+                    </button>
+                  }>
+                    {(action) => <div class="acp-draft-chip">
+                      {chip()}
+                      <button type="button" class="acp-draft-setup"
+                        aria-label={action() === "login" ? t("Logg inn på {agent}", { agent: driver.name }) : t("Sett opp {agent}", { agent: driver.name })}
+                        onClick={() => openDriverSetup(driver.id, action() === "login" ? 2 : status().tone === "error" ? 1 : 3)}>
+                        {action() === "login" ? t("Logg inn") : t("Sett opp")}
+                      </button>
+                    </div>}
+                  </Show>
+                );
+              }}</For>
+            </div>
+          </div>
+
+          <Show when={gitState()}>
+            {(state) => <div class="acp-draft-group" role="group" aria-label={t("Miljø")}>
+              <span class="acp-draft-label">{t("Miljø")}</span>
+              <div class="acp-draft-toggle">
+                <button type="button" class="acp-draft-chip" aria-pressed={branch() === undefined}
+                  onClick={() => setDraftEnvironment(props.paneKey, "local")}>
+                  <IconLaptop size={15} />{t("Lokalt")}
+                </button>
+                <button type="button" class="acp-draft-chip" aria-pressed={branch() !== undefined} disabled={!state().hasCommits}
+                  title={state().hasCommits ? undefined : t("Repoet trenger en første commit før du kan lage et arbeidstre.")}
+                  onClick={(event) => chooseWorktree(event.currentTarget)}>
+                  <IconWorktree size={15} />{t("Nytt arbeidstre")}
+                </button>
+              </div>
+              <Show when={branch() !== undefined}>
+                <label class="acp-draft-branch">
+                  <span class="acp-draft-label">{t("Nytt grennavn")}</span>
+                  <span class="acp-draft-branch-field">
+                    <IconBranch size={15} />
+                    <input class="input" value={branch() ?? ""} maxlength={120} spellcheck={false} autocomplete="off"
+                      aria-describedby={branchHintId} onInput={(event) => setDraftEnvironment(props.paneKey, { worktree: event.currentTarget.value })} />
+                  </span>
+                </label>
+                <span class="acp-draft-hint" id={branchHintId}>{t("Lages fra {branch} når du sender", { branch: state().branch ?? "HEAD" })}</span>
+              </Show>
+            </div>}
+          </Show>
+        </div>
+
+        <Show when={recent().length}>
+          <section class="acp-draft-recent" aria-label={t("Nylige tråder")}>
+            <h3 class="acp-draft-label">{t("Nylige tråder")}</h3>
+            <ul>
+              <For each={recent()}>{(thread) => <li>
+                <span class="acp-draft-thread" title={thread.title}>{thread.title}</span>
+                <time datetime={new Date(thread.updatedAt).toISOString()}>{relativeTime(thread.updatedAt)}</time>
+                <button type="button" class="btn btn-small" aria-label={t("Fortsett {title}", { title: thread.title })}
+                  onClick={() => void openThread(thread)}>{t("Fortsett")}</button>
+              </li>}</For>
+            </ul>
+          </section>
+        </Show>
+      </div>
+    </div>
+  );
 }
