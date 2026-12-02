@@ -1,10 +1,14 @@
 import { randomUUID } from "node:crypto";
-import type { AcpPlanEntry, AcpSessionState, AcpToolDetail, DriverUsageDelta, ThreadEvent, Usage } from "../../../shared/protocol.ts";
+import type { AcpPlanEntry, AcpToolDetail, DriverUsageDelta, ThreadEvent, Usage } from "../../../shared/protocol.ts";
 import type { EventLog } from "../agent/events.ts";
 import type { RunRedaction } from "../agent/redact.ts";
 import type { Store } from "../db.ts";
 import type { Block } from "../providers/types.ts";
+import type { AcpSessionPatch } from "./session-state.ts";
 import type { DriverEventSink, DriverToolFinish } from "./types.ts";
+
+const TOOL_DETAIL_INTERVAL_MS = 150;
+type ToolDetailEvent = Extract<ThreadEvent, { type: "tool.updated" }>;
 
 type CallBridges = Pick<DriverEventSink, "onRequestApproval" | "onRequestUserInput">;
 interface Options {
@@ -18,7 +22,7 @@ interface Options {
   outputWriter(id: string): (text: string) => void;
   threadChanged(): void;
   usageChanged(): void;
-  sessionChanged?(patch: Partial<Omit<AcpSessionState, "threadId" | "engineId" | "updatedAt">>): void;
+  sessionChanged?(patch: AcpSessionPatch): void;
   bridges: Pick<DriverEventSink, "onRequestSecret"> & {
     [K in keyof CallBridges]: (input: Parameters<CallBridges[K]>[0], localCallId: string) => ReturnType<CallBridges[K]>;
   };
@@ -31,6 +35,8 @@ export function driverTurnEvents(options: Options) {
     startedAt: number;
     output: (text: string) => void;
     redaction: (text: string, end?: boolean) => string;
+    detail?: ToolDetailEvent;
+    detailTimer?: NodeJS.Timeout;
   }>();
   const ids = new Map<string, string>();
   const started = new Set<string>();
@@ -82,6 +88,13 @@ export function driverTurnEvents(options: Options) {
     }
     return value;
   };
+  const flushToolDetail = (tool: { detail?: ToolDetailEvent; detailTimer?: NodeJS.Timeout }) => {
+    clearTimeout(tool.detailTimer);
+    tool.detailTimer = undefined;
+    const detail = tool.detail;
+    tool.detail = undefined;
+    if (detail) append(detail);
+  };
   const finishTool = ({ id, status, result }: DriverToolFinish) => {
     const tool = tools.get(id);
     if (!tool) return;
@@ -89,6 +102,7 @@ export function driverTurnEvents(options: Options) {
     tools.delete(id);
     const tail = tool.redaction("", true);
     if (tail) tool.output(tail);
+    flushToolDetail(tool);
     result = typeof result === "string" ? redact.text(result) : undefined;
     append({ type: "tool.finished", runId, callId: tool.id, status, ...(result !== undefined && { result }), durationMs: Date.now() - tool.startedAt });
     const block: Block = { type: "tool_result", toolUseId: tool.id, content: result ?? "", ...(status !== "done" && { isError: true }) };
@@ -109,7 +123,8 @@ export function driverTurnEvents(options: Options) {
       options.acknowledge();
       const callId = localId(id);
       const details = clean(input ?? {});
-      const tool = redact.text(name);
+      // Keep the existing tool names in thread events and transcript history.
+      const tool = redact.text(name.startsWith("acp.") ? name.slice(4) : name);
       tools.set(id, { id: callId, startedAt: Date.now(), output: options.outputWriter(callId), redaction: redact.stream(true) });
       append({ type: "tool.started", runId, callId, tool, summary: redact.text(summary ?? name), input: details, status });
       store.appendMessage(threadId, { role: "assistant", content: [{ type: "tool_use", id: callId, name: tool, input: details }] });
@@ -118,13 +133,17 @@ export function driverTurnEvents(options: Options) {
       if (!valid()) return;
       const tool = tools.get(id);
       if (!tool) return;
-      append({
+      const safeTitle = title === undefined ? tool.detail?.title : clean(title);
+      tool.detail = {
         type: "tool.updated",
         runId,
         callId: tool.id,
-        ...(title !== undefined && { title: redact.text(title) }),
+        ...(safeTitle !== undefined && { title: safeTitle }),
         detail: clean(detail),
-      });
+      };
+      tool.detailTimer ??= setTimeout(() => {
+        if (valid()) flushToolDetail(tool);
+      }, TOOL_DETAIL_INTERVAL_MS).unref();
     },
     onToolOutput: (id, text) => {
       if (!valid()) return;

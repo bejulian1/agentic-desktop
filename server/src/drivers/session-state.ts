@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { AcpSessionState, ServerMessage } from "../../../shared/protocol.ts";
 
 export type AcpSessionPatch = Partial<Omit<AcpSessionState, "threadId" | "engineId" | "updatedAt">>;
@@ -16,22 +17,21 @@ export class AcpSessionStore {
 
   patch(threadId: string, engineId: string, update: AcpSessionPatch): AcpSessionState {
     const prev = this.states.get(threadId);
-    const next: AcpSessionState = {
+    const base: AcpSessionState = prev ?? {
       threadId,
       engineId,
-      phase: prev?.phase ?? "idle",
-      sessionId: prev?.sessionId ?? null,
-      resumed: prev?.resumed ?? false,
-      modes: prev?.modes ?? [],
-      currentModeId: prev?.currentModeId ?? null,
-      commands: prev?.commands ?? [],
-      context: prev?.context ?? null,
-      ...(prev?.title !== undefined && { title: prev.title }),
-      ...(prev?.pid !== undefined && { pid: prev.pid }),
-      ...(prev?.startedAt !== undefined && { startedAt: prev.startedAt }),
-      ...update,
-      updatedAt: Date.now(),
+      phase: "idle",
+      sessionId: null,
+      resumed: false,
+      modes: [],
+      currentModeId: null,
+      commands: [],
+      context: null,
+      updatedAt: 0,
     };
+    const next = { ...base, ...update, engineId };
+    if (prev && isDeepStrictEqual(next, prev)) return prev;
+    next.updatedAt = Date.now();
     this.states.set(threadId, next);
     this.publish({ type: "acp.session", state: next });
     return next;

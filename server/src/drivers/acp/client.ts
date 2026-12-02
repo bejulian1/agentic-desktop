@@ -6,7 +6,10 @@ import type { DriverEventSink, DriverTurnRequest } from "../types.ts";
 import { AcpCallbacks, list, record, registerCallbacks } from "./callbacks.ts";
 import { applySessionConfig, configOption, configSelections, selections, sessionInfo, text, type AcpSession } from "./session-config.ts";
 import { AcpTerminals } from "./terminal.ts";
-import { applySessionUpdate, type AcpToolTrack } from "./updates.ts";
+import {
+  applyReplaySessionUpdate, applySessionUpdate, restoreReplaySession, sessionUpdateState,
+  type AcpSessionMetadata, type AcpToolTrack,
+} from "./updates.ts";
 import { reportAcpUsage } from "./usage.ts";
 
 const PROTOCOL_VERSION = 1;
@@ -55,6 +58,7 @@ export class AcpClient {
   private authMethods: unknown[] = [];
   private authAttempted = false;
   private active?: PromptTurn;
+  private opening?: { expectedId?: string; sessions: Map<string, AcpSessionMetadata> };
 
   constructor(options: Options) {
     this.options = options;
@@ -99,6 +103,7 @@ export class AcpClient {
     this.sessions.set(request.threadId, session);
     if (request.externalSessionId !== session.id) sink.onExternalSessionId(session.id);
     await applySessionConfig(this.rpc, session, request, permissionCap, signal);
+    sink.onSessionState?.({ sessionId: session.id, resumed: !created, ...sessionUpdateState(session) });
 
     const prompt = this.promptBlocks(request, created);
     const finished = new AbortController();
@@ -163,6 +168,21 @@ export class AcpClient {
     const { cwd, externalSessionId } = request;
     const cached = this.sessions.get(request.threadId);
     const params = { cwd, mcpServers };
+    const open = async (method: "session/load" | "session/new", expectedId?: string) => {
+      const opening = { expectedId, sessions: new Map<string, AcpSessionMetadata>() };
+      this.opening = opening;
+      try {
+        const result = record(await this.rpc.request(method, { ...params, ...(expectedId && { sessionId: expectedId }) }, { signal }));
+        const id = expectedId ?? text(result.sessionId);
+        if (!id || id.length > 4096 || id.includes("\0")) throw new Error("The ACP agent returned an invalid session ID");
+        const session = sessionInfo(id, mcpKey, expectedId ? { ...cached, ...result } : result);
+        const replay = opening.sessions.get(id);
+        if (replay) restoreReplaySession(session, replay);
+        return session;
+      } finally {
+        this.opening = undefined;
+      }
+    };
     const load = async () => {
       // A session this process already holds stays live between turns. Loading it again would
       // replay its history and make some adapters start a second copy of the agent.
@@ -170,8 +190,7 @@ export class AcpClient {
       if (externalSessionId && this.capabilities.loadSession === true) {
         try {
           // ACP replays history during load. Only an active prompt can emit live Runner events.
-          const result = record(await this.rpc.request("session/load", { ...params, sessionId: externalSessionId }, { signal }));
-          return { session: sessionInfo(externalSessionId, mcpKey, { ...cached, ...result }), created: false };
+          return { session: await open("session/load", externalSessionId), created: false };
         } catch (error) {
           // Adapters report a stale or unknown session with different codes. The peer answered, so
           // the connection is fine: start a new session that gets the local history instead.
@@ -182,10 +201,7 @@ export class AcpClient {
           }
         }
       }
-      const result = record(await this.rpc.request("session/new", params, { signal }));
-      const id = text(result.sessionId);
-      if (!id || id.length > 4096 || id.includes("\0")) throw new Error("The ACP agent returned an invalid session ID");
-      return { session: sessionInfo(id, mcpKey, result), created: true };
+      return { session: await open("session/new"), created: true };
     };
 
     let result: Awaited<ReturnType<typeof load>>;
@@ -245,9 +261,25 @@ export class AcpClient {
   }
 
   private update(params: Record<string, unknown>): void {
+    const { sessionId, update } = params;
     const turn = this.active;
-    if (!turn || turn.signal.aborted || turn.session.id !== params.sessionId) return;
-    applySessionUpdate(turn, record(params.update));
+    if (turn) {
+      if (!turn.signal.aborted && turn.session.id === sessionId) applySessionUpdate(turn, update);
+      return;
+    }
+    if (typeof sessionId !== "string" || !sessionId || sessionId.length > 4096 || sessionId.includes("\0")) return;
+    const opening = this.opening;
+    if (opening && (opening.expectedId === undefined || opening.expectedId === sessionId)) {
+      const existing = opening.sessions.get(sessionId);
+      if (existing || opening.sessions.size < 16) {
+        const replay = existing ?? { modes: {} };
+        if (applyReplaySessionUpdate(replay, update)) opening.sessions.set(sessionId, replay);
+      }
+      return;
+    }
+    for (const session of this.sessions.values()) {
+      if (session.id === sessionId) applyReplaySessionUpdate(session, update);
+    }
   }
 
   /**
