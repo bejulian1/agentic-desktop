@@ -247,8 +247,13 @@ export function buildUsageMeterReport({ store, drivers, acpSessions, range, now,
 
   // This branch persists classified failures with the run's completion event.
   const latest = new Map<string, { at: number; kind?: string }>();
+  // A newer successful turn on any thread of the same driver shows that its limit has lifted.
+  const lastSuccess = new Map<string, number>();
   for (const { threadId, at, event } of data.finished) {
-    if (runs.get(event.runId)?.threadId === threadId) latest.set(threadId, { at, kind: event.failure?.kind });
+    const run = runs.get(event.runId);
+    if (run?.threadId !== threadId) continue;
+    latest.set(threadId, { at, kind: event.failure?.kind });
+    if (event.status === "done") lastSuccess.set(run.driverId, Math.max(lastSuccess.get(run.driverId) ?? at, at));
   }
   for (const { id, driverId } of data.threads) {
     const recorded = latest.get(id);
@@ -258,6 +263,7 @@ export function buildUsageMeterReport({ store, drivers, acpSessions, range, now,
       ? { at: liveAt, kind: live.lastError?.kind }
       : recorded;
     if (!failure || failure.at <= failureSince || (failure.kind !== "usage-limit" && failure.kind !== "usage_limit")) continue;
+    if ((lastSuccess.get(driverId) ?? -Infinity) > failure.at) continue;
     const provider = providerFor(driverId);
     provider.rateLimited = true;
     provider.lastActiveAt = Math.max(provider.lastActiveAt ?? failure.at, failure.at);

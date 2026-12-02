@@ -33,8 +33,10 @@ export function driverRoutes(route: Route, deps: ApiDeps & { settingsChanged: ()
     return driverSetup;
   };
   route("POST", "/api/drivers/auto-detect", async ({ body }) => {
+    const autoEnable = body?.autoEnable;
+    if (autoEnable !== undefined && typeof autoEnable !== "boolean") throw new HttpError(400, "Bruk true/false.");
     const result = await setup().autoDetectAll();
-    if (body?.autoEnable === true) {
+    if (autoEnable === true) {
       const enabled = store.settings().enabledExternalDrivers ?? [];
       const added = result.readyIds.filter((id) => !enabled.includes(id));
       if (added.length) {

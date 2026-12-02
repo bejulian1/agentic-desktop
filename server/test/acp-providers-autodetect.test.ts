@@ -64,6 +64,11 @@ test("auto-detect reports all eight built-ins and enables only confirmed ready d
   const resume = t.mock.method(h.app.runner, "resumeDriver", () => {});
   const ws = await h.socket();
 
+  for (const autoEnable of ["true", 1, null, {}]) {
+    await assert.rejects(h.api("POST", "/api/drivers/auto-detect", { autoEnable }), { status: 400, body: { error: "Bruk true/false." } });
+  }
+  assert.equal(existsSync(trace), false, "an invalid body is rejected before any CLI runs");
+
   const scan = await h.api<Detection>("POST", "/api/drivers/auto-detect");
   assert.deepEqual(scan.detectedIds, ["pi", "acp:cursor", "acp:copilot", "acp:kiro"]);
   assert.deepEqual(scan.readyIds, ["pi", "acp:cursor"]);

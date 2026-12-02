@@ -243,6 +243,32 @@ test("propagates each thread's latest recent rate limit and ignores copied, expi
   assert.equal(windows(id, { acpSessions: stale })[0].rateLimited, false);
 });
 
+test("a newer successful turn on another thread of the same driver clears its rate limit, but not another driver's", (t) => {
+  const id = "acp:shared-limit";
+  const { thread, run, event, report } = fixture(t);
+  const limitedThread = thread(id);
+  const laterThread = thread(id);
+  const otherDriver = thread("acp:other-driver");
+  run(limitedThread, "limited", NOW - 3 * HOUR);
+  event(limitedThread, {
+    type: "run.finished", runId: "limited", status: "error", failure: { kind: "usage-limit", message: "Fixture limit", retryable: false },
+  }, NOW - 2 * HOUR);
+  run(otherDriver, "other-ok", NOW - HOUR);
+  event(otherDriver, { type: "run.finished", runId: "other-ok", status: "done" }, NOW - HOUR);
+  const limited = () => report("7d").providers.find(({ driverId }) => driverId === id)!.windows[0].rateLimited;
+  assert.equal(limited(), true, "a success on a different driver does not clear the limit");
+
+  run(laterThread, "failed", NOW - 90 * 60_000);
+  event(laterThread, {
+    type: "run.finished", runId: "failed", status: "error", failure: { kind: "timeout", message: "Fixture failure", retryable: true },
+  }, NOW - 90 * 60_000);
+  assert.equal(limited(), true, "a later failure of another kind does not show that the limit lifted");
+
+  run(laterThread, "ok", NOW - HOUR);
+  event(laterThread, { type: "run.finished", runId: "ok", status: "done" }, NOW - HOUR);
+  assert.equal(limited(), false);
+});
+
 test("returns an empty summary and neutral windows even for a ready provider with no turns", (t) => {
   const { report } = fixture(t, [listing("acp:idle", "Idle", "ready")]);
   const result = report("all");
