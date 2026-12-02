@@ -219,7 +219,7 @@ esac`);
   let listing = await h.api<DriverListing>("POST", "/api/drivers/acp:gemini/probe", { stage: "auth" });
   assert.equal(listing.setup?.auth.state, "needs-auth");
   assert.equal(listing.setup?.auth.loginCommand, "gemini");
-  assert.deepEqual((h.app.drivers.get("acp:gemini") as AcpAgentDriver)["args"], ["--experimental-acp"]);
+  assert.deepEqual((h.app.drivers.get("acp:gemini") as AcpAgentDriver)["args"]({ override: {} } as any), ["--experimental-acp"]);
   mkdirSync(path.join(home, ".gemini"));
   writeFileSync(path.join(home, ".gemini", "settings.json"), JSON.stringify({ security: { auth: { selectedType: "oauth-personal" } } }));
   writeFileSync(path.join(home, ".gemini", "oauth_creds.json"), "{}");

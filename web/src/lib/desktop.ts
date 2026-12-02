@@ -22,6 +22,7 @@ export interface SandboxInfo {
 interface DesktopBridge {
   setLanguage?: (setting: import("../../../shared/i18n.ts").LanguageSetting) => Promise<string | null>;
   shell: "electron";
+  setKeepAwake?: (active: boolean) => void;
   window: {
     minimize: () => void;
     toggleMaximize: () => void;
@@ -40,6 +41,8 @@ interface DesktopBridge {
 
 export const desktop: DesktopBridge | undefined = (globalThis as { agenticDesktop?: DesktopBridge }).agenticDesktop;
 
+export function setKeepAwake(active: boolean): void { desktop?.setKeepAwake?.(active); }
+
 let connected = false;
 
 // Once, from the window controls in the top bar: marks the page for the shell's CSS (the top bar
@@ -54,6 +57,8 @@ export function connectDesktop(): void {
   });
   createRoot(() => {
     let last = "";
+    createEffect(() => setKeepAwake(app.settings.acpKeepAwakeWhileRunning === true && Object.values(app.threads).some(thread => thread?.running)));
+    addEventListener("beforeunload", () => setKeepAwake(false));
     createEffect(() => {
       let working = 0;
       let waiting = 0;

@@ -172,3 +172,34 @@ test("API uses the preferred driver, skips external checkpoints and keeps active
   assert.equal(direct.engineId, "direct");
   assert.equal((await h.api<Thread>("POST", "/api/threads", { mode: "chat" })).engineId, "direct");
 });
+
+test("telemetry presets cover known harnesses and explicit environment values win", () => {
+  const settings = { ...baseSettings(), acpDisableHarnessTelemetry: true };
+  for (const id of ["acp:claude-code", "acp:codex", "acp:gemini", "acp:opencode", "pi", "acp:custom:sample"]) {
+    assert.equal(externalRuntimeSettings(settings, id).override.extraEnv?.DO_NOT_TRACK, "1");
+  }
+  const claude = externalRuntimeSettings(settings, "acp:claude-code").override.extraEnv;
+  assert.equal(claude?.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, "1");
+  assert.equal(claude?.DISABLE_TELEMETRY, "1");
+  assert.equal(externalRuntimeSettings(settings, "acp:gemini").override.extraEnv?.GEMINI_TELEMETRY_ENABLED, "false");
+  assert.equal(externalRuntimeSettings(settings, "acp:opencode").override.extraEnv?.OPENCODE_DISABLE_AUTOUPDATE, "true");
+  const explicit = { ...settings, acpDriverOverrides: { "acp:gemini": { extraEnv: { DO_NOT_TRACK: "0", GEMINI_TELEMETRY_ENABLED: "true" } } } };
+  assert.deepEqual(externalRuntimeSettings(explicit, "acp:gemini").override.extraEnv, explicit.acpDriverOverrides["acp:gemini"].extraEnv);
+  assert.notEqual(externalRuntimeSettings(settings, "pi").processKey, externalRuntimeSettings(baseSettings(), "pi").processKey);
+  assert.equal(externalRuntimeSettings(baseSettings(), "pi").override.extraEnv, undefined);
+});
+
+test("new runtime and notification flags validate, persist and preserve legacy notification modes", async (t) => {
+  const h = await startHarness(t);
+  for (const key of ["acpKeepAwakeWhileRunning", "acpDisableHarnessTelemetry", "notifyOnApproval", "notifyOnQuestion", "notifyOnDone", "notifyOnError", "hideNotificationTitle"]) {
+    assert.equal((await h.api<Settings>("PATCH", "/api/settings", { [key]: true }))[key as keyof Settings], true);
+    assert.equal((await h.api<Settings>("PATCH", "/api/settings", { [key]: false }))[key as keyof Settings], false);
+    const invalid = await h.raw("PATCH", "/api/settings", { headers: { "content-type": "application/json" }, body: JSON.stringify({ [key]: 1 }) });
+    assert.equal(invalid.status, 400, key);
+  }
+  await h.api("PATCH", "/api/settings", { notifyOnDone: false, threadNotifications: "notify" });
+  assert.equal(h.app.store.settings().notifyOnDone, false);
+  assert.equal(h.app.store.settings().threadNotifications, "notify");
+  await h.api("PATCH", "/api/settings", { notifyOnDone: "always" });
+  assert.equal(h.app.store.settings().threadNotifications, "notify");
+});

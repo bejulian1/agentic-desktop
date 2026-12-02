@@ -1320,15 +1320,15 @@ export class Api {
       if (body.threadNotifications !== undefined) {
         if (body.threadNotifications === null) {
           patch.threadNotifications = undefined;
-          if (body.notifyOnDone === undefined) patch.notifyOnDone = undefined;
+          if (body.notifyOnDone === undefined && typeof store.settings().notifyOnDone !== "boolean") patch.notifyOnDone = undefined;
           if (body.soundOnDone === undefined) patch.soundOnDone = undefined;
         } else {
-          if (body.notifyOnDone === undefined) {
+          if (body.notifyOnDone === undefined && typeof store.settings().notifyOnDone !== "boolean") {
             patch.notifyOnDone = body.threadNotifications === "off" ? "off" : (store.settings().notifyOnDone === "always" ? "always" : "unfocused");
           }
           if (body.soundOnDone === undefined) patch.soundOnDone = body.threadNotifications === "sound";
         }
-      } else if (body.notifyOnDone !== undefined || body.soundOnDone !== undefined) {
+      } else if (typeof body.notifyOnDone === "string" || body.soundOnDone !== undefined) {
         const merged = { ...store.settings(), ...patch };
         patch.threadNotifications = threadNotificationsOf({ notifyOnDone: merged.notifyOnDone, soundOnDone: merged.soundOnDone });
       }
@@ -1690,6 +1690,7 @@ function round5Settings(body: any): Partial<Settings> {
   const out: Record<string, unknown> = {};
   for (const [key, allowed] of Object.entries(ROUND5_CHOICES)) {
     if (body[key] === undefined) continue;
+    if (key === "notifyOnDone" && typeof body[key] === "boolean") { out[key] = body[key]; continue; }
     if (body[key] !== null && !allowed.includes(body[key])) throw new HttpError(400, `Ugyldig verdi for ${key}`);
     out[key] = body[key] ?? undefined;
   }
@@ -1700,7 +1701,7 @@ function round5Settings(body: any): Partial<Settings> {
   }
   for (const key of ROUND5_FLAGS) if (body[key] !== undefined) out[key] = body[key] === true;
   // v1.4.0: Arbeidsflate. Booleans; null resets to the default (left out).
-  for (const key of ["topbarShowPanes", "sidebarSimple", "composerSimple"] as const) {
+  for (const key of ["topbarShowPanes", "sidebarSimple", "composerSimple", "notifyOnApproval", "notifyOnQuestion", "notifyOnError", "hideNotificationTitle"] as const) {
     if (body[key] === undefined) continue;
     if (body[key] !== null && typeof body[key] !== "boolean") throw new HttpError(400, `Ugyldig verdi for ${key}`);
     out[key] = body[key] ?? undefined;

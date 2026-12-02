@@ -1,6 +1,6 @@
 import { t } from "../../lib/i18n";
 
-export type AcpSettingsGroupId = "agents" | "workspace" | "integrations" | "system";
+export type AcpSettingsGroupId = "agents" | "workspace" | "code" | "system";
 export type AcpSettingsTabId =
   | "drivers" | "runtime" | "usage" | "permissions"
   | "general" | "appearance" | "projects" | "shortcuts"
@@ -23,7 +23,7 @@ export interface AcpSettingsEntry {
 export const ACP_SETTINGS_GROUPS: readonly AcpSettingsGroup[] = [
   { id: "agents", get label() { return t("Agenter"); } },
   { id: "workspace", get label() { return t("Arbeidsflate"); } },
-  { id: "integrations", get label() { return t("Kode & integrasjoner"); } },
+  { id: "code", get label() { return t("Kode & integrasjoner"); } },
   { id: "system", get label() { return t("System"); } },
 ];
 
@@ -38,7 +38,7 @@ export const ACP_SETTINGS_ENTRIES: readonly AcpSettingsEntry[] = [
   {
     id: "runtime", group: "agents",
     get label() { return t("Kjøring & økter"); },
-    get keywords() { return t("kjøring økter samtaler tenkning resonnering innsats kontekst komprimering kø meldinger styring avbryt gjenoppta instruksjoner skills utvidelser hooks") + " runtime sessions threads code chat reasoning thinking effort context compaction queue steer interrupt resume config harness personalization memory extensions skills hooks"; },
+    get keywords() { return t("kjøring økter samtaler tenkning resonnering innsats kontekst komprimering kø meldinger styring avbryt gjenoppta instruksjoner skills utvidelser hooks") + " " + t("Begrens harness-telemetri") + " " + t("Hold maskinen våken under kjøring") + " " + t("Lag Git-sjekkpunkter per tur") + " sjekkpunkt checkpoints telemetri telemetry keep awake våken strøm power runtime sessions threads code chat reasoning thinking effort context compaction queue steer interrupt resume config harness personalization memory extensions skills hooks"; },
   },
   {
     id: "usage", group: "agents",
@@ -53,12 +53,12 @@ export const ACP_SETTINGS_ENTRIES: readonly AcpSettingsEntry[] = [
   {
     id: "general", group: "workspace",
     get label() { return t("Generelt"); },
-    get keywords() { return t("generelt språk oppstart velkomst startskjerm varsler lyd varsel meldingsfelt send enter lukk bekreft importer") + " general language startup welcome start screen notifications sound audio composer send enter close confirm import"; },
+    get keywords() { return t("generelt språk oppstart velkomst startskjerm varsler lyd varsel meldingsfelt send enter lukk bekreft importer") + " " + t("Skjul trådtitler i systemvarsler") + " personvern privacy title tittel general language startup welcome start screen notifications sound audio composer send enter close confirm import"; },
   },
   {
     id: "appearance", group: "workspace",
     get label() { return t("Utseende"); },
-    get keywords() { return t("utseende tema fargetema aksentfarge lys mørk system skrift skrifttype tekststørrelse tetthet sidefane sidepanel innboks trådgruppering topplinje ruter bevegelse") + " appearance theme color colour accent light dark font typography size density sidebar inbox grouping panels layout motion"; },
+    get keywords() { return t("utseende tema fargetema aksentfarge lys mørk system skrift skrifttype tekststørrelse tetthet sidefane sidepanel innboks trådgruppering topplinje ruter bevegelse") + " " + t("Skallutdata utvidet") + " " + t("Vis tenkesammendrag") + " verktøyutdata shell thinking collapse expand appearance theme color colour accent light dark font typography size density sidebar inbox grouping panels layout motion"; },
   },
   {
     id: "projects", group: "workspace",
@@ -71,27 +71,27 @@ export const ACP_SETTINGS_ENTRIES: readonly AcpSettingsEntry[] = [
     get keywords() { return t("hurtigtaster snarvei snarveier taster tastatur tastebindinger kommandopalett") + " shortcuts shortcut hotkeys keyboard keybindings keymap command palette"; },
   },
   {
-    id: "git", group: "integrations",
+    id: "git", group: "code",
     get label() { return t("Git & arbeidstrær"); },
-    get keywords() { return t("git arbeidstre arbeidstrær grener gren utsjekking depot kildekontroll commit push pull hent flett ombaser ferdigstilling kroker") + " git worktree worktrees branch branches checkout repository repo source control commit push pull fetch merge rebase completion hooks"; },
+    get keywords() { return t("git arbeidstre arbeidstrær grener gren utsjekking depot kildekontroll commit push pull hent flett ombaser ferdigstilling kroker") + " sjekkpunkt checkpoint git worktree worktrees branch branches checkout repository repo source control commit push pull fetch merge rebase completion hooks"; },
   },
   {
-    id: "diffs", group: "integrations",
+    id: "diffs", group: "code",
     get label() { return t("Differ"); },
     get keywords() { return t("differ diff endringer sammenlign side ved side stablet mellomrom innrykk fargeblind tillegg slettinger filvisning kodeutseende syntaks linjebryting") + " diffs diff changes compare split stacked whitespace indentation colors additions deletions files code syntax wrapping"; },
   },
   {
-    id: "github", group: "integrations",
+    id: "github", group: "code",
     get label() { return t("GitHub"); },
     get keywords() { return t("github konto innlogging tilgangstoken agenttilgang saker gjennomgang sjekker varsler overvåking") + " github gh account login authentication token pull request PR issues review CI checks notifications monitoring"; },
   },
   {
-    id: "mcp", group: "integrations",
+    id: "mcp", group: "code",
     get label() { return t("MCP-servere"); },
     get keywords() { return t("mcp server servere tjenere verktøy integrasjoner legg til tilkobling godkjenning") + " mcp servers tools integrations add connect connection model context protocol stdio http npx environment"; },
   },
   {
-    id: "browser", group: "integrations",
+    id: "browser", group: "code",
     get label() { return t("Nettleser"); },
     get keywords() { return t("nettleser agenttilgang lenker søkemotor zoom bokmerker historikk informasjonskapsler innloggede nettsteder forhåndsvisning importer") + " browser access links search engine zoom bookmarks history cookies logged websites preview import Chrome Chromium Firefox headless Playwright"; },
   },

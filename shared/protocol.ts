@@ -677,7 +677,13 @@ export interface Settings {
   startConversation?: "new" | "resume"; // default new; reload and explicit detached-thread links keep their view
   panelTabLayout?: "unified" | "grouped"; // default unified: sessions share the tool tab row
   panelNewTab?: "tools" | "browser"; // + creates a tool start-page tab or a browser tab; default tools
-  notifyOnDone?: TurnNotify; // a system notification when a turn ends, default "off"
+  notifyOnDone?: TurnNotify | boolean; // boolean filters completion events; strings preserve legacy notification mode
+  notifyOnApproval?: boolean; // default true
+  notifyOnQuestion?: boolean; // default true
+  notifyOnError?: boolean; // default true
+  hideNotificationTitle?: boolean; // default false
+  acpKeepAwakeWhileRunning?: boolean; // default false
+  acpDisableHarnessTelemetry?: boolean; // default false
   soundChime?: "off" | "subtle" | "clear";
   soundOnDone?: boolean; // a short sound when a turn ends, default false
   confirmQuit?: boolean; // ask before the tab closes while a thread runs, default false
@@ -898,7 +904,7 @@ export function threadNotificationsOf(settings: Pick<Settings, "threadNotificati
     return settings.threadNotifications;
   }
   if (settings.soundOnDone === true) return "sound";
-  if (settings.notifyOnDone && settings.notifyOnDone !== "off") return "notify";
+  if (typeof settings.notifyOnDone === "string" && settings.notifyOnDone !== "off") return "notify";
   return "off";
 }
 

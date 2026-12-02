@@ -24,6 +24,13 @@ export function AcpAppearanceSettings() {
         </label>
       </Row>
     </Group>
+    <Group title={t("Samtale og verktøy")}>
+      <Toggle label={t("Vis tenkesammendrag")} text={t("Viser modellens sammendrag av tenkningen i tråden, når modellen gir et.")} checked={app.settings.thinkingSummary !== false} onChange={thinkingSummary => save({ thinkingSummary })} />
+      <Toggle label={t("Skallutdata utvidet")} text={t("Utdata fra kommandoer i skallet vises utvidet i tråden, ikke sammenlagt.")} checked={app.settings.expandShell === true} onChange={expandShell => save({ expandShell })} />
+      <Row label={t("Standard samtalevisning")} text={t("Gjelder nye visninger i Kode. Normal folder trinnene sammen. Tenkning åpner tenkesammendrag, og Detaljert åpner også verktøyutdata og bakgrunnsarbeid. Du kan fortsatt folde hvert trinn selv. Chat påvirkes ikke.")}>
+        <Segmented<"normal" | "thinking" | "detailed"> label={t("Standard samtalevisning")} value={app.settings.codeTranscriptView ?? "normal"} options={[{ value: "normal", label: t("Normal") }, { value: "thinking", label: t("Tenkning") }, { value: "detailed", label: t("Detaljert") }]} onChange={codeTranscriptView => save({ codeTranscriptView })} />
+      </Row>
+    </Group>
     <Typography />
     <WallpaperSettings />
     <Group title={t("Arbeidsflate og paneler")}>

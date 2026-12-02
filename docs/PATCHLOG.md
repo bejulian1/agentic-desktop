@@ -2,6 +2,14 @@
 
 Hva som er lagt til, runde for runde. Nyeste øverst. Plassholdere er merket **Demo** i appen.
 
+## 1.5.1: Komplett innstillingsmeny for ACP og Pi (2. desember 2026)
+
+- Seksten innstillingsfaner i fire grupper, søk med `/`, aliaser fra eksisterende menyer, antall klare agenter og varsling om tilgjengelige app- og harness-oppdateringer.
+- Standardagent for nye tråder, automatiske økter, Git-sjekkpunkter, MCP-videresending, prosessopprydding og avanserte kommando-, argument-, miljø- og modelloverstyringer per agent.
+- Egne ACP-sider for språk, lyd, hendelsesvarsler, skjulte trådtitler i systemvarsler, utseende, prosjekter, Git, differ, MCP, nettleser, lagring, arkiv og versjonsinformasjon. Direkte API beholder sine innstillinger.
+- Valgfri hindring av automatisk hvile under kjøring i Electron og dokumenterte miljøvalg for begrensning av harness-telemetri. Egne miljøvariabler har forrang, og støtten varierer mellom harnessene.
+- Alle elleve språkkataloger oppdateres, med isolerte kontroller av innstillinger, server og grensesnitt.
+
 ## 1.5.0: To arbeidsflater – Direkte API og ACP & Pi, oppsett av agenter i tre steg, Bruk, commit og PR fra Diff, kommandopalett og roligere strøm (1. desember 2026, bygg 87)
 
 Den største oppdateringen siden 1.0.0. Appen har nå to arbeidsflater: **Direkte API** (Kode, Chat og Studio med appens egen agent og dine API-nøkler eller lokale modeller) og **Agent-kontrollplan (ACP & Pi)**, der Claude Code, Codex, Gemini CLI, OpenCode og Pi kjører med sin egen innlogging. Versjonen samler det upubliserte 1.4.1-arbeidet og PR #13–#33. [Skjermbilde av startskjermen](bilder/startskjerm.png)

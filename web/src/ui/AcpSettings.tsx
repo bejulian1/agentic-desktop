@@ -1,98 +1,62 @@
-import { createEffect, createSignal, For, on, onCleanup, onMount, Show, Suspense, type JSX } from "solid-js";
-import { Dynamic } from "solid-js/web";
-import type { CustomAcpAgentConfig } from "../../../shared/protocol";
-import { rememberFocus } from "../lib/focus";
+import { createEffect, createSignal, For, on, Show, onMount, onCleanup } from "solid-js";
+import type { CustomAcpAgentConfig, UpdateItemStatus } from "../../../shared/protocol";
+import { get } from "../lib/api";
+import { on as onSocket } from "../lib/socket";
 import { t } from "../lib/i18n";
 import { app, report, setSettingsOpen, settingsOpen } from "../state/app";
-import { welcomeView } from "../state/welcome";
 import {
   chooseWorkspace, discoverDrivers, discovering, driverEnabled, driverError, driverFor, drivers, driverStatus,
-  clearSetupRequest, refreshDrivers, saveWorkspaceSettings, setupRequest, setupStep, switchingWorkspace,
+  clearSetupRequest, refreshDrivers, saveWorkspaceSettings, setupRequest, setupStep, switchingWorkspace, readyDrivers, openWorkspaceStart,
 } from "../state/workspace-kind";
 import { confirmDialog } from "./dialogs";
 import { GitHubSettings } from "./GitHubSettings";
-import { IconBack, IconCode, IconCpu, IconGauge, IconGitHub, IconKeyboard, IconPalette, IconSettings } from "./icons";
+import { IconCpu, IconGauge, IconGitHub, IconKeyboard, IconPalette, IconSettings } from "./icons";
 import { AgentIcon } from "./ModelMenu";
+import { AcpSettingsShell } from "./AcpSettingsShell";
+import { ACP_SETTINGS_ENTRIES, resolveAcpSettingsTab } from "./settings/acp-search";
 import { AcpUsage } from "./settings/acp-usage";
-import { Appearance, LanguageRow, StartScreenPreference } from "./settings/general";
+import { AcpRuntimeSettings } from "./settings/acp-runtime";
+import { AcpPermissionsSettings } from "./settings/acp-permissions";
+import { AcpGeneralSettings, AcpUpdatesSettings } from "./settings/acp-general";
+import { AcpAppearanceSettings } from "./settings/acp-appearance";
+import { AcpAboutSettings } from "./settings/acp-about";
+import { AcpProjectsSettings, AcpGitSettings, AcpDiffsSettings, AcpMcpSettings, AcpBrowserSettings, AcpStorageAndArchiveSettings } from "./settings/acp-devtools";
 import { Group, Page, Row } from "./settings/parts";
 import { ProviderSetupStepper, stepTitles } from "./settings/provider-setup";
-import "../styles/acp-setup.css";
 import { Shortcuts } from "./settings/shortcuts";
-import { UpdatesSection } from "./settings/UpdatesSection";
+import type { JSX } from "solid-js";
+import "../styles/acp-setup.css";
 
 const driversTitle = () => t("Agenter & motorer (ACP / Pi)");
-const generalTitle = () => t("Generelt og oppdateringer");
-
-function AcpGeneral() {
-  return <Page title={generalTitle()}>
-    <Group title={t("Språk")}><LanguageRow /></Group>
-    <Group title={t("Oppstart")}><StartScreenPreference /></Group>
-    <UpdatesSection />
-  </Page>;
-}
-
-const tabs = () => [
-  { id: "drivers", label: driversTitle(), icon: IconCpu, view: AgentSettings },
-  { id: "usage", label: t("Bruk"), icon: IconGauge, view: AcpUsage },
-  { id: "appearance", label: t("Utseende"), icon: IconPalette, view: Appearance },
-  { id: "general", label: generalTitle(), icon: IconSettings, view: AcpGeneral },
-  { id: "github", label: t("GitHub"), icon: IconGitHub, view: GitHubSettings },
-  { id: "shortcuts", label: t("Snarveier"), icon: IconKeyboard, view: Shortcuts },
-];
 
 export function AcpSettings(props: { archived: () => JSX.Element }) {
-  let page!: HTMLDivElement;
-  let body!: HTMLDivElement;
-  let back!: HTMLButtonElement;
-  // Om Agentic Desktop in the Help menu asks for "about": the version stands with the updates here.
-  const wanted = () => settingsOpen() === "about" ? "general" : settingsOpen();
-  const active = () => tabs().find((tab) => tab.id === wanted()) ?? tabs()[0];
-  const close = () => setSettingsOpen(null);
-  onCleanup(rememberFocus());
+  const [updates, setUpdates] = createSignal<UpdateItemStatus[]>([]);
   onMount(() => {
-    back.focus({ preventScroll: true });
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || welcomeView() ||
-        document.querySelector("dialog[open]") || page.querySelector(".popover")) return;
-      event.preventDefault();
-      close();
-    };
-    document.addEventListener("keydown", onKey);
-    onCleanup(() => document.removeEventListener("keydown", onKey));
+    let live = true, revision = 0;
+    onCleanup(onSocket("updates.changed", ({ items }) => { revision++; setUpdates(items); }));
+    const request = revision;
+    void get<UpdateItemStatus[]>("/api/updates").then(items => { if (live && request === revision) setUpdates(items); }).catch(() => undefined);
+    onCleanup(() => { live = false; });
   });
-  createEffect(() => {
-    settingsOpen();
-    body.scrollTop = 0;
-  });
-  return (
-    <div class="settings-page acp-settings" ref={page} role="region" aria-label={t("Innstillinger")} data-testid="acp-settings">
-      <nav class="settings-nav" aria-label={t("Innstillinger")}>
-        <div class="settings-nav-top">
-          <button ref={back} type="button" class="nav-item settings-back" onClick={close}><IconBack size={16} /><span>{t("Tilbake til appen")}</span></button>
-        </div>
-        <div class="settings-nav-pages">
-          <For each={tabs()}>{(tab) =>
-            <button type="button" class="nav-item" aria-current={settingsOpen() !== "archived" && active().id === tab.id ? "page" : undefined} onClick={() => setSettingsOpen(tab.id)}>
-              <tab.icon size={16} /><span>{tab.label}</span>
-            </button>
-          }</For>
-        </div>
-        <button type="button" class="nav-item acp-settings-switch" disabled={switchingWorkspace()} onClick={() => void chooseWorkspace("api").catch(report)}>
-          <IconCode size={16} /><span>{t("Bytt til Direkte API (Kode, Chat og Studio)")}</span>
-        </button>
-      </nav>
-      <div class="settings-body" ref={body}>
-        <div class="settings-content">
-          <Suspense>
-            <Show when={settingsOpen() === "archived"} fallback={<Dynamic component={active().view} />}>
-              {props.archived()}
-            </Show>
-          </Suspense>
-        </div>
-      </div>
-    </div>
-  );
+  const views = {
+    drivers: AgentSettings, runtime: AcpRuntimeSettings, usage: AcpUsage, permissions: AcpPermissionsSettings,
+    general: AcpGeneralSettings, appearance: AcpAppearanceSettings, projects: AcpProjectsSettings, shortcuts: Shortcuts,
+    git: AcpGitSettings, diffs: AcpDiffsSettings, github: GitHubSettings, mcp: AcpMcpSettings, browser: AcpBrowserSettings,
+    updates: AcpUpdatesSettings, storage: () => <AcpStorageAndArchiveSettings archived={props.archived} initialArchive={settingsOpen() === "archived" || settingsOpen() === "archive"} />, about: AcpAboutSettings,
+  };
+  const icons = { drivers: IconCpu, runtime: IconCpu, usage: IconGauge, permissions: IconSettings,
+    general: IconSettings, appearance: IconPalette, projects: IconSettings, shortcuts: IconKeyboard,
+    git: IconSettings, diffs: IconSettings, github: IconGitHub, mcp: IconCpu, browser: IconSettings,
+    updates: IconSettings, storage: IconSettings, about: IconSettings };
+  const tabs = () => ACP_SETTINGS_ENTRIES.map(entry => ({ id: entry.id, group: entry.group, label: entry.label,
+    icon: icons[entry.id], render: views[entry.id],
+    ...(entry.id === "drivers" ? { badge: () => readyDrivers().length, badgeTone: () => "ok" as const } : {}),
+    ...(entry.id === "updates" ? { badge: () => updates().filter(item => item.updateAvailable).length || null, badgeTone: () => "accent" as const } : {}),
+  }));
+  return <AcpSettingsShell tabs={tabs()} activeId={resolveAcpSettingsTab(settingsOpen())}
+    onSelect={setSettingsOpen} onClose={() => setSettingsOpen(null)}
+    onSwitchToApi={() => void chooseWorkspace("api").catch(report)} onOpenStartScreen={() => openWorkspaceStart()}
+    switchingWorkspace={switchingWorkspace()} />;
 }
 
 type AgentDraft = { original?: CustomAcpAgentConfig; name: string; command: string; args: string };

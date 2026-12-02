@@ -108,19 +108,19 @@ test("separate workspaces, ACP agent setup and model selection, and live checkpo
 
     await page.getByTestId("settings-gear").click();
     const settings = page.getByTestId("acp-settings");
-    const nav = settings.locator(".settings-nav-pages");
+    const nav = settings.locator(".acp-shell-navigation");
     await settings.getByRole("heading", { name: "Agenter & motorer (ACP / Pi)" }).waitFor();
-    assert.deepEqual(await nav.getByRole("button").allTextContents(), [
-      "Agenter & motorer (ACP / Pi)", "Bruk", "Utseende", "Generelt og oppdateringer", "GitHub", "Snarveier",
-    ]);
-    await nav.getByRole("button", { name: "Generelt og oppdateringer" }).click();
+    assert.equal(await nav.locator(".acp-shell-tab").count(), 16);
+    assert.equal(await nav.locator(".acp-shell-group").count(), 4);
+    await nav.locator('[data-acp-tab="general"]').click();
     await settings.getByRole("switch", { name: "Vis startskjerm ved oppstart" }).waitFor();
+    await nav.locator('[data-acp-tab="updates"]').click();
     // The shared update section: app and external harnesses, with the startup check.
     await settings.getByRole("button", { name: "Sjekk for oppdateringer", exact: true }).waitFor();
     await settings.getByRole("heading", { name: "Eksterne agenter og harnesses (ACP / Pi)" }).waitFor();
     await settings.getByRole("switch", { name: "Sjekk for oppdateringer ved oppstart" }).waitFor();
     assert.equal(await settings.getByRole("button", { name: "Åpne appen i" }).count(), 0);
-    await nav.getByRole("button", { name: "Agenter & motorer (ACP / Pi)" }).click();
+    await nav.locator('[data-acp-tab="drivers"]').click();
     const discover = page.waitForResponse((response) => response.url().endsWith("/api/drivers/discover") && response.ok());
     await settings.getByRole("button", { name: "Søk etter agenter", exact: true }).click();
     await discover;
@@ -200,7 +200,7 @@ test("separate workspaces, ACP agent setup and model selection, and live checkpo
     assert.ok(!existsSync(added));
 
     await page.getByTestId("settings-gear").click();
-    await settings.getByRole("button", { name: "Bytt til Direkte API (Kode, Chat og Studio)" }).click();
+    await settings.getByRole("button", { name: "Bytt til Direkte API" }).click();
     await modes.getByRole("button", { name: "Chat", exact: true }).waitFor();
     await modes.getByRole("button", { name: "Studio", exact: true }).waitFor();
     await sidebar.getByRole("button", { name: /Artifacts/ }).waitFor();
@@ -353,7 +353,7 @@ esac
     store.appendEvent(thread.id, { type: "usage", runId: "new-run", usage: usage(3300, 700, 300),
       delta: { modelId: "gemini-2.5-flash", uncachedInputTokens: 1000, outputTokens: 200, cacheReadTokens: 300, cacheWriteTokens: null, reportedCostUsd: null } });
 
-    const nav = settings.locator(".settings-nav-pages");
+    const nav = settings.locator(".acp-shell-navigation");
     await nav.getByRole("button", { name: "Bruk", exact: true }).click();
     await settings.getByRole("heading", { name: "Bruk", exact: true }).waitFor();
     const periods = settings.getByRole("group", { name: "Periode" });

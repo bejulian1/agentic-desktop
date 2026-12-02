@@ -42,7 +42,7 @@ test("wrong values are refused with 400 and nothing is saved", async (t) => {
   const h = await startHarness(t);
   const bad: Array<Record<string, unknown>> = [
     { startMode: "kode" },
-    { notifyOnDone: true },
+    { notifyOnDone: 1 },
     { accent: "#ff0000" },
     { accent: "red; background: url(x)" },
     { density: "tett" },

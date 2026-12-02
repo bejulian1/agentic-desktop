@@ -83,7 +83,7 @@ export function workspaceSettings(body: Record<string, unknown>): Partial<Settin
     if (body.workspaceKind !== "api" && body.workspaceKind !== "acp" && body.workspaceKind !== null) throw new HttpError(400, "Ugyldig modus");
     patch.workspaceKind = body.workspaceKind ?? "api";
   }
-  for (const field of ["workspaceChosen", "showStartScreenOnLaunch", "acpAutoResumeSessions", "acpCaptureCheckpoints", "acpForwardMcpDefault"] as const) {
+  for (const field of ["workspaceChosen", "showStartScreenOnLaunch", "acpAutoResumeSessions", "acpCaptureCheckpoints", "acpForwardMcpDefault", "acpKeepAwakeWhileRunning", "acpDisableHarnessTelemetry"] as const) {
     if (body[field] === undefined) continue;
     if (typeof body[field] !== "boolean") throw new HttpError(400, "Bruk true/false.");
     patch[field] = body[field];

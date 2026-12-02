@@ -1,4 +1,4 @@
-import { createSignal, lazy, Show, Suspense, type JSX } from "solid-js";
+import { createEffect, createSignal, lazy, Show, Suspense, type JSX } from "solid-js";
 import { t } from "../../lib/i18n";
 import { setSettingsOpen } from "../../state/app";
 import { IconInfo } from "../icons";
@@ -61,8 +61,9 @@ export function AcpBrowserSettings() {
   return <Suspense fallback={<Loading />}><Browser /></Suspense>;
 }
 
-export function AcpStorageAndArchiveSettings(props: { archived: () => JSX.Element }) {
-  const [section, setSection] = createSignal<"storage" | "archived">("storage");
+export function AcpStorageAndArchiveSettings(props: { archived: () => JSX.Element; initialArchive?: boolean }) {
+  const [section, setSection] = createSignal<"storage" | "archived">(props.initialArchive ? "archived" : "storage");
+  createEffect(() => { if (props.initialArchive) setSection("archived"); });
   return (
     <div class="acp-devtools-page">
       <div class="acp-devtools-switcher">

@@ -111,7 +111,7 @@ export { selectExternal };
 export const preferredExternal = createMemo(() => {
   const saved = externalSelection();
   if (saved && readyDrivers().some((driver) => driver.id === saved.engineId)) return saved;
-  const first = readyDrivers()[0];
+  const first = readyDrivers().find(driver => driver.id === app.settings.acpDefaultDriverId) ?? readyDrivers()[0];
   return first ? { engineId: first.id, modelId: null } : undefined;
 });
 

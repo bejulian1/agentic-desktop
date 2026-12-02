@@ -64,6 +64,11 @@ export function AcpGeneralSettings() {
           options={[{ value: "off", label: t("Av") }, { value: "notify", label: t("Varsler") }, { value: "sound", label: t("Varsler med lyd") }]}
           onChange={value => void notifyChoice(value)} />
       </Row>
+      <Toggle label={t("Varsle ved godkjenning")} text="" checked={app.settings.notifyOnApproval !== false} onChange={notifyOnApproval => save({ notifyOnApproval })} />
+      <Toggle label={t("Varsle ved spørsmål")} text="" checked={app.settings.notifyOnQuestion !== false} onChange={notifyOnQuestion => save({ notifyOnQuestion })} />
+      <Toggle label={t("Varsle når ferdig")} text="" checked={app.settings.notifyOnDone !== false} onChange={notifyOnDone => save({ notifyOnDone })} />
+      <Toggle label={t("Varsle ved feil")} text="" checked={app.settings.notifyOnError !== false} onChange={notifyOnError => save({ notifyOnError })} />
+      <Toggle label={t("Skjul trådtitler i systemvarsler")} text={t("Vis bare hendelsen i operativsystemets varsler. Trådtitler vises fortsatt inne i appen.")} checked={app.settings.hideNotificationTitle === true} onChange={hideNotificationTitle => save({ hideNotificationTitle })} />
       <Toggle label={t("Varsler i appen")} text={t("Vis et varsel i appen når en annen tråd er ferdig, feiler eller trenger svar eller godkjenning mens appen er i fokus.")}
         checked={app.settings.inAppNotifications === true} onChange={inAppNotifications => save({ inAppNotifications })} />
     </Group>
