@@ -61,7 +61,7 @@ export function acpPaletteItems({ thread: focused, project }: AcpPaletteContext)
 
   if (!thread) return items;
 
-  const url = `/api/threads/${encodeURIComponent(thread.id)}/session`;
+  const url = `/api/threads/${encodeURIComponent(thread.id)}/acp-session`;
   items.push(
     {
       id: "acp.session.restart", workspace: true, icon: IconReset,

@@ -14,6 +14,7 @@ import { localBrowserAddress } from "./browser-address.ts";
 import { EventLog } from "./agent/events.ts";
 import { Runner, type RunnerDeps } from "./agent/runner.ts";
 import { AcpCatalog, forwardableMcp } from "./drivers/acp/catalog.ts";
+import { agentTerminalHub } from "./drivers/acp/terminal-hub.ts";
 import { DirectApiDriver } from "./drivers/direct.ts";
 import { DriverSetup } from "./drivers/setup.ts";
 import { DriverRegistry } from "./drivers/registry.ts";
@@ -187,6 +188,7 @@ async function startAppWithClaim(
     if (message.type === "thread.reset" || message.type === "thread.deleted") {
       sideQuestions?.invalidateThread(message.threadId);
       acpSessions?.clear(message.threadId);
+      agentTerminalHub.clear(message.threadId);
       void acp?.closeSession(message.threadId).catch(() => undefined);
     }
     if (message.type === "settings.changed" && acp?.update(message.settings.customAcpAgents)) void refreshDrivers();
