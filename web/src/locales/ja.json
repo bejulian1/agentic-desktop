@@ -5304,7 +5304,6 @@
   "Middels prioritet": "優先度：中",
   "Modusen krever flere tillatelser enn tråden har.": "このモードにはスレッドで許可されている以上の権限が必要です。",
   "Neste tråd i prosjektet": "プロジェクトの次のスレッド",
-  "Ny agentøkt (agenten glemmer samtalen)": "新しいエージェントセッション（エージェントの会話記憶をリセット）",
   "Ny agentøkt…": "新しいエージェントセッション…",
   "Ny tråd med {agent} i {project}": "{project} で {agent} との新しいスレッドを開始",
   "Nytt arbeidstre…": "新しい作業ツリー…",

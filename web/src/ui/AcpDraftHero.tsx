@@ -38,6 +38,14 @@ export function AcpDraftHero(props: { project?: Project; paneKey: string; onPick
     if (projectId === gitProjectId()) void refetch();
   }));
 
+  // Agents that can take the turn come first; the ones that need setup follow in the order they
+  // can be made ready.
+  const agents = createMemo(() => {
+    const rank = { ready: 0, warn: 1, error: 2 } as const;
+    return drivers().map((driver, index) => ({ driver, index, tone: readinessOf(driver, driverEnabled(driver.id)).tone }))
+      .sort((a, b) => rank[a.tone] - rank[b.tone] || a.index - b.index).map(({ driver }) => driver);
+  });
+
   const recent = createMemo(() => {
     const projectId = props.project?.id;
     if (!projectId) return [];
@@ -54,7 +62,7 @@ export function AcpDraftHero(props: { project?: Project; paneKey: string; onPick
   }
 
   return (
-    <div class="pane-empty home-code home-start acp-draft-hero" data-testid="pane-empty">
+    <div class="pane-empty home-code home-start acp-draft-hero" data-size="compact" data-testid="pane-empty">
       <div class="acp-draft-content">
         <h2 class="home-title">{props.project
           ? t("Hva skal {agent} gjøre i {project}?", { agent: activeAgentName(), project: props.project.name })
@@ -79,7 +87,7 @@ export function AcpDraftHero(props: { project?: Project; paneKey: string; onPick
           <div class="acp-draft-group" role="group" aria-label={t("Agent")}>
             <span class="acp-draft-label">{t("Agent")}</span>
             <div class="acp-draft-agent-list">
-              <For each={drivers()}>{(driver) => {
+              <For each={agents()}>{(driver) => {
                 const status = () => readinessOf(driver, driverEnabled(driver.id));
                 const chip = () => <>
                   <AgentIcon driver={driver} size={16} />
@@ -107,32 +115,40 @@ export function AcpDraftHero(props: { project?: Project; paneKey: string; onPick
             </div>
           </div>
 
-          <Show when={gitState()}>
-            {(state) => <div class="acp-draft-group" role="group" aria-label={t("Miljø")}>
+          {/* The row is there from the first frame, so the page does not jump when Git has answered.
+              The worktree choice joins it once the folder is known to be a repository. */}
+          <Show when={props.project && !props.project.folderMissing && !existing()}>
+            <div class="acp-draft-group" role="group" aria-label={t("Miljø")}>
               <span class="acp-draft-label">{t("Miljø")}</span>
-              <div class="acp-draft-toggle">
-                <button type="button" class="acp-draft-chip" aria-pressed={branch() === undefined}
-                  onClick={() => setDraftEnvironment(props.paneKey, "local")}>
-                  <IconLaptop size={15} />{t("Lokalt")}
-                </button>
-                <button type="button" class="acp-draft-chip" aria-pressed={branch() !== undefined} disabled={!state().hasCommits}
-                  title={state().hasCommits ? undefined : t("Repoet trenger en første commit før du kan lage et arbeidstre.")}
-                  onClick={(event) => chooseWorktree(event.currentTarget)}>
-                  <IconWorktree size={15} />{t("Nytt arbeidstre")}
-                </button>
+              <div class="acp-draft-environment">
+                <div class="acp-draft-toggle">
+                  <button type="button" class="acp-draft-chip" aria-pressed={branch() === undefined}
+                    onClick={() => setDraftEnvironment(props.paneKey, "local")}>
+                    <IconLaptop size={15} />{t("Lokalt")}
+                  </button>
+                  <Show when={gitState()}>
+                    {(state) => <button type="button" class="acp-draft-chip" aria-pressed={branch() !== undefined} disabled={!state().hasCommits}
+                      title={state().hasCommits ? undefined : t("Repoet trenger en første commit før du kan lage et arbeidstre.")}
+                      onClick={(event) => chooseWorktree(event.currentTarget)}>
+                      <IconWorktree size={15} />{t("Nytt arbeidstre")}
+                    </button>}
+                  </Show>
+                </div>
+                <Show when={branch() !== undefined && gitState()}>
+                  {(state) => <>
+                    <label class="acp-draft-branch">
+                      <span class="acp-draft-label">{t("Nytt grennavn")}</span>
+                      <span class="acp-draft-branch-field">
+                        <IconBranch size={15} />
+                        <input class="input" value={branch() ?? ""} maxlength={120} spellcheck={false} autocomplete="off"
+                          aria-describedby={branchHintId} onInput={(event) => setDraftEnvironment(props.paneKey, { worktree: event.currentTarget.value })} />
+                      </span>
+                    </label>
+                    <span class="acp-draft-hint" id={branchHintId}>{t("Lages fra {branch} når du sender", { branch: state().branch ?? "HEAD" })}</span>
+                  </>}
+                </Show>
               </div>
-              <Show when={branch() !== undefined}>
-                <label class="acp-draft-branch">
-                  <span class="acp-draft-label">{t("Nytt grennavn")}</span>
-                  <span class="acp-draft-branch-field">
-                    <IconBranch size={15} />
-                    <input class="input" value={branch() ?? ""} maxlength={120} spellcheck={false} autocomplete="off"
-                      aria-describedby={branchHintId} onInput={(event) => setDraftEnvironment(props.paneKey, { worktree: event.currentTarget.value })} />
-                  </span>
-                </label>
-                <span class="acp-draft-hint" id={branchHintId}>{t("Lages fra {branch} når du sender", { branch: state().branch ?? "HEAD" })}</span>
-              </Show>
-            </div>}
+            </div>
           </Show>
         </div>
 

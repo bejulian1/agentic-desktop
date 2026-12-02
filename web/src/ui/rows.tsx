@@ -648,9 +648,12 @@ export function ApprovalCard(props: { row: ApprovalRow }) {
     if (busy()) return;
     setBusy(true);
     const hadFocus = card.contains(document.activeElement);
+    // The structured card never takes the focus from the message field, so it has no field to
+    // remember. Answered with the focus on the card, the focus goes to the field instead of nowhere.
+    const back = returnTo ?? (row.preview ? card.closest(".pane-inner")?.querySelector<HTMLTextAreaElement>(".composer textarea") ?? null : null);
     try {
       await post(`/api/approvals/${row.approvalId}`, { decision });
-      if (hadFocus && returnTo?.isConnected) returnTo.focus({ preventScroll: true });
+      if (hadFocus && back?.isConnected) back.focus({ preventScroll: true });
     } catch (err) {
       report(err);
       setBusy(false);

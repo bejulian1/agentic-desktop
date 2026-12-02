@@ -5304,7 +5304,6 @@
   "Middels prioritet": "中优先级",
   "Modusen krever flere tillatelser enn tråden har.": "此模式需要的权限超出了当前线程的允许范围。",
   "Neste tråd i prosjektet": "项目中的下一个会话",
-  "Ny agentøkt (agenten glemmer samtalen)": "新建智能体会话（清除智能体对本次对话的记忆）",
   "Ny agentøkt…": "新建智能体会话…",
   "Ny tråd med {agent} i {project}": "在 {project} 中新建与 {agent} 的会话",
   "Nytt arbeidstre…": "新建工作树…",

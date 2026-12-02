@@ -2023,7 +2023,10 @@ export function Composer(props: {
         if (!running() && (!acp() || agent()?.capabilities.planMode)) {
           const next = !panelPlan();
           if (props.threadId()) void setPlan(next).catch(report);
-          else setDraftPlan(next);
+          else {
+            setDraftPlan(next);
+            toast(next ? t("Planmodus på") : t("Planmodus av"), "info");
+          }
         }
       } else if (detail === "focus") {
         textarea?.focus();
@@ -2077,7 +2080,7 @@ export function Composer(props: {
           <div class="queue-header">
             <span class="queue-label">{queued().length ? queued().every((q) => q.steer) ? t("Sendes inn i turen") : t("{count} i kø", { count: queued().length }) : t("Nye meldinger")}</span>
             <Show when={acp() && !canSteer() && props.threadId()}>
-              {(id) => <AcpQueueHint threadId={id()} running={running()} hasPendingApproval={(thread()?.pendingApprovals ?? 0) > 0} />}
+              {(id) => <AcpQueueHint threadId={id()} running={running()} queued={queued().length} hasPendingApproval={(thread()?.pendingApprovals ?? 0) > 0} />}
             </Show>
             <Show when={canSteer()}><div class="queue-switch" role="group" aria-label={t("Meldinger mens agenten jobber")} data-testid="busy-switch">
               <button type="button" disabled={busySaving()} aria-pressed={busyMode() === "queue"} aria-label={t("Legg i kø")} title={t("Legg i kø: meldinger venter til turen er ferdig")} onClick={() => void setBusyMode("queue")}>{t("Kø")}</button>
@@ -2324,7 +2327,9 @@ export function Composer(props: {
             rows={1}
             placeholder={locked() ? t("Mappen mangler. Velg mappen på nytt for å skrive her.") : kode() ? "" : enterNewline() ? t("Spør om hva som helst ({shortcut} sender)", { shortcut: displayKeys("Mod+Enter") }) : t("Spør om hva som helst")}
             aria-placeholder={locked() || !kode() ? undefined : acp()
-              ? enterNewline() ? t("Spør om hva som helst. / for agentkommandoer. {shortcut} sender.", { shortcut: displayKeys("Mod+Enter") }) : t("Spør om hva som helst. / for agentkommandoer")
+              ? agentCommands().length
+                ? enterNewline() ? t("Spør om hva som helst. / for agentkommandoer. {shortcut} sender.", { shortcut: displayKeys("Mod+Enter") }) : t("Spør om hva som helst. / for agentkommandoer")
+                : enterNewline() ? t("Spør om hva som helst ({shortcut} sender)", { shortcut: displayKeys("Mod+Enter") }) : t("Spør om hva som helst")
               : enterNewline()
               ? t("Spør om hva som helst. / for kommandoer, @ for filer, $ for skills. {shortcut} sender.", { shortcut: displayKeys("Mod+Enter") })
               : t("Spør om hva som helst. / for kommandoer, @ for filer, $ for skills.")}
@@ -2369,7 +2374,10 @@ export function Composer(props: {
               no boxes around the keys; in a narrow pane it ends in an ellipsis instead of wrapping. */}
           <Show when={kode() && !hasText() && !locked()}>
             <div class="composer-hint" aria-hidden="true" data-testid="composer-hint">
-              <span class="hint-main">{acp() ? t("Spør om hva som helst. / for agentkommandoer") : t("Spør om hva som helst. @ filer, $ skills, / kommandoer")}</span>
+              {/* An external agent takes no app commands or skills. Its own commands are offered once it has reported them. */}
+              <span class="hint-main">{acp()
+                ? agentCommands().length ? t("Spør om hva som helst. / for agentkommandoer") : t("Spør om hva som helst")
+                : t("Spør om hva som helst. @ filer, $ skills, / kommandoer")}</span>
               <Show when={enterNewline()}>
                 <span class="hint-send">{t("{shortcut} sender", { shortcut: displayKeys("Mod+Enter") })}</span>
               </Show>

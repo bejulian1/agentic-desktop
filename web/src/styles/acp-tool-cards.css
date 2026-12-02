@@ -74,6 +74,10 @@
 }
 
 .acp-diff-lines { overflow-x: auto; }
+/* kode.css makes .diff-line a block for the older approval card, which drops the width of the
+   number columns. Here both columns keep their place, so old and new numbers line up. */
+.acp-diff-lines .diff-line { display: flex; padding: 0; }
+.acp-diff-lines .diff-no { width: 32px; }
 
 .acp-diff-more { margin-top: var(--space-1); }
 

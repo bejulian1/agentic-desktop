@@ -63,7 +63,7 @@ import { IconSidebar, IconSort } from "./icons";
 import { setInfoDialog } from "./dialogs";
 import { SmartSidebar } from "./SmartSidebar";
 import { IconSnooze } from "./nav-icons";
-import { IconFoldAll, IconMonitor, IconUnfoldAll } from "./icons";
+import { IconFoldAll, IconMonitor, IconUnfoldAll, IconWorktree } from "./icons";
 import { setSnoozed } from "../state/thread-actions";
 import { forkSourceTitle } from "../state/fork";
 import { archiveMany, openArchive } from "../state/archive";
@@ -468,7 +468,7 @@ function ProjectGroup(props: {
         >
           <button type="button" class="group-toggle" aria-expanded={!isCollapsed()} aria-label={isCollapsed() ? t("Vis tråder") : t("Skjul tråder")} title={isCollapsed() ? t("Vis trådene i prosjektet") : t("Skjul trådene i prosjektet")} onClick={() => toggleCollapsed(foldId())}>
             <Show when={props.worktree} fallback={<ProjectGlyph project={props.project} size={16} open={!isCollapsed()} />}>
-              <span class="acp-worktree-glyph" aria-hidden="true">⎇</span>
+              <span class="acp-worktree-glyph" aria-hidden="true"><IconWorktree size={16} /></span>
             </Show>
             <span class="fold-chevron" classList={{ open: !isCollapsed() }}><IconChevron size={12} /></span>
           </button>

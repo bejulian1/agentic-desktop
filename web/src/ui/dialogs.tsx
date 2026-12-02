@@ -6,7 +6,7 @@ import { desktop } from "../lib/desktop";
 import { ProjectCreationDialog } from "./ProjectCreationDialog";
 import type { CommandInfo, FileEntry } from "../../../shared/protocol";
 import { app, currentProject, dismissToast, folderPickerOpen, mode, scope, setFolderPickerOpen, setSettingsOpen, toasts } from "../state/app";
-import { displayKeys, keysFor, SHORTCUTS } from "../state/shortcuts";
+import { activeShortcuts, displayKeys, keysFor, SHORTCUTS } from "../state/shortcuts";
 import { HoverCardHost } from "./HoverCard";
 import { TooltipHost } from "./Tooltip";
 // Its rules stay where they were in the cascade; the dialog itself loads when it opens.
@@ -133,7 +133,7 @@ function ShortcutTable() {
           {(group) => (
             <>
               <h3 class="info-group">{groups[group]}</h3>
-              <For each={SHORTCUTS.filter((s) => s.group === group)}>
+              <For each={activeShortcuts().filter((s) => s.group === group)}>
                 {(s) => <><span class="shortcut-label">{s.label}</span><span class="shortcut-keys"><kbd>{displayKeys(keysFor(s.id))}</kbd></span></>}
               </For>
             </>
