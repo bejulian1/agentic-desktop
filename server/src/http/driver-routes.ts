@@ -1,14 +1,18 @@
 import type { CustomAcpAgentConfig, DriverListing, DriverSetupStage, ExternalUsageRange, Settings, Thread } from "../../../shared/protocol.ts";
 import { listCheckpoints } from "../agent/checkpoints.ts";
+import { acpSessionRoutes } from "./acp-session-routes.ts";
+import { acpTerminalRoutes } from "./acp-terminal-routes.ts";
 import type { ApiDeps, RouteHandler } from "./api.ts";
 import { HttpError } from "../errors.ts";
+import { repoGroupRoutes } from "./repo-group-routes.ts";
 
 type Route = (method: string, spec: string, handler: RouteHandler) => void;
 
 const STAGES: readonly DriverSetupStage[] = ["cli", "auth", "ready"];
 const RANGES: readonly ExternalUsageRange[] = ["today", "7d", "30d", "all"];
 
-export function driverRoutes(route: Route, { drivers, driverSetup, store, runner, publish, settingsChanged }: ApiDeps & { settingsChanged: () => void }, thread: (id: string) => Thread): void {
+export function driverRoutes(route: Route, deps: ApiDeps & { settingsChanged: () => void }, thread: (id: string) => Thread): void {
+  const { drivers, driverSetup, store, runner, publish, settingsChanged } = deps;
   route("GET", "/api/drivers", () => drivers.listings());
   route("POST", "/api/drivers/discover", async () => {
     const available = await drivers.discoverAll({ force: true });
@@ -65,6 +69,9 @@ export function driverRoutes(route: Route, { drivers, driverSetup, store, runner
   });
   route("GET", "/api/threads/:id/checkpoints", ({ params }) => listCheckpoints(store, thread(params.id).id));
   route("POST", "/api/threads/:id/checkpoints/:turnId/rewind", ({ params }) => runner.rewindCheckpoint(thread(params.id), params.turnId));
+  acpSessionRoutes(route, deps, thread);
+  acpTerminalRoutes(route, deps, thread);
+  repoGroupRoutes(route, deps);
 }
 
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);

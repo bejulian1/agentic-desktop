@@ -1,6 +1,7 @@
 import type {
-  ApprovalDecision, Attachment, DriverAvailability, DriverCapabilities, EngineKind, PermissionMode,
-  DriverSetupStatus, DriverUsageDelta, ReasoningEffort, SecretFieldSpec, ToolStatus, Usage,
+  AcpPlanEntry, AcpSessionState, AcpToolDetail, ApprovalDecision, ApprovalPreview, Attachment, DriverAvailability,
+  DriverCapabilities, EngineKind, PermissionMode, DriverSetupStatus, DriverUsageDelta, ReasoningEffort,
+  SecretFieldSpec, ToolStatus, Usage,
 } from "../../../shared/protocol.ts";
 import type { UserInputResult, UserQuestion } from "../../../shared/user-input.ts";
 import type { ImageData, Message } from "../providers/types.ts";
@@ -59,11 +60,15 @@ export interface DriverEventSink {
   onTextDelta(text: string): void;
   onThinkingDelta(text: string): void;
   onToolStart(tool: DriverToolStart): void;
+  onToolDetail?(id: string, detail: AcpToolDetail, title?: string): void;
   onToolOutput(id: string, text: string): void;
   onToolFinish(tool: DriverToolFinish): void;
   /** Run-scoped status shown as a standalone notice. */
   onNotice?(text: string): void;
   onPlanUpdate(plan: string | null): void;
+  onPlanEntries?(entries: AcpPlanEntry[] | null): void;
+  onSessionState?(patch: Partial<Omit<AcpSessionState, "threadId" | "engineId" | "updatedAt">>): void;
+  onStopReason?(reason: "end_turn" | "max_tokens" | "max_turn_requests" | "refusal" | "cancelled"): void;
   /**
    * Incremental tokens/cost for this turn segment, with the current context size. delta is the
    * agent's own split of the same step (cache, model, reported cost) for the Bruk tab; a context-only
@@ -71,7 +76,7 @@ export interface DriverEventSink {
    */
   onUsage(usage: Usage, delta?: DriverUsageDelta): void;
   /** An approval is scoped to the current invocation. Drivers own any persistent permission policy. */
-  onRequestApproval(input: { callId: string; title: string; detail: string }): Promise<ApprovalDecision | "cancelled">;
+  onRequestApproval(input: { callId: string; title: string; detail: string; preview?: ApprovalPreview; canAllowAlways?: boolean }): Promise<ApprovalDecision | "cancelled">;
   onRequestUserInput(input: { callId: string; questions: UserQuestion[] }): Promise<UserInputResult>;
   /** Returns private temporary paths valid through turn completion. */
   onRequestSecret(input: DriverSecretRequest): Promise<DriverSecretResult>;
@@ -103,6 +108,10 @@ export interface AgentDriver {
   verify?(signal: AbortSignal): Promise<DriverVerification>;
   /** Forget an auth failure a turn reported, after the user signed in again. */
   clearAuthState?(): void;
+  sessionInfo?(threadId: string): { pid?: number; startedAt?: number; busy: boolean } | undefined;
+  /** Close the live process while keeping externalSessionId for resume on next turn. */
+  restartSession?(threadId: string): Promise<void>;
+  setMode?(threadId: string, modeId: string, signal: AbortSignal): Promise<void>;
   close(): void | Promise<void>;
 }
 

@@ -1,4 +1,5 @@
 import { isAcpWorkspace } from "../state/workspace-kind";
+import { AcpDraftHero } from "./AcpDraftHero";
 import { language, plural, t } from "../lib/i18n.ts";
 import {setModsOpen} from '../state/ui-mods';
 import {useTokenTooltip} from "./TokenTooltip";
@@ -226,6 +227,7 @@ export function Home(props: { projectId: string | null; code?: boolean; paneKey:
 function CodeHome(props: { project?: Project; paneKey: string; onPick: (text: string) => void }) {
   const choice = () => isAcpWorkspace() ? "text" : app.settings.codeStart ?? "text";
   return (
+    <Show when={!isAcpWorkspace()} fallback={<AcpDraftHero project={props.project} paneKey={props.paneKey} onPick={props.onPick} />}>
     <div
       class="pane-empty home-code home-start"
       classList={{ "home-local": !props.project }}
@@ -248,6 +250,7 @@ function CodeHome(props: { project?: Project; paneKey: string; onPick: (text: st
         <Match when={choice() === "projects"}><ProjectBox project={props.project} paneKey={props.paneKey} onPick={props.onPick} /></Match>
       </Switch>
     </div>
+    </Show>
   );
 }
 

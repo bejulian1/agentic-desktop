@@ -22,6 +22,7 @@ import { PathLink, toolPath, ToolOpenButton } from "./MiniEditorHooks";
 import { showImage } from "./image-viewer";
 import { describeStep, errorLine, exploreKind, exploreLabel, isRunning, runLabel, runResult, stepKind, stepSentence, summaryPath, type StepFacts, type StepKind } from "./step-words";
 import { ThinkingBody, thinkingFold } from "./thinking-live";
+import { AcpToolDiff } from "./AcpToolDiff";
 
 type IconFn = (p: { size?: number }) => JSX.Element;
 type Item = ToolRow | ThinkingRow;
@@ -210,6 +211,7 @@ export function ToolView(props: { row: ToolRow; last?: boolean; chat?: boolean }
       <Show when={error() && !open()}><div class="step-note">{error()}</div></Show>
       <Show when={files()}>{list => <ChatFileCards files={list()} />}</Show>
       <Show when={(props.chat || open()) && sources()}>{(list) => <SourceCards sources={list()} />}</Show>
+      <Show when={(row.rev(), row.acp?.diffs.length)}><AcpToolDiff row={row} /></Show>
       <Show when={open()}>
         <div class="tool-body">
           <ToolOpenButton row={row} />

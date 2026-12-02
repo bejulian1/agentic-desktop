@@ -1,4 +1,5 @@
-import { isAcpWorkspace, threadInWorkspace } from "../state/workspace-kind";
+import { isAcpWorkspace, threadInWorkspace, threadWorkspaceKind } from "../state/workspace-kind";
+import { AcpRowMeta } from "./sidebar-acp-meta";
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 import { NewThreadProjectButton, SidebarProjectsButton } from "./SidebarProjectPicker";
 import { GitHubNavigation } from "./GitHubNavigation";
@@ -287,18 +288,22 @@ function ThreadItem(props: { thread: Thread; active: boolean; depth?: number; sh
               <Show when={!isSnoozed(thread)}>{when()}</Show>
             </span>
             <span class="thread-meta" data-testid="thread-meta">
-              <span class="thread-where" title={whereTitle()}>
-                <Show when={project()} fallback={<IconMonitor size={12} />}>{(p) => <ProjectGlyph project={p()} size={12} />}</Show>
-                <Show when={listContext()}><span class="thread-where-name">{project()?.name ?? t("Denne datamaskinen")}</span></Show>
-              </span>
-              <Show when={branch()} fallback={<Show when={!listContext()}><span class="thread-where-name" title={app.hostname || undefined}>{app.hostname || t("Lokal")}</span></Show>}>
-                {(name) => <span class="thread-branch" title={t("Gren: {name}", { name: name() })}><IconBranch size={10} /><span>{name()}</span></span>}
-              </Show>
-              <Show when={thread.linkedPr}>
-                {(pr) => <span class="thread-pr" data-testid="thread-pr" title={t("Pull request {repo}#{number}", { repo: pr().repo, number: pr().number })}><IconPullRequest size={11} /><span>#{pr().number}</span></span>}
-              </Show>
-              <Show when={provider()}>
-                {(info) => <span class="thread-provider" title={`${info().label} · ${modelName(thread.modelId)}`}><ProviderGlyph family={info().family} size={12} /></span>}
+              <Show when={threadWorkspaceKind(thread) === "acp"} fallback={<>
+                <span class="thread-where" title={whereTitle()}>
+                  <Show when={project()} fallback={<IconMonitor size={12} />}>{(p) => <ProjectGlyph project={p()} size={12} />}</Show>
+                  <Show when={listContext()}><span class="thread-where-name">{project()?.name ?? t("Denne datamaskinen")}</span></Show>
+                </span>
+                <Show when={branch()} fallback={<Show when={!listContext()}><span class="thread-where-name" title={app.hostname || undefined}>{app.hostname || t("Lokal")}</span></Show>}>
+                  {(name) => <span class="thread-branch" title={t("Gren: {name}", { name: name() })}><IconBranch size={10} /><span>{name()}</span></span>}
+                </Show>
+                <Show when={thread.linkedPr}>
+                  {(pr) => <span class="thread-pr" data-testid="thread-pr" title={t("Pull request {repo}#{number}", { repo: pr().repo, number: pr().number })}><IconPullRequest size={11} /><span>#{pr().number}</span></span>}
+                </Show>
+                <Show when={provider()}>
+                  {(info) => <span class="thread-provider" title={`${info().label} · ${modelName(thread.modelId)}`}><ProviderGlyph family={info().family} size={12} /></span>}
+                </Show>
+              </>}>
+                <AcpRowMeta thread={thread} project={project()} branch={branch()} listContext={listContext()} whereTitle={whereTitle()} />
               </Show>
             </span>
             <Show when={thread.origin === "agent"}>

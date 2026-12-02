@@ -30,6 +30,7 @@ import { stepSentence } from "./step-words";
 import { ThinkingBody, thinkingFold } from "./thinking-live";
 import { FileChangeCounts } from "./FileChangeCounts";
 import { DiffBlock } from "./DiffBlock";
+import { AcpApprovalPreview } from "./AcpApprovalPreview";
 import { AnswerModelButton, answerModelBrand, answerModelInfo } from "./AnswerModel";
 import { ProviderIcon, type ProviderBrand } from "./ProviderIcon";
 import "../styles/hooks.css";
@@ -702,6 +703,7 @@ export function ApprovalCard(props: { row: ApprovalRow }) {
           <button type="button" class="approval-more" aria-expanded={all()} onClick={() => setAll(!all())}>{all() ? t("Vis mindre") : t("Vis alt ({count} linjer)", { count: ask().lines!.length })}</button>
         </Show>
       </Show>
+      <Show when={row.preview}>{(preview) => <AcpApprovalPreview preview={preview()} />}</Show>
       <Show when={ask().text}><pre class="approval-detail">{ask().text}</pre></Show>
       <Show when={row.canAllowAlways && row.allowAlways}>
         <p class="approval-always" data-testid="approval-always"><AllowAlwaysScope rule={row.allowAlways!} command={row.tool === "run_command"} /></p>

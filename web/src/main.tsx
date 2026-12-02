@@ -10,6 +10,7 @@ import { desktop } from "./lib/desktop";
 import { wireGridEvents } from "./state/grid";
 import { prepareStartup } from "./state/startup";
 import { wireThreadEvents } from "./state/thread-model";
+import { wireAcpSession } from "./state/acp-session";
 import { installArtifactBoxes } from "./markdown/artifact-card";
 import { ExpiredScreen, Shell, SoloApp } from "./ui/App";
 import { wireNotifications } from "./state/home";
@@ -104,6 +105,7 @@ async function boot(): Promise<void> {
   });
   prepareStartup();
   wireServerEvents();
+  wireAcpSession();
   wireThreadEvents();
   wireGridEvents();
   installArtifactBoxes();

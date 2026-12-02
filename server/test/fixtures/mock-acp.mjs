@@ -4,6 +4,7 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 
 const [trace, behavior] = process.argv.slice(2);
+const ext = process.env.MOCK_ACP_EXT ? await import(process.env.MOCK_ACP_EXT) : null;
 const log = (method, params) => appendFileSync(trace, JSON.stringify({ method, params, pid: process.pid }) + "\n");
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
 const pending = new Map();
@@ -36,6 +37,14 @@ async function prompt(id, { sessionId, prompt }) {
   assert.equal(typeof cwd, "string");
   const callback = (method, params) => call(method, { sessionId, ...params });
   const text = prompt.filter((p) => p.type === "text").at(-1)?.text;
+  if (ext?.prompt) {
+    const handled = await ext.prompt({ id, text, prompt, sessionId, cwd, update, callback, send, log, prompts, sessions });
+    if (handled === "async") return;
+    if (handled) {
+      send({ id, result: typeof handled === "object" ? handled : (ext.result ?? { stopReason: "end_turn" }) });
+      return;
+    }
+  }
   if (text === "permission" || text === "capped") {
     const result = await callback("session/request_permission", {
       toolCall: { toolCallId: "exec", title: "Run local check", kind: "execute", rawInput: { command: "true" } },
@@ -137,6 +146,14 @@ async function receive(message) {
     return;
   }
   log(method, params);
+  if (ext?.request) {
+    const handled = await ext.request({ id, method, params, sessions, menu, update, callback: (m, p) => call(m, p), send, log });
+    if (handled === "async") return;
+    if (handled !== undefined) {
+      send({ id, result: handled });
+      return;
+    }
+  }
   let result = {};
   switch (method) {
     case "initialize":
@@ -161,7 +178,8 @@ async function receive(message) {
       }
       const sessionId = `mock-${process.pid}-${sessions.size + 1}`;
       sessions.set(sessionId, params.cwd);
-      result = { sessionId, ...menu };
+      const extra = ext?.sessionNew ? await ext.sessionNew({ sessionId, params, menu, update, log }) : null;
+      result = { sessionId, ...menu, ...(extra && typeof extra === "object" ? extra : {}) };
       break;
     }
     case "session/load":

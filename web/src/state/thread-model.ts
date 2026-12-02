@@ -3,11 +3,14 @@
 // costs the same at message 5 and at message 5 000.
 import { batch, createSignal, type Accessor, type Setter } from "solid-js";
 import type {
+  AcpToolDetail,
   ApprovalDecision,
+  ApprovalPreview,
   AnswerModel,
   Attachment,
   ChangedFile,
   ChatFile,
+  DriverFailure,
   PrWatchActivity,
   QueueSnapshot,
   RunStatus,
@@ -18,6 +21,9 @@ import type {
   Usage,
   WebSource,
 } from "../../../shared/protocol";
+import { acpPlans } from "./acp-plan";
+import { setLastFailure } from "./acp-session";
+import { applyToolDetail } from "./acp-tool-detail";
 import type { HookEvent, HookOutcome } from "../../../shared/hooks";
 import type { ImportedToolNote } from "../../../shared/history-import";
 import { ApiError, getWithHeaders } from "../lib/api";
@@ -122,6 +128,7 @@ export interface ToolRow extends RowBase {
   screenshotId?: string;
   files?: ChatFile[];
   sources?: WebSource[]; // round 13: what a web search found, or the page that was read
+  acp?: AcpToolDetail;
   onOutput?: () => void;
 }
 
@@ -132,6 +139,7 @@ export interface ApprovalRow extends RowBase {
   detail: string;
   canAllowAlways: boolean;
   allowAlways?: string; // what "Tillat alltid" saves: "git status …", an exact command or a tool
+  preview?: ApprovalPreview;
   callId: string;
   tool?: string; // the tool that asks, and what it was given, for a card in plain words
   input?: unknown;
@@ -180,6 +188,7 @@ export interface NoticeRow extends RowBase {
   kind: "notice";
   status: RunStatus;
   error?: string;
+  failure?: DriverFailure;
 }
 
 // Round 13 (SPEC 27.1): the short line after a Kode turn that did something: how long it took,
@@ -351,7 +360,7 @@ class Folder {
     if (task) Object.assign(task, change);
   }
 
-  constructor(private code: boolean) {}
+  constructor(private code: boolean, private threadId?: string) {}
 
   private add(row: Row): void {
     this.finishText(); // Whatever comes next, earlier text in this run is complete.
@@ -495,6 +504,10 @@ class Folder {
         }
         return;
       }
+      case "tool.updated": {
+        applyToolDetail(this.tools.get(event.callId), event);
+        return;
+      }
       case "tool.finished": {
         const row = this.tools.get(event.callId);
         if (!row) return;
@@ -506,6 +519,10 @@ class Folder {
         if (event.files) row.files = event.files;
         row.touch();
         this.task(event.callId, { status: event.status });
+        return;
+      }
+      case "plan.updated": {
+        if (this.threadId) acpPlans.apply(this.threadId, event.entries);
         return;
       }
       case "question.requested": {
@@ -530,6 +547,7 @@ class Folder {
           detail: event.detail,
           canAllowAlways: event.canAllowAlways,
           allowAlways: event.allowAlways,
+          preview: event.preview,
           callId: event.callId,
           tool: asking?.tool,
           input: asking?.input,
@@ -659,7 +677,8 @@ class Folder {
         }
         this.work = null;
         this.agents = null;
-        if (event.status !== "done") this.add({ ...base(`end-${event.runId}`), kind: "notice", status: event.status, error: event.error });
+        if (this.threadId && event.failure) setLastFailure(this.threadId, event.failure);
+        if (event.status !== "done") this.add({ ...base(`end-${event.runId}`), kind: "notice", status: event.status, error: event.error, ...(event.failure ? { failure: event.failure } : {}) });
         // A turn that did something ends with one short line about it (done or stopped; an error
         // has its own card).
         if (work && this.runStats.files > 0 && (event.status === "done" || event.status === "stopped")) {
@@ -768,7 +787,7 @@ export class ThreadModel {
   constructor(id: string, code: boolean) {
     this.id = id;
     this.code = code;
-    this.folder = new Folder(code);
+    this.folder = new Folder(code, id);
     [this.questions, this.setQuestions] = createSignal<QuestionRow[]>([]);
     [this.chunks, this.setChunks] = createSignal<Chunk[]>([]);
     [this.queued, this.setQueued] = createSignal<QueuedMessage[]>([]);

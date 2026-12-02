@@ -1,22 +1,18 @@
 import { renderTranscript } from "../../agent/context.ts";
-import { lowerMode } from "../../agent/permissions.ts";
 import { RunRedaction } from "../../agent/redact.ts";
 import { JsonRpcError, JsonRpcStdioTransport, type JsonRpcStdioOptions } from "../../rpc/jsonrpc-stdio.ts";
 import type { DriverAuthState, DriverCapabilities, DriverModelInfo, PermissionMode } from "../../../../shared/protocol.ts";
 import type { DriverEventSink, DriverTurnRequest } from "../types.ts";
 import { AcpCallbacks, list, record, registerCallbacks } from "./callbacks.ts";
+import { applySessionConfig, configOption, configSelections, selections, sessionInfo, text, type AcpSession } from "./session-config.ts";
 import { AcpTerminals } from "./terminal.ts";
+import { applySessionUpdate, type AcpToolTrack } from "./updates.ts";
+import { reportAcpUsage } from "./usage.ts";
 
 const PROTOCOL_VERSION = 1;
 const CANCEL_GRACE_MS = 1500;
 const PROMPT_TIMEOUT_MS = 60 * 60 * 1000;
 const AUTH_REQUIRED = -32000;
-const modeIds: Record<PermissionMode | "plan", string[]> = {
-  plan: ["plan", "plan-mode", "readonly", "read-only"],
-  ask: ["default", "ask", "approve", "manual", "approval-required", "suggest", "code"],
-  "accept-edits": ["accept-edits", "acceptedits", "auto-edit", "autoedit", "workspace-write"],
-  full: ["full", "full-access", "danger-full-access", "bypass-permissions", "bypasspermissions", "yolo"],
-};
 
 export interface AcpPeerInfo {
   version?: string;
@@ -37,58 +33,23 @@ interface Options extends JsonRpcStdioOptions {
   inputIncludesCache?: boolean;
 }
 
-interface Session {
-  id: string;
-  mcpKey: string;
-  modes: Record<string, unknown>;
-  models: Record<string, unknown>;
-  configOptions: unknown[];
-  /** The session's running cost from usage_update, in USD. */
-  costUsd?: number;
-}
-
 interface PromptTurn {
-  session: Session;
+  session: AcpSession;
   signal: AbortSignal;
   sink: DriverEventSink;
   callbacks: AcpCallbacks;
-  tools: Map<string, { output: string; done: boolean }>;
-}
-
-function text(value: unknown): string | undefined { return typeof value === "string" ? value : undefined; }
-
-function contentText(value: unknown): string | undefined {
-  const { type, text: content } = record(value);
-  return type === "text" ? text(content) : undefined;
-}
-
-function selections(values: unknown, idKey: string): DriverModelInfo[] {
-  return list(values).slice(0, 256).flatMap((value) => {
-    const entry = record(value);
-    const id = text(entry[idKey]);
-    if (!id || id.length > 500 || id.includes("\0")) return [];
-    return [{ id, name: text(entry.name)?.slice(0, 500) || id, description: text(entry.description)?.slice(0, 1000) }];
-  });
-}
-
-function configOption(session: Session, category: string) {
-  return session.configOptions.map(record).find((option) =>
-    option.category === category && (option.type === "select" || option.type === undefined) && typeof option.id === "string");
-}
-
-function configSelections(option: Record<string, unknown>): DriverModelInfo[] {
-  return selections(list(option.options).flatMap((value) => record(value).options ?? value), "value");
-}
-
-function sessionInfo(id: string, mcpKey: string, value: unknown): Session {
-  const result = record(value);
-  return { id, mcpKey, modes: record(result.modes), models: record(result.models), configOptions: list(result.configOptions) };
+  cwd: string;
+  tools: Map<string, AcpToolTrack>;
+  terminalTools: Map<string, string>;
+  startedOutput: boolean;
+  linkTerminal(terminalId: string, toolCallId: string): void;
+  markOutput(): void;
 }
 
 export class AcpClient {
   private readonly rpc: JsonRpcStdioTransport;
   private readonly redaction = new RunRedaction();
-  private readonly sessions = new Map<string, Session>();
+  private readonly sessions = new Map<string, AcpSession>();
   private readonly options: Options;
   private capabilities: Record<string, unknown> = {};
   private authMethods: unknown[] = [];
@@ -113,6 +74,8 @@ export class AcpClient {
 
   get signal(): AbortSignal { return this.rpc.signal; }
   get hasSessions(): boolean { return this.sessions.size > 0; }
+  get pid(): number | undefined { return this.rpc.pid; }
+  stderrTail(): string { return this.rpc.tail(); }
 
   async start(signal: AbortSignal): Promise<void> {
     await this.rpc.start();
@@ -135,18 +98,32 @@ export class AcpClient {
     const { session, created } = await this.openSession(request, servers, signal);
     this.sessions.set(request.threadId, session);
     if (request.externalSessionId !== session.id) sink.onExternalSessionId(session.id);
-    await this.configure(session, request, permissionCap, signal);
+    await applySessionConfig(this.rpc, session, request, permissionCap, signal);
 
     const prompt = this.promptBlocks(request, created);
     const finished = new AbortController();
     const callbackSignal = AbortSignal.any([signal, this.rpc.signal, finished.signal]);
+    const terminalTools = new Map<string, string>();
+    // ── [T15] terminal link ──
     const terminals = new AcpTerminals(this.options.commandTimeoutMs);
     const callbacks = new AcpCallbacks({
       request, sink, signal: callbackSignal, permissionCap, dataDir: this.options.dataDir,
       scrub: this.options.scrub ?? { names: [], values: [] }, terminals,
     });
     signal.throwIfAborted();
-    this.active = { session, sink, signal: callbackSignal, callbacks, tools: new Map() };
+    const activeTurn: PromptTurn = {
+      session,
+      sink,
+      signal: callbackSignal,
+      callbacks,
+      cwd: request.cwd,
+      tools: new Map(),
+      terminalTools,
+      startedOutput: false,
+      linkTerminal: (terminalId, toolCallId) => { terminalTools.set(terminalId, toolCallId); },
+      markOutput: () => { activeTurn.startedOutput = true; },
+    };
+    this.active = activeTurn;
     const costBefore = session.costUsd;
     let cancelTimer: NodeJS.Timeout | undefined;
     const cancel = () => {
@@ -155,11 +132,15 @@ export class AcpClient {
       cancelTimer = setTimeout(() => void this.close(), CANCEL_GRACE_MS).unref();
     };
     signal.addEventListener("abort", cancel, { once: true });
+    // ── [T04] turn outcome ──
     try {
       const result = record(await this.rpc.request("session/prompt", { sessionId: session.id, prompt }, { timeoutMs: PROMPT_TIMEOUT_MS }));
       if (result.stopReason === "cancelled" && !signal.aborted) throw new Error("The ACP agent cancelled the turn");
       if (!signal.aborted) {
-        this.reportUsage(record(result.usage), sink, session, costBefore);
+        reportAcpUsage(record(result.usage), sink, session, costBefore, {
+          inputIncludesCache: this.options.inputIncludesCache,
+          redaction: this.redaction,
+        });
         this.reportSession(session);
       }
     } catch (error) {
@@ -233,7 +214,7 @@ export class AcpClient {
     return new Error("The ACP agent requires authentication. Sign in with its CLI and retry.");
   }
 
-  private reportSession(session: Session): void {
+  private reportSession(session: AcpSession): void {
     const option = configOption(session, "model");
     const models = option ? configSelections(option) : selections(session.models.availableModels, "modelId");
     this.options.onPeerInfo({
@@ -243,52 +224,6 @@ export class AcpClient {
       })).filter(({ id }) => this.redaction.text(id) === id),
       capabilities: { multiModel: models.length > 0 },
     });
-  }
-
-  private async configure(session: Session, request: DriverTurnRequest, cap: PermissionMode | null, signal: AbortSignal): Promise<void> {
-    const { id: sessionId } = session;
-    const setConfig = async (option: Record<string, unknown>, value: string) => {
-      const result = record(await this.rpc.request("session/set_config_option", { sessionId, configId: option.id, value }, { signal }));
-      if (Array.isArray(result.configOptions)) session.configOptions = result.configOptions;
-    };
-    const mode = configOption(session, "mode");
-    const modes = mode ? configSelections(mode) : selections(session.modes.availableModes, "id");
-    const currentMode = text(mode?.currentValue ?? session.modes.currentModeId);
-    const effective = cap ? lowerMode(request.permissionMode, cap) : request.permissionMode;
-    const desired = request.planMode ? "plan" : effective;
-    const pick = (pref: string[]) => pref.map((id) => modes.find((choice) => choice.id.toLowerCase() === id)).find(Boolean)?.id;
-    const safeFallback = desired === "full" || desired === "accept-edits" ? modeIds.ask
-      : desired === "ask" ? modeIds.plan : [];
-    const nextMode = pick(modeIds[desired]) ?? pick(safeFallback);
-    if (nextMode && nextMode !== currentMode) {
-      if (mode) await setConfig(mode, nextMode);
-      else {
-        await this.rpc.request("session/set_mode", { sessionId, modeId: nextMode }, { signal });
-        session.modes.currentModeId = nextMode;
-      }
-    } else if (!nextMode && currentMode) {
-      const unsafeModes = desired === "full" ? [] : desired === "accept-edits" ? modeIds.full
-        : [...modeIds["accept-edits"], ...modeIds.full];
-      if (unsafeModes.includes(currentMode.toLowerCase())) throw new Error("The ACP agent has no mode compatible with this thread’s permissions");
-    }
-
-    if (!request.modelId) return;
-    const model = configOption(session, "model");
-    if (model) {
-      if (model.currentValue !== request.modelId && configSelections(model).some(({ id }) => id === request.modelId)) {
-        await setConfig(model, request.modelId);
-      }
-    } else if (session.models.currentModelId !== request.modelId &&
-      selections(session.models.availableModels, "modelId").some(({ id }) => id === request.modelId)) {
-      try {
-        await this.rpc.request("session/set_model", { sessionId, modelId: request.modelId }, { signal });
-      } catch (error) {
-        // Older ACP adapters use the experimental wire name for the same method.
-        if (!(error instanceof JsonRpcError) || error.code !== -32601) throw error;
-        await this.rpc.request("unstable_set_session_model", { sessionId, modelId: request.modelId }, { signal });
-      }
-      session.models.currentModelId = request.modelId;
-    }
   }
 
   private promptBlocks(request: DriverTurnRequest, created: boolean) {
@@ -312,100 +247,7 @@ export class AcpClient {
   private update(params: Record<string, unknown>): void {
     const turn = this.active;
     if (!turn || turn.signal.aborted || turn.session.id !== params.sessionId) return;
-    const change = record(params.update);
-    const { sink, session } = turn;
-    switch (change.sessionUpdate) {
-      case "agent_message_chunk":
-      case "agent_thought_chunk": {
-        const content = contentText(change.content);
-        if (content && change.sessionUpdate === "agent_message_chunk") sink.onTextDelta(content);
-        else if (content) sink.onThinkingDelta(content);
-        break;
-      }
-      case "tool_call":
-      case "tool_call_update":
-        this.tool(turn, change);
-        break;
-      case "plan": {
-        const steps = list(change.entries).slice(0, 100).flatMap((value) => {
-          const step = record(value);
-          if (typeof step.content !== "string") return [];
-          return [`- [${step.status === "completed" ? "x" : " "}] ${step.content.slice(0, 1000)}`];
-        });
-        sink.onPlanUpdate(steps.length ? steps.join("\n") : null);
-        break;
-      }
-      case "plan_removed":
-        sink.onPlanUpdate(null);
-        break;
-      case "current_mode_update":
-        session.modes.currentModeId = change.currentModeId;
-        break;
-      case "config_option_update":
-        if (Array.isArray(change.configOptions)) session.configOptions = change.configOptions;
-        break;
-      case "usage_update": {
-        // OpenCode reports the session's running cost; a turn's cost is the difference.
-        const { amount, currency } = record(change.cost);
-        if (typeof amount === "number" && Number.isFinite(amount) && amount >= 0 && (currency === undefined || currency === "USD")) {
-          session.costUsd = amount;
-        }
-        break;
-      }
-    }
-  }
-
-  private tool(turn: PromptTurn, change: Record<string, unknown>): void {
-    const id = text(change.toolCallId);
-    if (!id || id.length > 4096) return;
-    const { sink, tools } = turn;
-    let tool = tools.get(id);
-    if (!tool) {
-      const name = text(change.name) ?? text(change.kind) ?? text(change.title) ?? "ACP tool";
-      tool = { output: "", done: false };
-      tools.set(id, tool);
-      sink.onToolStart({ id, name, summary: text(change.title), input: change.rawInput,
-        status: change.status === "pending" ? "pending" : "running" });
-    }
-    if (tool.done) return;
-    const output = list(change.content).map((value) => {
-      const block = record(value);
-      if (block.type === "content") return contentText(block.content);
-      if (block.type === "diff") return text(block.path);
-      return undefined;
-    }).filter(Boolean).join("\n") || (change.rawOutput == null ? "" : text(change.rawOutput) ?? JSON.stringify(change.rawOutput));
-    if (output && output !== tool.output) {
-      sink.onToolOutput(id, output.startsWith(tool.output) ? output.slice(tool.output.length) : output);
-      tool.output = output;
-    }
-    if (change.status === "completed" || change.status === "failed") {
-      tool.done = true;
-      sink.onToolFinish({ id, status: change.status === "completed" ? "done" : "error", result: tool.output || undefined });
-    }
-  }
-
-  private reportUsage(usage: Record<string, unknown>, sink: DriverEventSink, session: Session, costBefore: number | undefined): void {
-    const tokens = (n: unknown) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : 0;
-    const optional = (n: unknown) => n === undefined || n === null ? null : tokens(n);
-    const reported = "inputTokens" in usage || "outputTokens" in usage;
-    const cost = session.costUsd !== undefined && session.costUsd !== costBefore
-      ? Math.max(0, session.costUsd - (costBefore ?? 0)) : null;
-    if (!reported && cost === null) return;
-    const input = tokens(usage.inputTokens);
-    const cacheRead = optional(usage.cachedReadTokens);
-    const cacheWrite = optional(usage.cachedWriteTokens);
-    // Reasoning tokens are reported apart from the answer and billed as output.
-    const output = tokens(usage.outputTokens) + tokens(usage.thoughtTokens);
-    const uncached = this.options.inputIncludesCache ? Math.max(0, input - (cacheRead ?? 0) - (cacheWrite ?? 0)) : input;
-    const model = text(configOption(session, "model")?.currentValue) ?? text(session.models.currentModelId) ?? null;
-    sink.onUsage({
-      inputTokens: input, outputTokens: output,
-      cachedInputTokens: cacheRead ?? 0, contextTokens: tokens(usage.totalTokens), costUsd: cost,
-    }, {
-      modelId: model && this.redaction.text(model) === model ? model : null,
-      uncachedInputTokens: uncached, outputTokens: output, cacheReadTokens: cacheRead, cacheWriteTokens: cacheWrite,
-      reportedCostUsd: cost, ...(cost !== null && { reportedCostKind: "cli-estimate" as const }),
-    });
+    applySessionUpdate(turn, record(params.update));
   }
 
   /**

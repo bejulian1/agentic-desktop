@@ -17,6 +17,7 @@ import { AcpCatalog, forwardableMcp } from "./drivers/acp/catalog.ts";
 import { DirectApiDriver } from "./drivers/direct.ts";
 import { DriverSetup } from "./drivers/setup.ts";
 import { DriverRegistry } from "./drivers/registry.ts";
+import { AcpSessionStore } from "./drivers/session-state.ts";
 import { PiAgentDriver, type PiAgentDriverOptions } from "./drivers/pi/driver.ts";
 import { TaskBoard } from "./agent/tasks.ts";
 import { Turns } from "./agent/turns.ts";
@@ -157,6 +158,7 @@ async function startAppWithClaim(
   let api: Api;
   let sideQuestions: SideQuestions | undefined;
   let acp: AcpCatalog | undefined;
+  let acpSessions: AcpSessionStore | undefined;
   const drivers = new DriverRegistry();
   let refreshingDrivers = false;
   let refreshRequested = false;
@@ -184,6 +186,7 @@ async function startAppWithClaim(
   const publish = (message: ServerMessage) => {
     if (message.type === "thread.reset" || message.type === "thread.deleted") {
       sideQuestions?.invalidateThread(message.threadId);
+      acpSessions?.clear(message.threadId);
       void acp?.closeSession(message.threadId).catch(() => undefined);
     }
     if (message.type === "settings.changed" && acp?.update(message.settings.customAcpAgents)) void refreshDrivers();
@@ -368,11 +371,13 @@ async function startAppWithClaim(
   };
   const prGuides = new PrReviewGuides({ store, github, provider: modelProvider, knownSecrets });
   onFail(() => prGuides.close());
+  acpSessions = new AcpSessionStore(publish);
   const runner = new Runner({
     drivers,
     harnessUpdating: (driverId) => updates.isUpdating(driverId) || driverSetup.isInstalling(driverId),
     setupBlocked: (driverId) => driverSetup.blockedStep(driverId),
     checkpointCreated: (checkpoint) => publish({ type: "checkpoint.created", checkpoint }),
+    sessionChanged: (threadId, engineId, patch) => { acpSessions?.patch(threadId, engineId, patch); },
     github,
     prWatches,
     pullLinked: (threadId) => {
@@ -455,6 +460,7 @@ async function startAppWithClaim(
   api = new Api({
     drivers,
     driverSetup,
+    acpSessions,
     github,
     prWatches,
     prGuides,

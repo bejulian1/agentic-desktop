@@ -59,6 +59,10 @@ import type { ConversationTools } from "./Conversation";
 import { openArtifacts } from "../state/artifacts";
 import { startTemporaryChat } from "./ChatTools";
 import { BtwPanel, createBtwController } from "./BtwPanel";
+import { AcpComposerStatus } from "./AcpComposerStatus";
+import { AcpPlanCard } from "./AcpPlanCard";
+import { AcpQueueHint } from "./AcpQueueHint";
+import { AcpSessionBanner } from "./AcpSessionBanner";
 import { STATE_LABEL, threadState } from "../state/thread-status";
 import "../styles/project-picker.css";
 export { deliverToComposer, type ComposerDelivery } from "../state/composer-delivery";
@@ -1943,6 +1947,27 @@ export function Composer(props: {
     if (menu && !queued().some((item) => item.messageId === menu.messageId)) setQueueMenu(null);
   });
 
+  onMount(() => {
+    const onComposerCommand = (event: Event) => {
+      const detail = (event as CustomEvent<"open-model" | "toggle-plan" | "focus">).detail;
+      const scopeKey = kode() ? codeScope(props.projectId) : "chat";
+      if (!props.detached && gridFor(scopeKey).focused() !== props.paneKey) return;
+      if (detail === "open-model") {
+        setModelOpen(true);
+      } else if (detail === "toggle-plan") {
+        if (!running() && (!acp() || agent()?.capabilities.planMode)) {
+          const next = !panelPlan();
+          if (props.threadId()) void setPlan(next).catch(report);
+          else setDraftPlan(next);
+        }
+      } else if (detail === "focus") {
+        textarea?.focus();
+      }
+    };
+    window.addEventListener("ad:composer-command", onComposerCommand);
+    onCleanup(() => window.removeEventListener("ad:composer-command", onComposerCommand));
+  });
+
   const modelControls = () => <>
     <Show when={steps().length} fallback={<div class="model-section"><div class="model-section-head">{t("Tenkeinnsats")}</div><p class="model-none">{t("Modellens standard")}</p></div>}>
       <div class="model-section" data-testid="model-effort">
@@ -1970,6 +1995,12 @@ export function Composer(props: {
           <Show when={agentUnavailable()}><button type="button" class="link-button" onClick={manageAgents}>{t("Sett opp agenter i Innstillinger")}</button></Show>
         </p>
       </Show>
+      <Show when={acp() && props.threadId()}>
+        {(id) => <>
+          <AcpSessionBanner threadId={id()} />
+          <AcpPlanCard threadId={id()} />
+        </>}
+      </Show>
       <BtwPanel controller={btw}/>
       <Show when={backgroundStarting()}><div class="background-starting" role="status">{t("Starter bakgrunnsøkt…")}</div></Show>
       <Show when={visibleBackgrounds().length}><div class="background-sessions" aria-label={t("Bakgrunnsøkter")} data-testid="background-sessions"><For each={visibleBackgrounds()}>{(snapshot) => {
@@ -1980,6 +2011,9 @@ export function Composer(props: {
         <div class="queue" data-testid="queue">
           <div class="queue-header">
             <span class="queue-label">{queued().length ? queued().every((q) => q.steer) ? t("Sendes inn i turen") : t("{count} i kø", { count: queued().length }) : t("Nye meldinger")}</span>
+            <Show when={acp() && !canSteer() && props.threadId()}>
+              {(id) => <AcpQueueHint threadId={id()} running={running()} hasPendingApproval={(thread()?.pendingApprovals ?? 0) > 0} />}
+            </Show>
             <Show when={canSteer()}><div class="queue-switch" role="group" aria-label={t("Meldinger mens agenten jobber")} data-testid="busy-switch">
               <button type="button" disabled={busySaving()} aria-pressed={busyMode() === "queue"} aria-label={t("Legg i kø")} title={t("Legg i kø: meldinger venter til turen er ferdig")} onClick={() => void setBusyMode("queue")}>{t("Kø")}</button>
               <button type="button" disabled={busySaving()} aria-pressed={busyMode() === "steer"} aria-label={t("Send med en gang")} title={t("Send med en gang: ved neste steg mellom verktøykall")} onClick={() => void setBusyMode("steer")}>{t("Straks")}</button>
@@ -2420,7 +2454,7 @@ export function Composer(props: {
                 }}>{modelControls()}</AcpModelMenu>
             </Show>
           </Popover>
-          <Show when={!acp()}><ContextRing threadId={props.threadId} modelId={modelId} projectId={props.projectId} /></Show>
+          <Show when={!acp()} fallback={<AcpComposerStatus threadId={props.threadId} />}><ContextRing threadId={props.threadId} modelId={modelId} projectId={props.projectId} /></Show>
           <Show when={!acp()}><Dictation draft={draftKey()} disabled={locked()} error={text => setInfo({ title: t("Diktering"), text })} insert={text => { textarea.setRangeText(text, textarea.selectionStart, textarea.selectionEnd, 'end'); onInput(); textarea.focus(); }} /></Show>
           <Show when={running()}>
             <button type="button" class="send-button stop" title={t("Stopp kjøringen")} aria-label={t("Stopp")} onClick={stop}><IconStop size={14} /></button>

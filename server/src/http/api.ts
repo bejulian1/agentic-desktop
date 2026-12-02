@@ -15,6 +15,7 @@ import { GitWorkspace } from "../git-workspace.ts";
 import { driverRoutes, workspaceSettings } from "./driver-routes.ts";
 import type { DriverSetup } from "../drivers/setup.ts";
 import type { DriverRegistry } from "../drivers/registry.ts";
+import type { AcpSessionStore } from "../drivers/session-state.ts";
 import { handoffWorktreeRoute } from "./worktree-handoff-routes.ts";
 import { gitWorkspaceRoutes } from "./git-workspace-routes.ts";
 import { gitCommitRoutes } from "./git-commit-routes.ts";
@@ -132,6 +133,7 @@ export const HANDLED = Symbol("handled");
 export interface ApiDeps {
   drivers: DriverRegistry;
   driverSetup?: DriverSetup; // the three setup steps of the built-in agents (drivers/setup.ts)
+  acpSessions?: AcpSessionStore;
   github: GitHub;
   prGuides: PrReviewGuides;
   prWatches: PrWatches;

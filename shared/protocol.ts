@@ -2,6 +2,9 @@ import type {UiModsState} from "./ui-mods.ts";
 import type { HookEvent, HookOutcome, HooksState } from "./hooks.ts";
 import type { McpState } from "./mcp.ts";
 import type { UserAnswer, UserInputCloseReason, UserQuestion } from "./user-input.ts";
+import type { AcpPlanEntry, AcpSessionState, AcpToolDetail, ApprovalPreview, DriverFailure } from "./acp-session.ts";
+export type * from "./acp-session.ts";
+export type * from "./repo-groups.ts";
 // Contract between server and web. Change it here first, then on both sides.
 
 export type Mode = "chat" | "code";
@@ -1209,14 +1212,16 @@ export type ThreadEvent =
   | { type: "thinking.delta"; runId: string; blockId: string; text: string }
   | { type: "thinking.done"; runId: string; blockId: string; durationMs: number }
   | { type: "tool.started"; runId: string; callId: string; tool: string; summary: string; input: unknown; status: ToolStatus }
+  | { type: "tool.updated"; runId: string; callId: string; title?: string; detail: AcpToolDetail }
   | { type: "tool.output"; runId: string; callId: string; text: string }
   // screenshotId, when set, is served by GET /api/screenshots/:id.
   // sources: what a web search found or the page a web read gave (round 13).
   | { type: "tool.finished"; runId: string; callId: string; status: ToolStatus; result?: string; durationMs: number; screenshotId?: string; sources?: WebSource[]; files?: ChatFile[] }
+  | { type: "plan.updated"; runId: string; entries: AcpPlanEntry[] | null }
   | { type: "question.requested"; threadId: string; runId: string; requestId: string; callId: string; questions: UserQuestion[] }
   | { type: "question.resolved"; runId: string; requestId: string; cancelled: boolean; answers: UserAnswer[]; reason?: UserInputCloseReason }
   // allowAlways: what "Tillat alltid" saves, such as "git status …" or an exact command.
-  | { type: "approval.requested"; runId: string; approvalId: string; callId: string; title: string; detail: string; canAllowAlways: boolean; allowAlways?: string }
+  | { type: "approval.requested"; runId: string; approvalId: string; callId: string; title: string; detail: string; canAllowAlways: boolean; allowAlways?: string; preview?: ApprovalPreview }
   | { type: "approval.resolved"; runId: string; approvalId: string; decision: ApprovalDecision }
   | { type: "thread.spawned"; runId: string; childThreadId: string; title: string; model?: AnswerModel }
   | { type: "turn.changes"; runId: string; turnId: string; files: ChangedFile[] }
@@ -1230,7 +1235,7 @@ export type ThreadEvent =
   // A hook (Innstillinger → Hooks) that stopped something, added feedback or context, or failed.
   // Runs that did nothing noteworthy are only shown in Innstillinger. callId: the tool call it ran for.
   | { type: "hook.ran"; runId: string; hookId: string; name: string; event: HookEvent; outcome: HookOutcome; exitCode: number | null; durationMs: number; effect: "blocked" | "feedback" | "context" | "error"; message?: string; callId?: string; messageId?: string }
-  | { type: "run.finished"; runId: string; status: RunStatus; error?: string };
+  | { type: "run.finished"; runId: string; status: RunStatus; error?: string; failure?: DriverFailure };
 
 export type TeamTaskStatus = "todo" | "doing" | "done";
 
@@ -1730,6 +1735,8 @@ export type BrowserInput =
   | { kind: "key"; action: "down" | "up" | "char"; key: string; code: string; text?: string; modifiers: number };
 
 export type ServerMessage =
+  | { type: "acp.session"; state: AcpSessionState }
+  | { type: "acp.session.closed"; threadId: string }
   | { type: "checkpoint.created"; checkpoint: TurnCheckpoint }
   | { type: "drivers.changed"; drivers: DriverAvailability[] }
   | {type:"ui-mods.changed";state:UiModsState}

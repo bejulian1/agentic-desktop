@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { DriverUsageDelta, ThreadEvent, Usage } from "../../../shared/protocol.ts";
+import type { AcpPlanEntry, AcpSessionState, AcpToolDetail, DriverUsageDelta, ThreadEvent, Usage } from "../../../shared/protocol.ts";
 import type { EventLog } from "../agent/events.ts";
 import type { RunRedaction } from "../agent/redact.ts";
 import type { Store } from "../db.ts";
@@ -18,6 +18,7 @@ interface Options {
   outputWriter(id: string): (text: string) => void;
   threadChanged(): void;
   usageChanged(): void;
+  sessionChanged?(patch: Partial<Omit<AcpSessionState, "threadId" | "engineId" | "updatedAt">>): void;
   bridges: Pick<DriverEventSink, "onRequestSecret"> & {
     [K in keyof CallBridges]: (input: Parameters<CallBridges[K]>[0], localCallId: string) => ReturnType<CallBridges[K]>;
   };
@@ -113,6 +114,18 @@ export function driverTurnEvents(options: Options) {
       append({ type: "tool.started", runId, callId, tool, summary: redact.text(summary ?? name), input: details, status });
       store.appendMessage(threadId, { role: "assistant", content: [{ type: "tool_use", id: callId, name: tool, input: details }] });
     },
+    onToolDetail: (id: string, detail: AcpToolDetail, title?: string) => {
+      if (!valid()) return;
+      const tool = tools.get(id);
+      if (!tool) return;
+      append({
+        type: "tool.updated",
+        runId,
+        callId: tool.id,
+        ...(title !== undefined && { title: redact.text(title) }),
+        detail: clean(detail),
+      });
+    },
     onToolOutput: (id, text) => {
       if (!valid()) return;
       const tool = tools.get(id);
@@ -129,6 +142,21 @@ export function driverTurnEvents(options: Options) {
       store.updateThread(threadId, { plan: plan === null ? null : redact.text(plan).slice(0, 8000) });
       options.threadChanged();
     },
+    onPlanEntries: (entries: AcpPlanEntry[] | null) => {
+      if (!valid()) return;
+      const safe = entries === null ? null : clean(entries);
+      append({ type: "plan.updated", runId, entries: safe });
+      const markdown = safe?.length
+        ? safe.map((entry) => `- [${entry.status === "completed" ? "x" : " "}] ${entry.content}`).join("\n")
+        : null;
+      store.updateThread(threadId, { plan: markdown === null ? null : markdown.slice(0, 8000) });
+      options.threadChanged();
+    },
+    onSessionState: (patch) => {
+      if (!valid()) return;
+      options.sessionChanged?.(clean(patch));
+    },
+    onStopReason: () => {},
     onUsage: (part, delta) => {
       if (!valid()) return;
       const old = store.usage(threadId);

@@ -14,13 +14,16 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type {
+  AcpSessionState,
   ApprovalDecision,
+  ApprovalPreview,
   AnswerModel,
   Attachment,
   AttachmentRef,
   ChatProject,
   ChatProjectMemory,
   ChatMemoryReview,
+  DriverFailure,
   ListedModel,
   ModelConfig,
   Project,
@@ -33,6 +36,7 @@ import type {
   Usage,
 } from "../../../shared/protocol.ts";
 import { captureCheckpoint, listCheckpoints, pruneThreadCheckpoints, rewindToCheckpoint, type CheckpointRewind } from "./checkpoints.ts";
+import { driverFailureOf, recordDriverTurnChanges } from "./runner-external.ts";
 import type { DriverRegistry } from "../drivers/registry.ts";
 import { driverTurnEvents } from "../drivers/turn-events.ts";
 import type { AgentDriver, DriverPrompt, DriverTurnRequest } from "../drivers/types.ts";
@@ -152,6 +156,7 @@ interface ActiveRun {
   model?: ModelConfig;
   driver?: AgentDriver;
   checkpointPath?: string;
+  checkpointRefs?: { before?: string; after?: string };
   dispatchSteering?: () => void;
   steeringId?: string;
   threadId: string;
@@ -204,6 +209,7 @@ export interface RunnerDeps {
   /** The setup step (drivers/setup.ts) a driver must pass before a turn may start on it. */
   setupBlocked?: (driverId: string) => 1 | 2 | 3 | null;
   checkpointCreated?: (checkpoint: TurnCheckpoint) => void;
+  sessionChanged?: (threadId: string, engineId: string, patch: Partial<Omit<AcpSessionState, "threadId" | "engineId" | "updatedAt">>) => void;
   github?: GitHub;
   prWatches?: PrWatches;
   pullLinked?: (threadId: string) => void;
@@ -1239,8 +1245,10 @@ export class Runner {
       outputWriter: (id) => this.outputWriter(active, id),
       threadChanged: () => this.deps.threadChanged(threadId),
       usageChanged: () => { if (active.projectId) this.deps.usageChanged(active.projectId); },
+      sessionChanged: (patch) => this.deps.sessionChanged?.(threadId, driver.id, patch),
       bridges: {
-        onRequestApproval: ({ title, detail }, id) => this.askApproval(active, id, title, detail, false, undefined, bridgeSignal),
+        onRequestApproval: ({ title, detail, preview, canAllowAlways }, id) =>
+          this.askApproval(active, id, title, detail, canAllowAlways ?? false, undefined, bridgeSignal, preview),
         onRequestUserInput: (input, callId) => this.userInputs.ask({ ...scope, callId }, input),
         onRequestSecret: (input) => this.secretInputs.ask({ ...scope, files: active.secrets }, input),
       },
@@ -1317,6 +1325,7 @@ export class Runner {
         this.pruneCheckpoints(checkpointPath, threadId);
         return false;
       }
+      (active.checkpointRefs ??= {})[phase] = checkpoint.ref;
       if (phase === "before") {
         this.store.insertCheckpoint(checkpoint, active.projectId, checkpointPath);
         this.deps.checkpointCreated?.(checkpoint);
@@ -1381,6 +1390,7 @@ export class Runner {
     const { threadId, runId } = active;
     let status: RunStatus = "done";
     let error: string | undefined;
+    let failure: DriverFailure | undefined;
     const checkpoint = active.checkpointPath && await this.checkpoint(active, "before");
     try {
       if (active.heldPrompt && !(await this.submitPrompt(active, this.store.thread(threadId)!, active.job, active.heldPrompt))) {
@@ -1400,6 +1410,7 @@ export class Runner {
         status = active.shuttingDown ? "interrupted" : "stopped";
       } else {
         status = "error";
+        failure = driverFailureOf(err);
         error = active.secrets.redact.text((err as Error).message || "Ukjent feil");
       }
     }
@@ -1416,16 +1427,28 @@ export class Runner {
       }
     }
     if (checkpoint && secretsCleaned) await this.checkpoint(active, "after");
+    if (active.driver && active.checkpointPath) {
+      await recordDriverTurnChanges({
+        turns: this.deps.turns,
+        root: active.checkpointPath,
+        turnId: active.turnId,
+        before: active.checkpointRefs?.before,
+        after: active.checkpointRefs?.after,
+      }).catch((err: unknown) => {
+        console.warn("Could not compute driver turn changes:", active.secrets.redact.text((err as Error)?.message ?? String(err)));
+      });
+    }
     if (active.abort.signal.aborted) {
       status = active.shuttingDown ? "interrupted" : "stopped";
       error = undefined;
+      failure = undefined;
     }
     this.log.flush(threadId);
     const thread = this.store.thread(threadId);
     if (thread) {
       this.finishTurn(thread, runId, active.turnId);
       this.store.finishRun(runId, status, error);
-      this.log.append(threadId, { type: "run.finished", runId, status, ...(error ? { error } : {}) });
+      this.log.append(threadId, { type: "run.finished", runId, status, ...(error ? { error } : {}), ...(failure ? { failure } : {}) });
       // Apply the thread's own snooze after its completion event, which wakes existing snoozes.
       const inbox = active.inboxOnFinish;
       if (inbox) this.store.updateThread(threadId, {
@@ -2516,11 +2539,11 @@ export class Runner {
     return id;
   }
 
-  private askApproval(active: ActiveRun, callId: string, title: string, detail: string, canAllowAlways: boolean, allowAlways?: string, signal = active.abort.signal): Promise<ApprovalDecision | "cancelled"> {
+  private askApproval(active: ActiveRun, callId: string, title: string, detail: string, canAllowAlways: boolean, allowAlways?: string, signal = active.abort.signal, preview?: ApprovalPreview): Promise<ApprovalDecision | "cancelled"> {
     const { threadId, runId } = active;
     if (signal.aborted) return Promise.resolve("cancelled");
     const approvalId = randomUUID();
-    this.log.append(threadId, { type: "approval.requested", runId, approvalId, callId, title, detail, canAllowAlways, ...(allowAlways ? { allowAlways } : {}) });
+    this.log.append(threadId, { type: "approval.requested", runId, approvalId, callId, title, detail, canAllowAlways, ...(allowAlways ? { allowAlways } : {}), ...(preview ? { preview } : {}) });
     return new Promise((resolve) => {
       const settle = (decision: ApprovalDecision | "cancelled") => {
         signal.removeEventListener("abort", onAbort);
