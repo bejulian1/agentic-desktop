@@ -42,7 +42,7 @@ function gitEnv(index?: string): NodeJS.ProcessEnv {
   };
 }
 
-function git(root: string, args: string[], env = gitEnv(), input?: string | Buffer, output?: string): Promise<Buffer> {
+export function git(root: string, args: string[], env = gitEnv(), input?: string | Buffer, output?: string): Promise<Buffer> {
   const child = spawn("git", ["-c", "core.fsmonitor=false", "-c", "core.splitIndex=false", "-c", "core.hooksPath=/dev/null", "-C", root, ...args], {
     env, stdio: ["pipe", "pipe", "pipe"], signal: AbortSignal.timeout(60_000),
   });
@@ -79,7 +79,7 @@ interface Workspace {
   metadataPaths: string[];
 }
 
-async function repository(projectPath: string): Promise<Workspace | null> {
+export async function repository(projectPath: string): Promise<Workspace | null> {
   try {
     const folder = await realpath(projectPath);
     const top = utf8.decode(await git(folder, ["rev-parse", "--show-toplevel"])).replace(/\n$/, "");
