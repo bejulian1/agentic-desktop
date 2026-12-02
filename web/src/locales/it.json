@@ -5473,5 +5473,17 @@
   "Oppsett": "Configurazione",
   "Sidepanelets visning": "Vista della barra laterale",
   "Utsett i 2 timer": "Posticipa di 2 ore",
-  "Åpne 3-trinns oppsett": "Apri configurazione in 3 passaggi"
+  "Åpne 3-trinns oppsett": "Apri configurazione in 3 passaggi",
+  "ACP-agent": "Agente ACP",
+  "Agenten og modellen nye tråder i dette prosjektet starter med i ACP & Pi-arbeidsflaten.": "L’agente e il modello con cui iniziano i nuovi thread di questo progetto nell’area ACP & Pi.",
+  "Agentens standard": "Predefinito dell’agente",
+  "Agentmodell": "Modello dell’agente",
+  "Brukes automatisk én gang hvis hovedmodellen er midlertidig utilgjengelig eller treffer en grense.": "Usato automaticamente una volta se il modello principale è temporaneamente non disponibile o raggiunge un limite.",
+  "Brukes automatisk én gang hvis valgt modell feiler med grense- eller serverfeil før svaret har startet.": "Usato automaticamente una volta se il modello scelto fallisce per limite o errore del server prima dell’inizio della risposta.",
+  "Fant ikke reservemodellen": "Modello di riserva non trovato",
+  "Favorittmodeller": "Modelli preferiti",
+  "Reservemodell": "Modello di riserva",
+  "Sist brukte agent": "Ultimo agente usato",
+  "Standard ACP-agent": "Agente ACP predefinito",
+  "Ugyldig modell for agenten": "Modello non valido per l’agente"
 }

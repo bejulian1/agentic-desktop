@@ -5473,5 +5473,17 @@
   "Oppsett": "Inställning",
   "Sidepanelets visning": "Sidopanelens vy",
   "Utsett i 2 timer": "Skjut upp i 2 timmar",
-  "Åpne 3-trinns oppsett": "Öppna 3-stegsguide"
+  "Åpne 3-trinns oppsett": "Öppna 3-stegsguide",
+  "ACP-agent": "ACP-agent",
+  "Agenten og modellen nye tråder i dette prosjektet starter med i ACP & Pi-arbeidsflaten.": "Agenten och modellen som nya trådar i det här projektet startar med i ACP & Pi-arbetsytan.",
+  "Agentens standard": "Agentens standard",
+  "Agentmodell": "Agentmodell",
+  "Brukes automatisk én gang hvis hovedmodellen er midlertidig utilgjengelig eller treffer en grense.": "Används automatiskt en gång om huvudmodellen är tillfälligt otillgänglig eller når en gräns.",
+  "Brukes automatisk én gang hvis valgt modell feiler med grense- eller serverfeil før svaret har startet.": "Används automatiskt en gång om vald modell misslyckas med gräns- eller serverfel innan svaret har startat.",
+  "Fant ikke reservemodellen": "Hittade inte reservmodellen",
+  "Favorittmodeller": "Favoritmodeller",
+  "Reservemodell": "Reservmodell",
+  "Sist brukte agent": "Senast använda agent",
+  "Standard ACP-agent": "Standard-ACP-agent",
+  "Ugyldig modell for agenten": "Ogiltig modell för agenten"
 }

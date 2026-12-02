@@ -5473,5 +5473,17 @@
   "Oppsett": "Setup",
   "Sidepanelets visning": "Sidebar view",
   "Utsett i 2 timer": "Snooze for 2 hours",
-  "Åpne 3-trinns oppsett": "Open 3-step setup"
+  "Åpne 3-trinns oppsett": "Open 3-step setup",
+  "ACP-agent": "ACP agent",
+  "Agenten og modellen nye tråder i dette prosjektet starter med i ACP & Pi-arbeidsflaten.": "The agent and model new threads in this project start with in the ACP & Pi workspace.",
+  "Agentens standard": "Agent default",
+  "Agentmodell": "Agent model",
+  "Brukes automatisk én gang hvis hovedmodellen er midlertidig utilgjengelig eller treffer en grense.": "Used automatically once if the primary model is temporarily unavailable or hits a limit.",
+  "Brukes automatisk én gang hvis valgt modell feiler med grense- eller serverfeil før svaret har startet.": "Used automatically once if the selected model fails with a rate-limit or server error before the response starts.",
+  "Fant ikke reservemodellen": "Fallback model not found",
+  "Favorittmodeller": "Favorite models",
+  "Reservemodell": "Fallback model",
+  "Sist brukte agent": "Last used agent",
+  "Standard ACP-agent": "Default ACP agent",
+  "Ugyldig modell for agenten": "Invalid model for the agent"
 }

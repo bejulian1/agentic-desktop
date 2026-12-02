@@ -1739,7 +1739,7 @@ export class Runner {
       const { threadId, runId } = active;
       active.model = fallback;
       this.store.setRunModel(runId, fallback.id);
-      this.log.append(threadId, { type: "model.changed", from: this.store.answerModel(failed), to: this.store.answerModel(fallback) });
+      this.log.append(threadId, { type: "model.changed", from: this.store.answerModel(failed), to: this.store.answerModel(fallback), fallback: true, runId });
       this.log.append(threadId, {
         type: "run.retrying", runId, attempt: 1, maxAttempts: 1, waitMs: 0,
         reason: active.secrets.redact.text(`${failed.name} feilet (${(err as Error).message || "utilgjengelig"}). Bytter til reservemodell: ${fallback.name}.`),

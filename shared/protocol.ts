@@ -1213,7 +1213,7 @@ export type ThreadEvent =
   // position: the message was moved to this place in the queue (from 0); left out, it keeps its place.
   | { type: "user.queued"; messageId: string; text: string; from?: ThreadRef; attachments?: Attachment[]; steer?: boolean; editable?: boolean; steerable?: boolean; position?: number }
   | { type: "run.started"; runId: string; modelId: string; model?: AnswerModel }
-  | { type: "model.changed"; from: AnswerModel; to: AnswerModel }
+  | { type: "model.changed"; from: AnswerModel; to: AnswerModel; fallback?: boolean; runId?: string }
   | { type: "text.delta"; runId: string; messageId: string; text: string }
   | { type: "history.answer"; messageId: string; text: string; note?: import("./history-import.ts").ImportedToolNote }
   | { type: "thinking.delta"; runId: string; blockId: string; text: string }

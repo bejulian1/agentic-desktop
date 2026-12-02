@@ -5473,5 +5473,17 @@
   "Oppsett": "设置",
   "Sidepanelets visning": "侧边栏视图",
   "Utsett i 2 timer": "延后 2 小时",
-  "Åpne 3-trinns oppsett": "打开 3 步设置向导"
+  "Åpne 3-trinns oppsett": "打开 3 步设置向导",
+  "ACP-agent": "ACP 代理",
+  "Agenten og modellen nye tråder i dette prosjektet starter med i ACP & Pi-arbeidsflaten.": "此项目在 ACP & Pi 工作区中新建会话时使用的默认代理和模型。",
+  "Agentens standard": "代理默认",
+  "Agentmodell": "代理模型",
+  "Brukes automatisk én gang hvis hovedmodellen er midlertidig utilgjengelig eller treffer en grense.": "当主模型暂时不可用或触发限制时，自动改用一次。",
+  "Brukes automatisk én gang hvis valgt modell feiler med grense- eller serverfeil før svaret har startet.": "当所选模型在回复开始前因限流或服务器错误失败时，自动改用一次。",
+  "Fant ikke reservemodellen": "未找到备用模型",
+  "Favorittmodeller": "收藏模型",
+  "Reservemodell": "备用模型",
+  "Sist brukte agent": "上次使用的代理",
+  "Standard ACP-agent": "默认 ACP 代理",
+  "Ugyldig modell for agenten": "该代理的模型无效"
 }
