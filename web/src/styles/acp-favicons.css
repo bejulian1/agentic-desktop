@@ -1,0 +1,17 @@
+.project-glyph.has-image .project-favicon {
+  border-radius: var(--radius-xs);
+  object-fit: contain;
+  background-color: var(--surface-2);
+  outline: 1px solid var(--border-strong);
+  outline-offset: -1px;
+}
+
+:is(.acp-model-menu, .acp-driver-row, .acp-draft-chip, .thread-provider, .details-row-icon) :is(.provider-icon, .provider-glyph) {
+  display: block;
+  flex: none;
+  align-self: center;
+}
+
+.acp-model-menu .model-option > :is(.provider-icon, .provider-glyph) {
+  margin-inline: 0;
+}
