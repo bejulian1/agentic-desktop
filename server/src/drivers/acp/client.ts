@@ -1,7 +1,9 @@
 import { renderTranscript } from "../../agent/context.ts";
 import { RunRedaction } from "../../agent/redact.ts";
 import { JsonRpcError, JsonRpcStdioTransport, type JsonRpcStdioOptions } from "../../rpc/jsonrpc-stdio.ts";
+import { sourceText } from "../../../../shared/i18n.ts";
 import type { DriverAuthState, DriverCapabilities, DriverModelInfo, PermissionMode } from "../../../../shared/protocol.ts";
+import { classifyDriverFailure, DriverError } from "../failure.ts";
 import type { DriverEventSink, DriverTurnRequest } from "../types.ts";
 import { AcpCallbacks, list, record, registerCallbacks } from "./callbacks.ts";
 import { SessionGrants } from "./grants.ts";
@@ -151,8 +153,27 @@ export class AcpClient {
     // ── [T04] turn outcome ──
     try {
       const result = record(await this.rpc.request("session/prompt", { sessionId: session.id, prompt }, { timeoutMs: PROMPT_TIMEOUT_MS }));
-      if (result.stopReason === "cancelled" && !signal.aborted) throw new Error("The ACP agent cancelled the turn");
       if (!signal.aborted) {
+        switch (result.stopReason) {
+          case "max_tokens":
+          case "max_turn_requests":
+            sink.onStopReason?.(result.stopReason);
+            sink.onNotice?.(sourceText("Agenten stoppet fordi svaret ble for langt."));
+            break;
+          case "refusal":
+            sink.onStopReason?.("refusal");
+            throw new DriverError({
+              kind: "refused", message: sourceText("Agenten avslo forespørselen."), retryable: false,
+            });
+          case "cancelled":
+            sink.onStopReason?.("cancelled");
+            throw new DriverError({
+              kind: "agent-cancelled", message: sourceText("Agenten avbrøt turen."), retryable: false, action: "retry",
+            });
+          case "end_turn":
+            sink.onStopReason?.("end_turn");
+            break;
+        }
         reportAcpUsage(record(result.usage), sink, session, costBefore, {
           inputIncludesCache: this.options.inputIncludesCache,
           redaction: this.redaction,
@@ -161,8 +182,15 @@ export class AcpClient {
       }
     } catch (error) {
       if (signal.aborted && error instanceof JsonRpcError && error.code === -32800) return;
+      if (signal.aborted) throw error;
       if (error instanceof JsonRpcError && error.code === AUTH_REQUIRED) throw this.loginRequired();
-      throw error;
+      const failure = classifyDriverFailure(error, {
+        stderrTail: this.redaction.text(this.stderrTail()),
+        redact: (value) => this.redaction.text(value),
+        aborted: signal.aborted,
+        startedOutput: activeTurn.startedOutput,
+      });
+      throw new DriverError(failure, { cause: error });
     } finally {
       this.active = undefined;
       finished.abort();
@@ -236,9 +264,12 @@ export class AcpClient {
     return result;
   }
 
-  private loginRequired(): Error {
+  private loginRequired(): DriverError {
     this.options.onPeerInfo({ authState: "needs-auth" });
-    return new Error("The ACP agent requires authentication. Sign in with its CLI and retry.");
+    return new DriverError({
+      kind: "auth", message: sourceText("Agenten krever innlogging. Logg inn og prøv igjen."),
+      retryable: false, action: "login",
+    });
   }
 
   private reportSession(session: AcpSession): void {

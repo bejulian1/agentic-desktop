@@ -5,9 +5,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { sourceText } from "../../../../shared/i18n.ts";
 import type { CustomAcpAgentConfig, DriverAvailability, DriverCapabilities, PermissionMode } from "../../../../shared/protocol.ts";
+import { RunRedaction } from "../../agent/redact.ts";
 import type { EnvScrub } from "../../env.ts";
 import { sanitizedChildEnv, type StdioProcessOptions } from "../../rpc/jsonrpc-stdio.ts";
 import { managedHarnessFile } from "../../updates/npm-harness.ts";
+import { classifyDriverFailure, DriverError } from "../failure.ts";
 import type { AgentDriver, DriverEventSink, DriverTurnRequest, DriverVerification } from "../types.ts";
 import { AcpClient, type AcpMcpServer, type AcpPeerInfo } from "./client.ts";
 import { AcpSessionPool, type Runtime, type RuntimeKey } from "./session-pool.ts";
@@ -87,8 +89,8 @@ export class AcpAgentDriver implements AgentDriver {
       maxLive: options.maxLive ?? 6,
       idleMs: () => options.idleTtlMs ?? DEFAULT_IDLE_TTL_MS,
       spawn: (key, signal) => this.spawn(key, signal),
-      onWait: (threadId, live) => this.runs.get(threadId)?.sink.onNotice?.(
-        sourceText(`Venter på en ledig agentprosess (${live} i bruk)…`)),
+      onWait: (threadId) => this.runs.get(threadId)?.sink.onNotice?.(
+        sourceText("Venter på en ledig agentprosess…")),
     });
   }
 
@@ -118,13 +120,17 @@ export class AcpAgentDriver implements AgentDriver {
 
   async startTurn(request: DriverTurnRequest, sink: DriverEventSink, runSignal: AbortSignal) {
     this.lifetime.signal.throwIfAborted();
-    if (this.runs.has(request.threadId)) throw new Error("This ACP thread already has a pending turn");
+    if (this.runs.has(request.threadId)) {
+      throw new DriverError({
+        kind: "busy", message: sourceText("Tråden har allerede en aktiv kjøring hos agenten."), retryable: false,
+      });
+    }
     const cwd = realpathSync(request.cwd);
     const controller = new AbortController();
     const signal = AbortSignal.any([runSignal, controller.signal, this.lifetime.signal]);
     const run: Run = {
       controller, sink,
-      work: Promise.resolve().then(() => this.run(run, { ...request, cwd }, signal))
+      work: Promise.resolve().then(() => this.runWithRecovery(run, { ...request, cwd }, signal))
         .finally(() => this.runs.delete(request.threadId)),
     };
     this.runs.set(request.threadId, run);
@@ -132,18 +138,47 @@ export class AcpAgentDriver implements AgentDriver {
     return {};
   }
 
-  private async run(run: Run, request: DriverTurnRequest, signal: AbortSignal): Promise<void> {
+  private async runWithRecovery(run: Run, request: DriverTurnRequest, signal: AbortSignal): Promise<void> {
+    try {
+      await this.run(run, request, signal, false);
+      return;
+    } catch (error) {
+      if (signal.aborted || !(error instanceof DriverError) || !error.failure.retryable ||
+        (error.failure.kind !== "crashed" && error.failure.kind !== "protocol")) {
+        if (!signal.aborted) run.sink.onSessionState?.({ phase: "crashed" });
+        throw error;
+      }
+    }
+    run.sink.onSessionState?.({ phase: "starting" });
+    run.sink.onNotice?.(sourceText("Agentprosessen stoppet. Starter den på nytt…"));
+    try {
+      await this.run(run, request, signal, true);
+    } catch (error) {
+      if (!signal.aborted) run.sink.onSessionState?.({ phase: "crashed" });
+      throw error;
+    }
+  }
+
+  private async run(run: Run, request: DriverTurnRequest, signal: AbortSignal, _isRetry: boolean): Promise<void> {
     const { sink } = run;
     const { threadId, cwd } = request;
     let runtime: Runtime | undefined;
+    let scrub: EnvScrub | undefined;
     let healthy = false;
     try {
       signal.throwIfAborted();
       sink.onSessionState?.({ phase: "starting" });
-      const scrub = this.options.scrub();
+      scrub = this.options.scrub();
       const env = sanitizedChildEnv(this.adapter.env, scrub);
       const command = (await this.resolveCommand(env, signal))?.file;
-      if (!command) throw new Error("The configured ACP adapter executable is unavailable");
+      if (!command) {
+        throw new DriverError({
+          kind: "not-installed",
+          message: sourceText("Fant ikke agentens program. Fullfør oppsettet."),
+          retryable: false,
+          action: "setup",
+        });
+      }
       const args = [...(this.args ?? [])];
       const extra = await this.spawnEnv(command, env, signal);
       const processKey = createHash("sha256").update(JSON.stringify([command, args, Object.entries(extra).sort()])).digest("hex");
@@ -157,6 +192,21 @@ export class AcpAgentDriver implements AgentDriver {
       signal.throwIfAborted();
       await client.turn(request, sink, signal, cap, mcp);
       healthy = !client.signal.aborted;
+    } catch (error) {
+      if (signal.aborted || (error instanceof DriverError && error.failure.detail)) throw error;
+      const redaction = new RunRedaction();
+      for (const value of (scrub ?? this.options.scrub()).values) redaction.add(value);
+      for (const [name, value] of Object.entries(this.adapter.env ?? {})) {
+        if (/key|token|secret|password|passwd|credential/i.test(name)) redaction.add(value);
+      }
+      const failure = classifyDriverFailure(error, {
+        stderrTail: runtime?.client.stderrTail(),
+        redact: (value) => redaction.text(value),
+        aborted: signal.aborted,
+        startedOutput: false,
+      });
+      if (error instanceof DriverError && failure === error.failure) throw error;
+      throw new DriverError(failure, { cause: error });
     } finally {
       if (runtime) {
         this.pool.release(runtime, healthy);
@@ -164,7 +214,6 @@ export class AcpAgentDriver implements AgentDriver {
         if (!healthy) await this.pool.evict(threadId);
       }
       if (healthy) sink.onSessionState?.({ phase: "idle" });
-      else if (!signal.aborted) sink.onSessionState?.({ phase: "crashed" });
     }
     // A prompt that acknowledged cancellation leaves the connection reusable.
     signal.throwIfAborted();
