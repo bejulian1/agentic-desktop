@@ -3,7 +3,7 @@ import type { AcpDiff, AcpToolKind, ApprovalPreview } from "../../../shared/acp-
 import { hunks, lineDiff } from "../../../shared/line-diff.ts";
 import type { ApprovalDecision } from "../../../shared/protocol.ts";
 import { t } from "../lib/i18n";
-import { approvalButtons, approvalHeadline, shouldHandleApprovalShortcut } from "../state/acp-approval";
+import { approvalButtons, approvalHeadline, commandNeedsBlock, shouldHandleApprovalShortcut } from "../state/acp-approval";
 import { DiffBlock } from "./DiffBlock";
 import { IconArrowUp, IconEye, IconFilePlus, IconGlobe, IconPencil, IconShield, IconTerminal, IconTrash } from "./icons";
 import { Rich } from "./settings/parts";
@@ -60,7 +60,7 @@ export function AcpApprovalPreview(props: {
     "Vil lese {target}": t("Vil lese {target}"),
   }));
   const buttonLabels = createMemo<Record<string, string>>(() => ({
-    "Avvis": t("Avvis"),
+    "Avslå": t("Avslå"),
     "Tillat alltid i denne økten": t("Tillat alltid i denne økten"),
     "Tillat én gang": t("Tillat én gang"),
   }));
@@ -81,7 +81,8 @@ export function AcpApprovalPreview(props: {
       if (event.key === "Enter" && (event.shiftKey || target.closest("button"))) return;
       const decision = shouldHandleApprovalShortcut(event, {
         cardFocused,
-        textareaHasText: !!field?.value,
+        // Attachments and a chosen skill are a draft too, also before any text is written.
+        textareaHasText: !!field?.value || !!pane?.querySelector(".composer .composer-attachments"),
         isNewestPending: card === card.parentElement?.lastElementChild,
       });
       if (!decision || !buttons().some((button) => button.decision === decision)) return;
@@ -112,7 +113,7 @@ export function AcpApprovalPreview(props: {
       <Show when={props.preview.command}>
         {(command) => <>
           <Show when={props.preview.cwd}>{(cwd) => <p class="acp-approval-note">{t("i {cwd}", { cwd: cwd() })}</p>}</Show>
-          <pre class="acp-approval-cmd">{command()}</pre>
+          <Show when={commandNeedsBlock(command())}><pre class="acp-approval-cmd" tabIndex={0}>{command()}</pre></Show>
         </>}
       </Show>
       <Show when={props.preview.locations.length > 1}>
@@ -133,7 +134,7 @@ export function AcpApprovalPreview(props: {
               onClick={() => props.onAnswer(button.decision)}
             >
               {buttonLabels()[button.label]}
-              <kbd class="approval-key" aria-hidden="true">{button.key}</kbd>
+              <kbd class="approval-key" classList={{ "approval-key-card": button.key === "A" }} aria-hidden="true">{button.key}</kbd>
             </button>
           )}
         </For>

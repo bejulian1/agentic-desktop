@@ -9,14 +9,14 @@ import {
   handoffAvailable, PLAN_AUTO_COLLAPSE_MS, planAsPlainText, planProgress, shouldAutoCollapse,
 } from "../state/acp-plan-logic";
 import { peekModel, type TextRow } from "../state/thread-model";
-import { IconChevronDown } from "./icons";
+import { IconCheck, IconChevronDown } from "./icons";
 import "../styles/acp-plan.css";
 
 const statuses = {
-  pending: { glyph: "○", label: () => t("Venter") },
-  in_progress: { glyph: "◐", label: () => t("Pågår") },
-  completed: { glyph: "✓", label: () => t("Ferdig") },
-} satisfies Record<AcpPlanEntry["status"], { glyph: string; label: () => string }>;
+  pending: () => t("Venter"),
+  in_progress: () => t("Pågår"),
+  completed: () => t("Ferdig"),
+} satisfies Record<AcpPlanEntry["status"], () => string>;
 
 const priorities = {
   high: () => t("Høy prioritet"),
@@ -134,7 +134,7 @@ export function AcpPlanCard(props: { threadId: string; registerShortcut: (handle
             </span>
             <span class="acp-plan-chevron" aria-hidden="true"><IconChevronDown size={14} /></span>
             <span class="acp-plan-progress" aria-hidden="true">
-              <span style={{ width: `${progress().percent}%` }} />
+              <span style={{ transform: `scaleX(${progress().percent / 100})` }} />
             </span>
             <Show when={!expanded() && progress().current}>
               {(current) => <span class="acp-plan-current">{t("Nå: {step}", { step: current().content })}</span>}
@@ -143,8 +143,8 @@ export function AcpPlanCard(props: { threadId: string; registerShortcut: (handle
           <ol class="acp-plan-list" id={listId} role="list" hidden={!expanded()}>
             <For each={entries()}>{(step) => (
               <li class="acp-plan-step" data-status={step.status}>
-                <span class="acp-plan-status" role="img" aria-label={statuses[step.status].label()}>
-                  {statuses[step.status].glyph}
+                <span class="acp-plan-status" role="img" aria-label={statuses[step.status]()} title={statuses[step.status]()}>
+                  <Show when={step.status === "completed"}><IconCheck size={12} /></Show>
                 </span>
                 <span class="acp-plan-content">{step.content}</span>
                 <Show when={step.priority}>

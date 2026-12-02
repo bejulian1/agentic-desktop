@@ -54,16 +54,14 @@
   margin-block-start: var(--space-1);
 }
 
-.agent-terminal-actions .btn {
-  min-height: 24px;
-  padding: 2px var(--space-2);
-  font-size: var(--text-xs);
-}
+.agent-terminal-actions .btn { font-size: var(--text-xs); }
 
 .agent-terminal-clock {
   margin-inline-end: auto;
   font-variant-numeric: tabular-nums;
 }
+
+.agent-terminal-clock[data-exit="failed"] { color: var(--text-2); }
 
 .agent-terminal-output {
   max-height: 8rem;

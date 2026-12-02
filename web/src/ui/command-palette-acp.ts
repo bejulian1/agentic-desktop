@@ -77,12 +77,12 @@ export function acpPaletteItems({ thread: focused, project }: AcpPaletteContext)
     },
     {
       id: "acp.session.reset", workspace: true, icon: IconReset,
-      label: t("Ny agentøkt (agenten glemmer samtalen)"), words: t("agent økt nullstill reset samtale"),
+      label: t("Ny agentøkt…"), words: t("agent økt nullstill reset samtale"),
       run: async () => {
         const confirmed = await confirmDialog({
           title: t("Start ny agentøkt?"),
           text: t("Trådens meldinger beholdes og brukes som kontekst i den nye økten."),
-          confirm: t("Start ny økt"), danger: true,
+          confirm: t("Start ny økt"),
         });
         if (confirmed) await post(`${url}/reset`, { confirm: true });
       },

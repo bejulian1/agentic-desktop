@@ -86,11 +86,16 @@ function comboWithKey(event: KeyboardEvent, key: string): string {
   return parts.join("+");
 }
 
+/** The shortcuts of the workspace in use. Two workspaces may give the same keys to different things. */
+export function activeShortcuts(): ShortcutDef[] {
+  const workspace = workspaceKind();
+  return SHORTCUTS.filter((def) => !def.workspace || def.workspace === workspace);
+}
+
 export function matchShortcut(event: KeyboardEvent): string | null {
   const combo = comboOf(event);
   if (!combo) return null;
-  const workspace = workspaceKind();
-  const active = SHORTCUTS.filter((def) => !def.workspace || def.workspace === workspace);
+  const active = activeShortcuts();
   const exact = active.find((def) => keysFor(def.id) === combo);
   if (exact) return exact.id;
 

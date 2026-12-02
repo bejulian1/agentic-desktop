@@ -1,6 +1,9 @@
 .acp-approval-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .acp-approval-card .approval-what code { font: var(--text-sm) var(--font-mono); }
 .acp-approval-card .approval-actions .approval-key { display: inline-block; }
+/* Enter and Esc also answer from the empty message field. A answers only from the card, so its
+   hint shows when the card has the focus, like the keys of the other approval card. */
+.acp-approval-card:not(:focus-within) .approval-actions .approval-key-card { display: none; }
 
 .acp-approval-diff, .acp-approval-cmd {
   margin: var(--space-2) 0 0;
