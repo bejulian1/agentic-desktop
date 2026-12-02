@@ -57,3 +57,13 @@ export function wireAcpSession(): void {
   on("acp.session", ({ state }) => setAcpSession(state));
   on("acp.session.closed", ({ threadId }) => clearAcpSession(threadId));
 }
+
+const [dismissedFailures, setDismissedFailures] = createSignal<ReadonlySet<string>>(new Set());
+
+export function dismissFailure(key: string): void {
+  setDismissedFailures((current) => current.has(key) ? current : new Set(current).add(key));
+}
+
+export function isFailureDismissed(key: string): boolean {
+  return dismissedFailures().has(key);
+}
