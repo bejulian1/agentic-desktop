@@ -16,6 +16,7 @@ import { promptDialog, setInfoDialog } from "../ui/dialogs";
 import { finished, markSeen, markUnread, setSearchOpen } from "./home";
 import { chatProjectPageId, openPalette } from "./nav";
 import { chooseSnoozeTime, setPinned, sideChat, toggleArchived } from "./thread-actions";
+import { cycleThread } from "./thread-cycle";
 import { toggleThreadDetails } from "./thread-details";
 import { openSkills, skillsOpen } from "./skills-workspace";
 import { terminalDrawerAvailable, toggleTerminalDrawer } from "./terminal-drawer";
@@ -29,6 +30,15 @@ export function focusedThreadId(): string | null {
 export function focusedThread(): Thread | undefined {
   const id = focusedThreadId();
   return id ? app.threads[id] : undefined;
+}
+
+export function dispatchComposerCommand(command: "open-model" | "toggle-plan"): void {
+  window.dispatchEvent(new CustomEvent("ad:composer-command", { detail: command }));
+}
+
+function openAdjacentThread(direction: 1 | -1): void {
+  const next = cycleThread(Object.values(app.threads), focusedThreadId(), direction);
+  if (next) void openThread(next);
 }
 
 const codeProject = () => (mode() === "code" ? currentProject()?.id ?? null : null);
@@ -91,8 +101,8 @@ export const actions = {
   },
   undo: () => revertLastTurn(focusedThreadId()),
   stop: () => {
-    const id = focusedThreadId();
-    if (id) post(`/api/threads/${id}/stop`).catch(report);
+    const thread = focusedThread();
+    if (thread?.running) void post(`/api/threads/${thread.id}/stop`).catch(report);
   },
   fork: () => {
     const id = focusedThreadId();
@@ -136,6 +146,9 @@ const HANDLERS: Record<string, () => unknown> = {
   "thread.new": actions.newThread,
   "thread.back": actions.back,
   "thread.forward": actions.forward,
+  "thread.next": () => openAdjacentThread(1),
+  "thread.prev": () => openAdjacentThread(-1),
+  "thread.stop": actions.stop,
   "thread.search": actions.searchThreads,
   "pane.new": actions.newPane,
   "folder.open": actions.openFolder,
@@ -149,6 +162,7 @@ const HANDLERS: Record<string, () => unknown> = {
     toggleThreadDetails();
   },
   "view.mode": actions.toggleMode,
+  "agent.model": () => dispatchComposerCommand("open-model"),
   "help.shortcuts": actions.shortcuts,
   "palette.open": () => openPalette(),
   "thread.rename": () => actions.rename(),
