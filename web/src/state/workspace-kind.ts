@@ -111,13 +111,26 @@ export { selectExternal };
 export const preferredExternal = createMemo(() => {
   const saved = externalSelection();
   if (saved && readyDrivers().some((driver) => driver.id === saved.engineId)) return saved;
-  const first = readyDrivers()[0];
+  const first = readyDrivers().find(driver => driver.id === app.settings.acpDefaultDriverId) ?? readyDrivers()[0];
   return first ? { engineId: first.id, modelId: null } : undefined;
 });
 
 export function externalModelLabel(engineId: string | undefined, modelId: string | null): string {
   const driver = driverFor(engineId);
   return driver?.availability?.models.find((model) => model.id === modelId)?.name ?? modelId ?? driver?.name ?? engineId ?? t("Velg agent");
+}
+
+// The server sends the built-in sign-in hints in English. They are matched here so they follow the
+// app language; a hint from a custom agent or a newer server is shown as it came.
+export function authHintText(hint: string): string {
+  const cli = /^Sign in with (Claude Code|Codex|Gemini CLI) on this machine\.$/.exec(hint)?.[1];
+  if (cli) return t("Logg inn med {name} på denne maskinen.", { name: cli });
+  switch (hint) {
+    case "Sign in to a model provider in Pi.": return t("Logg inn hos en modelleverandør i Pi.");
+    case "Configure a provider in OpenCode on this machine.": return t("Sett opp en leverandør i OpenCode på denne maskinen.");
+    case "Sign in with the configured agent CLI on this machine.": return t("Logg inn med agentens CLI på denne maskinen.");
+    default: return hint;
+  }
 }
 
 export function driverStatus(driver?: DriverListing): string {

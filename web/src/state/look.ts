@@ -100,6 +100,13 @@ function noticeText(thread: Thread, kind: ThreadNoticeKind): string {
   return t("«{title}» er ferdig.", { title: thread.title });
 }
 
+function privateNoticeText(kind: ThreadNoticeKind): string {
+  if (kind === "error") return t("En tråd stoppet med en feil.");
+  if (kind === "approval") return t("En tråd trenger godkjenning.");
+  if (kind === "question") return t("En tråd venter på svar.");
+  return t("En tråd er ferdig.");
+}
+
 function isThreadOpenInView(threadId: string): boolean {
   if (settingsOpen()) return false;
   const key = scope();
@@ -122,7 +129,8 @@ function notify(thread: Thread, kind: ThreadNoticeKind): void {
 
   if (modeChoice === "sound" && !current.soundChime) playChime(kind === "approval" || kind === "question" ? "waiting" : "done", "clear");
 
-  if (modeChoice !== "off" && typeof Notification !== "undefined" && Notification.permission === "granted") {
+  const eventEnabled = (kind === "done" ? current.notifyOnDone : kind === "error" ? current.notifyOnError : kind === "approval" ? current.notifyOnApproval : current.notifyOnQuestion) !== false;
+  if (eventEnabled && modeChoice !== "off" && typeof Notification !== "undefined" && Notification.permission === "granted") {
     const legacyUnfocusedOnly = current.notifyOnDone === "unfocused" && current.threadNotifications === undefined;
     const focused = isAppFocused();
     const shouldShowSystem = current.notifyOnDone === "always"
@@ -130,7 +138,7 @@ function notify(thread: Thread, kind: ThreadNoticeKind): void {
       || (!legacyUnfocusedOnly && !current.inAppNotifications);
     if (shouldShowSystem) {
       try {
-        const note = new Notification("Agentic Desktop", { body: text, tag: `ad-turn-${thread.id}-${kind}` });
+        const note = new Notification("Agentic Desktop", { body: current.hideNotificationTitle ? privateNoticeText(kind) : text, tag: `ad-turn-${thread.id}-${kind}` });
         note.onclick = () => {
           window.focus();
           openTarget();

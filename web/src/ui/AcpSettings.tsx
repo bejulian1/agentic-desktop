@@ -1,98 +1,66 @@
-import { createEffect, createSignal, For, on, onCleanup, onMount, Show, Suspense, type JSX } from "solid-js";
-import { Dynamic } from "solid-js/web";
-import type { CustomAcpAgentConfig } from "../../../shared/protocol";
-import { rememberFocus } from "../lib/focus";
+import { createEffect, createSignal, For, on, Show, onMount, onCleanup } from "solid-js";
+import type { CustomAcpAgentConfig, UpdateItemStatus } from "../../../shared/protocol";
+import { get } from "../lib/api";
+import { on as onSocket } from "../lib/socket";
 import { t } from "../lib/i18n";
 import { app, report, setSettingsOpen, settingsOpen } from "../state/app";
-import { welcomeView } from "../state/welcome";
 import {
   chooseWorkspace, discoverDrivers, discovering, driverEnabled, driverError, driverFor, drivers, driverStatus,
-  clearSetupRequest, refreshDrivers, saveWorkspaceSettings, setupRequest, setupStep, switchingWorkspace,
+  authHintText, clearSetupRequest, refreshDrivers, saveWorkspaceSettings, setupRequest, setupStep, switchingWorkspace, readyDrivers, openWorkspaceStart,
 } from "../state/workspace-kind";
 import { confirmDialog } from "./dialogs";
 import { GitHubSettings } from "./GitHubSettings";
-import { IconBack, IconCode, IconCpu, IconGauge, IconGitHub, IconKeyboard, IconPalette, IconSettings } from "./icons";
+import {
+  IconArchive, IconBranch, IconCpu, IconDiff, IconDownload, IconFolder, IconGauge, IconGitHub, IconGlobe, IconInfo,
+  IconKeyboard, IconPalette, IconServer, IconSettings, IconShield, IconSliders,
+} from "./icons";
 import { AgentIcon } from "./ModelMenu";
+import { AcpSettingsShell } from "./AcpSettingsShell";
+import { ACP_SETTINGS_ENTRIES, resolveAcpSettingsTab } from "./settings/acp-search";
 import { AcpUsage } from "./settings/acp-usage";
-import { Appearance, LanguageRow, StartScreenPreference } from "./settings/general";
+import { AcpRuntimeSettings } from "./settings/acp-runtime";
+import { AcpPermissionsSettings } from "./settings/acp-permissions";
+import { AcpGeneralSettings, AcpUpdatesSettings } from "./settings/acp-general";
+import { AcpAppearanceSettings } from "./settings/acp-appearance";
+import { AcpAboutSettings } from "./settings/acp-about";
+import { AcpProjectsSettings, AcpGitSettings, AcpDiffsSettings, AcpMcpSettings, AcpBrowserSettings, AcpStorageAndArchiveSettings } from "./settings/acp-devtools";
 import { Group, Page, Row } from "./settings/parts";
 import { ProviderSetupStepper, stepTitles } from "./settings/provider-setup";
-import "../styles/acp-setup.css";
 import { Shortcuts } from "./settings/shortcuts";
-import { UpdatesSection } from "./settings/UpdatesSection";
+import type { JSX } from "solid-js";
+import "../styles/acp-setup.css";
 
 const driversTitle = () => t("Agenter & motorer (ACP / Pi)");
-const generalTitle = () => t("Generelt og oppdateringer");
-
-function AcpGeneral() {
-  return <Page title={generalTitle()}>
-    <Group title={t("Språk")}><LanguageRow /></Group>
-    <Group title={t("Oppstart")}><StartScreenPreference /></Group>
-    <UpdatesSection />
-  </Page>;
-}
-
-const tabs = () => [
-  { id: "drivers", label: driversTitle(), icon: IconCpu, view: AgentSettings },
-  { id: "usage", label: t("Bruk"), icon: IconGauge, view: AcpUsage },
-  { id: "appearance", label: t("Utseende"), icon: IconPalette, view: Appearance },
-  { id: "general", label: generalTitle(), icon: IconSettings, view: AcpGeneral },
-  { id: "github", label: t("GitHub"), icon: IconGitHub, view: GitHubSettings },
-  { id: "shortcuts", label: t("Snarveier"), icon: IconKeyboard, view: Shortcuts },
-];
 
 export function AcpSettings(props: { archived: () => JSX.Element }) {
-  let page!: HTMLDivElement;
-  let body!: HTMLDivElement;
-  let back!: HTMLButtonElement;
-  // Om Agentic Desktop in the Help menu asks for "about": the version stands with the updates here.
-  const wanted = () => settingsOpen() === "about" ? "general" : settingsOpen();
-  const active = () => tabs().find((tab) => tab.id === wanted()) ?? tabs()[0];
-  const close = () => setSettingsOpen(null);
-  onCleanup(rememberFocus());
+  const [updates, setUpdates] = createSignal<UpdateItemStatus[]>([]);
   onMount(() => {
-    back.focus({ preventScroll: true });
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || welcomeView() ||
-        document.querySelector("dialog[open]") || page.querySelector(".popover")) return;
-      event.preventDefault();
-      close();
-    };
-    document.addEventListener("keydown", onKey);
-    onCleanup(() => document.removeEventListener("keydown", onKey));
+    let live = true, revision = 0;
+    onCleanup(onSocket("updates.changed", ({ items }) => { revision++; setUpdates(items); }));
+    const request = revision;
+    void get<UpdateItemStatus[]>("/api/updates").then(items => { if (live && request === revision) setUpdates(items); }).catch(() => undefined);
+    onCleanup(() => { live = false; });
   });
-  createEffect(() => {
-    settingsOpen();
-    body.scrollTop = 0;
-  });
-  return (
-    <div class="settings-page acp-settings" ref={page} role="region" aria-label={t("Innstillinger")} data-testid="acp-settings">
-      <nav class="settings-nav" aria-label={t("Innstillinger")}>
-        <div class="settings-nav-top">
-          <button ref={back} type="button" class="nav-item settings-back" onClick={close}><IconBack size={16} /><span>{t("Tilbake til appen")}</span></button>
-        </div>
-        <div class="settings-nav-pages">
-          <For each={tabs()}>{(tab) =>
-            <button type="button" class="nav-item" aria-current={settingsOpen() !== "archived" && active().id === tab.id ? "page" : undefined} onClick={() => setSettingsOpen(tab.id)}>
-              <tab.icon size={16} /><span>{tab.label}</span>
-            </button>
-          }</For>
-        </div>
-        <button type="button" class="nav-item acp-settings-switch" disabled={switchingWorkspace()} onClick={() => void chooseWorkspace("api").catch(report)}>
-          <IconCode size={16} /><span>{t("Bytt til Direkte API (Kode, Chat og Studio)")}</span>
-        </button>
-      </nav>
-      <div class="settings-body" ref={body}>
-        <div class="settings-content">
-          <Suspense>
-            <Show when={settingsOpen() === "archived"} fallback={<Dynamic component={active().view} />}>
-              {props.archived()}
-            </Show>
-          </Suspense>
-        </div>
-      </div>
-    </div>
-  );
+  const views = {
+    drivers: AgentSettings, runtime: AcpRuntimeSettings, usage: AcpUsage, permissions: AcpPermissionsSettings,
+    general: AcpGeneralSettings, appearance: AcpAppearanceSettings, projects: AcpProjectsSettings, shortcuts: Shortcuts,
+    git: AcpGitSettings, diffs: AcpDiffsSettings, github: GitHubSettings, mcp: AcpMcpSettings, browser: AcpBrowserSettings,
+    updates: AcpUpdatesSettings, storage: () => <AcpStorageAndArchiveSettings archived={props.archived} initialArchive={settingsOpen() === "archived" || settingsOpen() === "archive"} />, about: AcpAboutSettings,
+  };
+  // One icon per tab, so the sidebar can be scanned by shape as well as by label.
+  const icons = { drivers: IconCpu, runtime: IconSliders, usage: IconGauge, permissions: IconShield,
+    general: IconSettings, appearance: IconPalette, projects: IconFolder, shortcuts: IconKeyboard,
+    git: IconBranch, diffs: IconDiff, github: IconGitHub, mcp: IconServer, browser: IconGlobe,
+    updates: IconDownload, storage: IconArchive, about: IconInfo };
+  const tabs = () => ACP_SETTINGS_ENTRIES.map(entry => ({ id: entry.id, group: entry.group, label: entry.label,
+    icon: icons[entry.id], render: views[entry.id],
+    ...(entry.id === "drivers" ? { badge: () => readyDrivers().length, badgeTone: () => "ok" as const } : {}),
+    ...(entry.id === "updates" ? { badge: () => updates().filter(item => item.updateAvailable).length || null, badgeTone: () => "accent" as const } : {}),
+  }));
+  return <AcpSettingsShell tabs={tabs()} activeId={resolveAcpSettingsTab(settingsOpen())}
+    onSelect={setSettingsOpen} onClose={() => setSettingsOpen(null)}
+    onSwitchToApi={() => void chooseWorkspace("api").catch(report)} onOpenStartScreen={() => openWorkspaceStart()}
+    switchingWorkspace={switchingWorkspace()} />;
 }
 
 type AgentDraft = { original?: CustomAcpAgentConfig; name: string; command: string; args: string };
@@ -191,15 +159,17 @@ function AgentSettings() {
               text={<>
                 <Show when={step()}>{(next) => <span class="acp-setup-next">{t("Steg {step} av 3: {title}", { step: next(), title: stepTitles()[next()] })}</span>}</Show>
                 <Show when={driver().availability?.command}>{(command) => <code dir="ltr">{command()}</code>}</Show>
-                <Show when={driver().availability?.authHint}>{(hint) => <span>{hint()}</span>}</Show>
+                <Show when={driver().availability?.authHint}>{(hint) => <span>{authHintText(hint())}</span>}</Show>
                 <Show when={driver().availability?.error}>{(message) => <span>{message()}</span>}</Show>
               </>}>
               {/* Activation is the last setup step; the switch only turns an activated agent off and on. */}
               <Show when={step() === null}>{renderToggle(id, driver().name)}</Show>
               <button type="button" class="btn btn-small" classList={{ "btn-primary": step() !== null && !open() }} aria-expanded={open()}
-                aria-label={step() === null ? t("Konfigurer {name}", { name: driver().name }) : t("Sett opp {name}", { name: driver().name })}
+                aria-label={open() ? t("Skjul oppsettet for {name}", { name: driver().name })
+                  : step() === null ? t("Konfigurer {name}", { name: driver().name }) : t("Sett opp {name}", { name: driver().name })}
                 onClick={() => toggleSetup(id)}>
-                {step() === null ? t("Konfigurer") : t("Sett opp")}
+                {/* Open steps close from the same button, so it says so. */}
+                {open() ? t("Skjul") : step() === null ? t("Konfigurer") : t("Sett opp")}
               </button>
             </Row>
             <Show when={open()}><ProviderSetupStepper driver={driver()} focus={setupOpen()?.focus} /></Show>
@@ -213,7 +183,7 @@ function AgentSettings() {
           <Row label={agent.name} icon={(icon) => <AgentIcon driver={driverFor(agent.id)} size={icon.size} />} class="acp-driver-row"
             badge={<span class="pill" data-state={driverFor(agent.id)?.availability?.authState}>{driverStatus(driverFor(agent.id))}</span>}
             text={<><code dir="ltr">{[agent.command, ...(agent.args ?? [])].map((part) => /\s/.test(part) ? JSON.stringify(part) : part).join(" ")}</code>
-              <Show when={driverFor(agent.id)?.availability?.authHint}>{(hint) => <span>{hint()}</span>}</Show>
+              <Show when={driverFor(agent.id)?.availability?.authHint}>{(hint) => <span>{authHintText(hint())}</span>}</Show>
               <Show when={driverFor(agent.id)?.availability?.error}>{(message) => <span>{message()}</span>}</Show></>}>
             {renderToggle(agent.id, agent.name)}
             <button type="button" class="btn btn-small" disabled={saving()} onClick={() => begin(agent)}>{t("Rediger")}</button>

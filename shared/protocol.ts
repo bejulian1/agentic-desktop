@@ -613,6 +613,16 @@ export function modelAllowsTools(model?: Pick<ModelConfig, "supportsTools">, loc
 
 export const AUTO_SETTLE_HOURS = [24, 72, 168, 336, 720] as const;
 
+/** Overrides apply to the next external-agent turn; omitted values keep the driver's defaults. */
+export interface AcpDriverOverride {
+  command?: string;
+  extraArgs?: string[];
+  extraEnv?: Record<string, string>;
+  defaultModel?: string;
+  idleTimeoutMin?: number;
+  forwardMcp?: boolean;
+}
+
 export interface Settings {
   /** Legacy settings select the Direct API workspace. */
   workspaceKind?: WorkspaceKind;
@@ -620,6 +630,11 @@ export interface Settings {
   showStartScreenOnLaunch?: boolean;
   enabledExternalDrivers?: string[];
   customAcpAgents?: CustomAcpAgentConfig[];
+  acpDefaultDriverId?: string | null;
+  acpDriverOverrides?: Record<string, AcpDriverOverride>;
+  acpAutoResumeSessions?: boolean; // default true
+  acpCaptureCheckpoints?: boolean; // default true; external-agent turns only
+  acpForwardMcpDefault?: boolean; // default true; agents with MCP forwarding support
   checkUpdatesOnStartup?: boolean; // opt-in
   githubAuth?: "gh" | "token" | null;
   agentGitHubAccess?: "off" | "read" | "read-write";
@@ -662,7 +677,13 @@ export interface Settings {
   startConversation?: "new" | "resume"; // default new; reload and explicit detached-thread links keep their view
   panelTabLayout?: "unified" | "grouped"; // default unified: sessions share the tool tab row
   panelNewTab?: "tools" | "browser"; // + creates a tool start-page tab or a browser tab; default tools
-  notifyOnDone?: TurnNotify; // a system notification when a turn ends, default "off"
+  notifyOnDone?: TurnNotify | boolean; // boolean filters completion events; strings preserve legacy notification mode
+  notifyOnApproval?: boolean; // default true
+  notifyOnQuestion?: boolean; // default true
+  notifyOnError?: boolean; // default true
+  hideNotificationTitle?: boolean; // default false
+  acpKeepAwakeWhileRunning?: boolean; // default false
+  acpDisableHarnessTelemetry?: boolean; // default false
   soundChime?: "off" | "subtle" | "clear";
   soundOnDone?: boolean; // a short sound when a turn ends, default false
   confirmQuit?: boolean; // ask before the tab closes while a thread runs, default false
@@ -883,7 +904,7 @@ export function threadNotificationsOf(settings: Pick<Settings, "threadNotificati
     return settings.threadNotifications;
   }
   if (settings.soundOnDone === true) return "sound";
-  if (settings.notifyOnDone && settings.notifyOnDone !== "off") return "notify";
+  if (typeof settings.notifyOnDone === "string" && settings.notifyOnDone !== "off") return "notify";
   return "off";
 }
 

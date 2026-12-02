@@ -105,6 +105,11 @@ To Gemini 4 Neon-underagenter ble satt på tysk, nederlandsk, fransk og italiens
 
 **Claude Opus 5.5** koordinerte 1.0.0 i Claude Code: fordelte arbeidet på issues, pull requests og oversettelser mellom underagentene, gjennomgikk og flettet resultatene, rettet en testfeil etter flettingen, og sto for versjonsloggen, bygg, utgivelse, overgangen til åpen kildekode og installasjonen.
 
+## 1.5.1
+
+- **GPT 6.1 Sol (Codex):** Fire implementeringsagenter og én integrasjonsagent bygde den komplette ACP- og Pi-innstillingsmenyen med 16 faner, søk, runtime- og tillatelsesvalg, arbeidsflate- og utviklerinnstillinger, oversettelser og isolerte kontroller. Integrasjonen omfatter hendelsesvarsler, tittelvern, visningsstandarder, valgfri hindring av hvile og miljøvalg for harness-telemetri.
+- **GPT 6.2 Sol (Codex):** Undersøkte innstillingsinventaret i T3 Code og PandaCode og identifiserte lokale forbedringer for varsler, visning, hvile og telemetri.
+
 ## 1.5.0
 
 - **Claude Opus 5.5 (Claude Code):** Bygde PR #14 (nøytralt meldingsfelt, stilen Romslig, samlet modellmeny og roligere kontroller) og PR #30 (oppsett av agenter i tre steg og fanen Bruk med API-ekvivalent verdi). Gjennomgikk og rettet PR #21 (tråder med et ventende hemmelighetskort vises som ventende), PR #23 (prosjektdialogen forblir modal, og ikke-godkjente skript i repoet må bekreftes), PR #24 (drivergrensesnittet), PR #27 (gjenopptatte Pi-økter, styring og dialoger) og PR #28 (ACP-terminaler, gjenopptatte økter og sene godkjenningsforespørsler). Koblet PR #25–#29 sammen med Claude-adapteren og sperren mellom kjøringer og oppdateringer. Flettet PR #30–#33 for 1.5.0, løste flettekonfliktene i Git-arbeidsområdet og de elleve språkkatalogene, tok nye skjermbilder med midlertidige demodata og oppdaterte README, versjonsloggen, status, bidragsguiden og denne filen.

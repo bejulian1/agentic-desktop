@@ -1,4 +1,4 @@
-import type { DriverAvailability, DriverListing, DriverSetupStatus } from "../../../shared/protocol.ts";
+import type { DriverAvailability, DriverListing, DriverSetupStatus, Settings } from "../../../shared/protocol.ts";
 import type { AgentDriver } from "./types.ts";
 
 const DEFAULT_TTL_MS = 30_000;
@@ -7,8 +7,13 @@ const PROBE_TIMEOUT_MS = 10_000;
 
 export type { DriverListing } from "../../../shared/protocol.ts";
 
+interface RuntimeDriver extends AgentDriver {
+  configureRuntimeSettings?(settings: () => Settings): void;
+  closeIdleProcesses?(): Promise<number>;
+}
+
 interface Entry {
-  driver: AgentDriver;
+  driver: RuntimeDriver;
   lifetime: AbortController;
   active: Set<string>;
   availability?: DriverAvailability;
@@ -19,12 +24,26 @@ export class DriverRegistry {
   private discovery?: Promise<DriverAvailability[]>;
   private lifetime = new AbortController();
   private closing?: Promise<void>;
+  private runtimeSettings?: () => Settings;
   /** Adds each driver's setup steps (drivers/setup.ts) to what the registry reports. */
   setupStatus?: (driver: AgentDriver, availability: DriverAvailability | undefined) => DriverSetupStatus | undefined;
 
-  register(driver: AgentDriver): void {
+  configureRuntimeSettings(settings: () => Settings): void {
+    this.runtimeSettings = settings;
+    for (const { driver } of this.entries.values()) driver.configureRuntimeSettings?.(settings);
+  }
+
+  /** Each driver checks individual processes, including idle workspaces beside active runs. */
+  async closeIdleProcesses(): Promise<number> {
+    const counts = await Promise.all([...this.entries.values()].filter(({ driver }) => driver.kind !== "direct")
+      .map(({ driver }) => driver.closeIdleProcesses?.() ?? Promise.resolve(0)));
+    return counts.reduce((sum, count) => sum + count, 0);
+  }
+
+  register(driver: RuntimeDriver): void {
     this.lifetime.signal.throwIfAborted();
     if (this.entries.has(driver.id)) throw new Error(`Driver already registered: ${driver.id}`);
+    if (this.runtimeSettings) driver.configureRuntimeSettings?.(this.runtimeSettings);
     this.entries.set(driver.id, { driver, lifetime: new AbortController(), active: new Set() });
   }
 
@@ -36,6 +55,14 @@ export class DriverRegistry {
     entry.lifetime.abort(new Error("Driver unregistered"));
     await entry.driver.close();
     return true;
+  }
+
+  defaultExternalDriverId(settings: Settings): string | undefined {
+    const enabled = settings.enabledExternalDrivers ?? [];
+    const ready = [...this.entries.values()].filter(({ driver, availability }) =>
+      driver.kind !== "direct" && enabled.includes(driver.id) && availability?.installed && availability.authState === "ready" &&
+      (!this.setupStatus || this.setupStatus(driver, availability)?.nextStep === null));
+    return ready.find(({ driver }) => driver.id === settings.acpDefaultDriverId)?.driver.id ?? ready[0]?.driver.id;
   }
 
   get(id: string): AgentDriver | undefined { return this.entries.get(id)?.driver; }

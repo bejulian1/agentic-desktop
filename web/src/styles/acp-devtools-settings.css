@@ -1,0 +1,41 @@
+.acp-devtools-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.acp-devtools-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.acp-devtools-note > svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+
+.acp-devtools-note strong {
+  color: var(--text);
+}
+
+.acp-devtools-note p {
+  margin: 0 0 8px;
+}
+
+.acp-devtools-note .link-button {
+  text-align: start;
+}
+
+.acp-devtools-switcher .segmented {
+  flex-wrap: wrap;
+}

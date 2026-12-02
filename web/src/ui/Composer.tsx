@@ -2028,8 +2028,9 @@ export function Composer(props: {
           <ProjectPicker current={props.projectId} paneKey={props.paneKey} onDone={projectPicker.close} onCancel={() => { projectPicker.close(); projectChip?.focus({ preventScroll: true }); }} />
         </Popover>
         <Show when={project()}>{(current) => <ProjectEnvironmentPicker project={current()} paneKey={props.paneKey} />}</Show>
-        <button type="button" class="context-chip" title={t("Kjører på denne maskinen")} onClick={() => setInfo({ title: t("Lokal"), text: localText() })}>
-          <IconLaptop size={15} /><span>{t("Lokal")}</span>
+        {/* The machine's own name, as in the sidebar; "Lokal" only when the server sent none. */}
+        <button type="button" class="context-chip" data-testid="host-chip" title={t("Kjører på denne maskinen")} onClick={() => setInfo({ title: app.hostname || t("Lokal"), text: localText() })}>
+          <IconLaptop size={15} /><span>{app.hostname || t("Lokal")}</span>
         </button>
         <Show when={project() && branch()}>
           <span class="context-chip static" data-testid="branch" title={branchInfo()?.detached ? t("Ingen gren, HEAD peker på en commit. Lest fra .git/HEAD.") : t("Gjeldende gren. Bruk prosjektets tannhjul for grener og arbeidstrær.")}>

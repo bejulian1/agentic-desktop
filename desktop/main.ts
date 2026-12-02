@@ -19,6 +19,7 @@ import {
   nativeTheme,
   Notification,
   protocol,
+  powerSaveBlocker,
   screen,
   session,
   shell,
@@ -501,7 +502,10 @@ function createWindow(): BrowserWindow {
     if (template.length) Menu.buildFromTemplate(template).popup({ window });
   });
 
+  window.webContents.on("render-process-gone", () => setKeepAwake(false));
+  window.webContents.on("did-start-loading", () => setKeepAwake(false));
   window.on("closed", () => {
+    setKeepAwake(false);
     if (win === window) win = null;
   });
   return window;
@@ -746,6 +750,7 @@ function listen(): void {
     statusArea.render();
     return app.getLocale();
   });
+  ipcMain.on("desktop:keep-awake", (event, active: unknown) => { if (trusted(event) && typeof active === "boolean") setKeepAwake(active && !quitting); });
   ipcMain.on("desktop:activity", (event, activity: Activity) => {
     if (trusted(event) && activity && typeof activity === "object") statusArea.setActivity(activity);
   });
@@ -801,8 +806,15 @@ async function start(): Promise<void> {
   await Promise.all([serverStarted, statusAreaChecked]);
 }
 
+let keepAwakeId: number | undefined;
+function setKeepAwake(active: boolean): void {
+  if (active && keepAwakeId === undefined) keepAwakeId = powerSaveBlocker.start("prevent-app-suspension");
+  if (!active && keepAwakeId !== undefined) { powerSaveBlocker.stop(keepAwakeId); keepAwakeId = undefined; }
+}
+
 app.on("before-quit", () => {
   quitting = true;
+  setKeepAwake(false);
 });
 
 // The window is gone; stop the server and everything it started before the app ends.

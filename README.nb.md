@@ -18,6 +18,10 @@ Agentic Desktop er åpen kildekode under [MIT-lisensen](LICENSE). Gjeldende utga
 
 *Hovedbildene viser v0.21.0; detaljbildene viser v0.21.1/v0.22.0/v0.23.0/v0.24.0/v0.24.2/v0.26.0/v0.28.0. Alle bruker demo og midlertidige data.*
 
+## ACP- og Pi-innstillinger i 1.5.1
+
+Seksten faner i fire grupper samler kjøring, tillatelser, arbeidsflate, utviklerverktøy og systemvalg. Søk med `/`. Nye valg omfatter hendelsesvarsler, skjulte titler i systemvarsler, visningsstandarder, hindring av hvile og begrenset harness-telemetri. Versjon 1.5.1 er til gjennomgang; publisert utgave er fortsatt 1.5.0.
+
 ## Nytt i v1.5.0
 
 | Velg arbeidsflate | Kode: levende tur og Diff | Commit, gjennomgang og PR |
@@ -371,3 +375,5 @@ GPT 6.2 Astra implementerte [diktering](docs/diktering.md) og [planlagte oppgave
 Se [CREDITS.md](CREDITS.md) for bakgrunn. Krediteringen beskriver AI-assistanse; den innebærer ingen offisiell tilknytning til Anthropic, OpenAI eller Google.
 
 Agentic Desktop er lisensiert under [MIT-lisensen](LICENSE).
+
+For 1.5.1 bygde **GPT 6.1 Sol** ACP-innstillingene med fire implementeringsagenter og én integrasjonsagent. **GPT 6.2 Sol** undersøkte T3 Code- og PandaCode-innstillinger og foreslo de lokale forbedringene. Se [CREDITS.md](CREDITS.md).

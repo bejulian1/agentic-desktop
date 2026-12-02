@@ -1,5 +1,9 @@
 # Status
 
+## 1.5.1 – til gjennomgang
+
+ACP & Pi har 16 innstillingsfaner i fire grupper med søk, runtime-overstyringer, tillatelser, arbeidsflate, utviklerverktøy og systemvalg. Nye valg omfatter hendelsesvarsler, tittelvern i systemvarsler, visningsstandarder, hindring av hvile i Electron og miljøvalg for harness-telemetri. Elleve språkkataloger er oppdatert. Byggnummeret for PR-en er 87; publisert versjon er fortsatt 1.5.0. Direkte API beholder sine eksisterende sider.
+
 ## 1.5.0
 
 **v1.5.0 (bygg 87):** to arbeidsflater. **Direkte API** har Kode, Chat og Studio med appens egen agent og egne API-nøkler eller lokale modeller. **Agent-kontrollplan (ACP & Pi)** kjører Claude Code, Codex, Gemini CLI, OpenCode, egne ACP-kommandoer og Pi med agentenes egen innlogging, egne tråder, egne innstillinger og en modellvelger i tre kolonner. De innebygde agentene settes opp i tre steg (installer CLI, logg inn, test og aktiver), og fanen **Bruk** viser tokens og API-ekvivalent verdi per agent eller modell. Kode tar Git-sjekkpunkter per tur med **Spol tilbake**. Diff har visningene tur, arbeidsmappe og gren, linjekommentarer til agenten, og klargjøring, commit, push, forslag til commitmelding og PR med ett klikk. PR-overvåking og gjennomgangsguider, prosjektskript, samlet oppdatering av appen og eksterne harnesses, `request_secret`, GitHub-verktøy i Kode, hjelpetråder i egne arbeidstrær, sammenligning av 2–4 modeller med Shift+klikk, Ctrl+K med filer, skript og handlinger, flytting av tråder til nye Git-arbeidstrær og valgfrie lydvarsler. Strømmen i Kode samler utforskning på én linje, viser en statuslinje med klokke, folder tenkingen og har hurtigknapper i køen. PR #13–#33. Kontroll: typekontroll, 752 servertester, WCAG-kontrast (34 temaer), streng oversettelsessjekk (11 språk, 5 227 tekster) og målrettede UI-forløp består. Ikke prøvd mot ekte modeller eller ekte eksterne agenter.

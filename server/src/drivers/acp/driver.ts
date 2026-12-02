@@ -2,12 +2,13 @@ import { constants, realpathSync } from "node:fs";
 import { access, mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { CustomAcpAgentConfig, DriverAvailability, DriverCapabilities, PermissionMode } from "../../../../shared/protocol.ts";
+import type { CustomAcpAgentConfig, DriverAvailability, DriverCapabilities, PermissionMode, Settings } from "../../../../shared/protocol.ts";
 import type { EnvScrub } from "../../env.ts";
 import { sanitizedChildEnv } from "../../rpc/jsonrpc-stdio.ts";
 import { managedHarnessFile } from "../../updates/npm-harness.ts";
 import type { AgentDriver, DriverEventSink, DriverTurnRequest, DriverVerification } from "../types.ts";
 import { AcpClient, type AcpMcpServer, type AcpPeerInfo } from "./client.ts";
+import { externalIdleTimeout, externalRuntimeSettings, type ExternalRuntimeSettings } from "./runtime-settings.ts";
 
 const DEFAULT_IDLE_TTL_MS = 10 * 60 * 1000;
 
@@ -42,6 +43,7 @@ interface Workspace {
   pending: number;
   tail: Promise<void>;
   idle?: NodeJS.Timeout;
+  processKey?: string;
 }
 
 interface Run {
@@ -96,6 +98,13 @@ export class AcpAgentDriver implements AgentDriver {
   private closing?: Promise<void>;
   private peer: AcpPeerInfo = {};
   private legacy = false;
+  private runtimeSettings?: () => Settings;
+
+  configureRuntimeSettings(settings: () => Settings): void { this.runtimeSettings = settings; }
+  private runtime(): ExternalRuntimeSettings { return externalRuntimeSettings(this.runtimeSettings?.(), this.id); }
+  private environment(runtime: ExternalRuntimeSettings): Record<string, string> {
+    return { ...this.adapter.env, ...runtime.override.extraEnv };
+  }
 
   constructor(adapter: AcpAdapter, options: AcpDriverOptions) {
     this.adapter = adapter;
@@ -103,7 +112,9 @@ export class AcpAgentDriver implements AgentDriver {
   }
 
   get id(): string { return this.adapter.id; }
-  private get args(): string[] | undefined { return this.legacy && this.adapter.legacyArgs ? this.adapter.legacyArgs : this.adapter.args; }
+  private args(runtime: ExternalRuntimeSettings): string[] {
+    return [...(this.legacy && this.adapter.legacyArgs ? this.adapter.legacyArgs : this.adapter.args) ?? [], ...runtime.override.extraArgs ?? []];
+  }
 
   /** Setup found a CLI that only lists the older ACP flag; the next process starts with it. */
   useLegacyArgs(legacy: boolean): void { this.legacy = legacy; }
@@ -111,13 +122,14 @@ export class AcpAgentDriver implements AgentDriver {
 
   async discover(signal: AbortSignal): Promise<DriverAvailability> {
     const { id, kind, name, capabilities, adapter, peer } = this;
-    const env = sanitizedChildEnv(adapter.env, this.options.scrub());
-    const found = await this.resolveCommand(env, signal);
+    const runtime = this.runtime();
+    const env = sanitizedChildEnv(this.environment(runtime), this.options.scrub());
+    const found = await this.resolveCommand(env, signal, runtime);
     const command = found?.file;
     signal.throwIfAborted();
     return {
       id, kind, name, installed: !!command,
-      command: found?.name ?? adapter.command, version: command ? peer.version ?? null : null,
+      command: found?.name ?? runtime.override.command ?? adapter.command, version: command ? peer.version ?? null : null,
       authState: command ? peer.authState ?? "ready" : "not-installed",
       authHint: adapter.authHint ?? "Sign in with the configured agent CLI on this machine.",
       models: command ? peer.models ?? [] : [],
@@ -129,6 +141,9 @@ export class AcpAgentDriver implements AgentDriver {
   async startTurn(request: DriverTurnRequest, sink: DriverEventSink, runSignal: AbortSignal) {
     this.lifetime.signal.throwIfAborted();
     if (this.runs.has(request.threadId)) throw new Error("This ACP thread already has a pending turn");
+    const runtime = this.runtime();
+    request = { ...request, modelId: request.modelId ?? runtime.override.defaultModel ?? null,
+      externalSessionId: runtime.autoResume ? request.externalSessionId : null };
     const cwd = realpathSync(request.cwd);
     const workspace = this.workspaces.get(cwd) ?? { pending: 0, tail: this.retiring.get(cwd) ?? Promise.resolve() };
     this.workspaces.set(cwd, workspace);
@@ -144,14 +159,14 @@ export class AcpAgentDriver implements AgentDriver {
     const work = (async () => {
       try {
         await waitFor(prior, signal);
-        await this.run(workspace, { ...request, cwd }, sink, signal);
+        await this.run(workspace, { ...request, cwd }, sink, signal, runtime);
       } finally {
         release();
         this.runs.delete(request.threadId);
         workspace.pending--;
         if (!workspace.pending && this.workspaces.get(cwd) === workspace) {
           workspace.idle = setTimeout(() => void this.retire(cwd, workspace).catch(() => undefined),
-            this.options.idleTtlMs ?? DEFAULT_IDLE_TTL_MS).unref();
+            externalIdleTimeout(runtime, this.options.idleTtlMs ?? DEFAULT_IDLE_TTL_MS)).unref();
         }
       }
     })();
@@ -160,26 +175,27 @@ export class AcpAgentDriver implements AgentDriver {
     return {};
   }
 
-  private async run(workspace: Workspace, request: DriverTurnRequest, sink: DriverEventSink, signal: AbortSignal): Promise<void> {
+  private async run(workspace: Workspace, request: DriverTurnRequest, sink: DriverEventSink, signal: AbortSignal, runtime: ExternalRuntimeSettings): Promise<void> {
     let client = workspace.client;
     try {
-      if (!client || client.signal.aborted) {
+      if (!client || client.signal.aborted || workspace.processKey !== runtime.processKey || !runtime.autoResume) {
         await client?.close();
         signal.throwIfAborted();
         const scrub = this.options.scrub();
-        const env = sanitizedChildEnv(this.adapter.env, scrub);
-        const command = (await this.resolveCommand(env, signal))?.file;
+        const env = sanitizedChildEnv(this.environment(runtime), scrub);
+        const command = (await this.resolveCommand(env, signal, runtime))?.file;
         if (!command) throw new Error("The configured ACP adapter executable is unavailable");
         signal.throwIfAborted();
         client = workspace.client = new AcpClient({
-          command, args: this.args, cwd: request.cwd, env: await this.spawnEnv(command, env, signal), scrub,
+          command, args: this.args(runtime), cwd: request.cwd, env: await this.spawnEnv(command, env, signal, runtime), scrub,
           dataDir: this.options.dataDir, commandTimeoutMs: this.options.commandTimeoutMs,
           onPeerInfo: (peer) => this.updatePeer(peer), inputIncludesCache: this.adapter.inputIncludesCache,
         });
+        workspace.processKey = runtime.processKey;
         await client.start(signal);
       }
       const cap = this.options.permissionCap?.(request.threadId) ?? null;
-      const mcp = await this.options.mcpServers?.(request, cap) ?? [];
+      const mcp = runtime.forwardMcp ? await this.options.mcpServers?.(request, cap) ?? [] : [];
       signal.throwIfAborted();
       await client.turn(request, sink, signal, cap, mcp);
     } catch (error) {
@@ -193,8 +209,8 @@ export class AcpAgentDriver implements AgentDriver {
   }
 
   // The app's managed install of a bare command (what «Oppdater» installs) comes first, then PATH.
-  private async resolveCommand(env: Record<string, string>, signal: AbortSignal): Promise<{ name: string; file: string } | undefined> {
-    const names = [this.adapter.command, ...this.adapter.fallbackCommands ?? []];
+  private async resolveCommand(env: Record<string, string>, signal: AbortSignal, runtime: ExternalRuntimeSettings): Promise<{ name: string; file: string } | undefined> {
+    const names = runtime.override.command ? [runtime.override.command] : [this.adapter.command, ...this.adapter.fallbackCommands ?? []];
     const home = this.options.harnessHome;
     if (home) {
       for (const name of names.filter((name) => name && !/[/\\\0]/.test(name))) {
@@ -209,8 +225,8 @@ export class AcpAgentDriver implements AgentDriver {
   }
 
   // A managed install keeps its CLI next to the adapter (setup installs both into one prefix).
-  private async spawnEnv(command: string, env: Record<string, string>, signal: AbortSignal): Promise<Record<string, string>> {
-    const extra: Record<string, string> = { ...this.adapter.env };
+  private async spawnEnv(command: string, env: Record<string, string>, signal: AbortSignal, runtime: ExternalRuntimeSettings): Promise<Record<string, string>> {
+    const extra = this.environment(runtime);
     const home = this.options.harnessHome;
     const managed = home && this.resolvedManaged(command, env, home);
     if (managed) extra.PATH = [path.dirname(command), extra.PATH ?? env.PATH].filter(Boolean).join(path.delimiter);
@@ -230,14 +246,15 @@ export class AcpAgentDriver implements AgentDriver {
   }
 
   async verify(signal: AbortSignal): Promise<DriverVerification> {
+    const runtime = this.runtime();
     const scrub = this.options.scrub();
-    const env = sanitizedChildEnv(this.adapter.env, scrub);
-    const command = (await this.resolveCommand(env, signal))?.file;
+    const env = sanitizedChildEnv(this.environment(runtime), scrub);
+    const command = (await this.resolveCommand(env, signal, runtime))?.file;
     if (!command) return { ok: false, modelCount: 0, error: "The configured ACP adapter executable is unavailable" };
     // A neutral folder: the check must not read or change a project.
     const cwd = await mkdtemp(path.join(tmpdir(), "ad-acp-verify-"));
     const client = new AcpClient({
-      command, args: this.args, cwd, env: await this.spawnEnv(command, env, signal), scrub,
+      command, args: this.args(runtime), cwd, env: await this.spawnEnv(command, env, signal, runtime), scrub,
       dataDir: this.options.dataDir, commandTimeoutMs: this.options.commandTimeoutMs,
       onPeerInfo: (peer) => this.updatePeer(peer), inputIncludesCache: this.adapter.inputIncludesCache,
     });
@@ -301,8 +318,13 @@ export class AcpAgentDriver implements AgentDriver {
 
   /** Retires every adapter process without a waiting turn; the next turn starts the updated one. */
   async closeIdleSessions(): Promise<void> {
-    await Promise.all([...this.workspaces].filter(([, workspace]) => !workspace.pending)
-      .map(([cwd, workspace]) => this.retire(cwd, workspace)));
+    await this.closeIdleProcesses();
+  }
+
+  async closeIdleProcesses(): Promise<number> {
+    const idle = [...this.workspaces].filter(([, workspace]) => !workspace.pending && workspace.client);
+    await Promise.all(idle.map(([cwd, workspace]) => this.retire(cwd, workspace)));
+    return idle.length;
   }
 
   closeAll(): Promise<void> {

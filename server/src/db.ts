@@ -213,7 +213,7 @@ export function migrateCodeStart(settings: Settings): Settings {
 // Migrates legacy settings shapes on load without requiring a one-off migration step.
 export function migrateSettings(raw: Settings): Settings {
   let settings = migrateCodeStart(raw);
-  if (!settings.threadNotifications && (settings.soundOnDone === true || (settings.notifyOnDone && settings.notifyOnDone !== "off"))) {
+  if (!settings.threadNotifications && (settings.soundOnDone === true || (typeof settings.notifyOnDone === "string" && settings.notifyOnDone !== "off"))) {
     settings = { ...settings, threadNotifications: threadNotificationsOf(settings) };
   }
   if (!settings.searchEngine && settings.webSearchUrl) {

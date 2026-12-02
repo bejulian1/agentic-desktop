@@ -3,7 +3,7 @@ import { modelAllowsTools, type DriverListing, type DriverSetupStep } from "../.
 import { t } from "../lib/i18n";
 import { app, modelDisplayName, modelFor } from "../state/app";
 import { IconCheck, IconCpu, IconSearch, IconSliders } from "./icons";
-import { driverStatus, drivers, driverUsable, setupStep } from "../state/workspace-kind";
+import { authHintText, driverStatus, drivers, driverUsable, setupStep } from "../state/workspace-kind";
 import { brandFromModel, ProviderIcon, providerBrand } from "./ProviderIcon";
 
 const FAVORITES_KEY = "ad-favorite-models";
@@ -255,7 +255,7 @@ export function AcpModelMenu(props: {
       case 1: return t("CLI-en er ikke installert ennå.");
       case 2: return t("Agenten krever innlogging.");
       case 3: return t("Agenten er ikke testet og aktivert ennå.");
-      default: return driver.availability?.authHint ?? driverStatus(driver);
+      default: return driver.availability?.authHint ? authHintText(driver.availability.authHint) : driverStatus(driver);
     }
   };
   const status = (driver: DriverListing) => {
