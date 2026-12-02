@@ -32,6 +32,20 @@ export function driverRoutes(route: Route, deps: ApiDeps & { settingsChanged: ()
     if (!driverSetup) throw new HttpError(503, "Oppsett er ikke tilgjengelig.");
     return driverSetup;
   };
+  route("POST", "/api/drivers/auto-detect", async ({ body }) => {
+    const result = await setup().autoDetectAll();
+    if (body?.autoEnable === true) {
+      const enabled = store.settings().enabledExternalDrivers ?? [];
+      const added = result.readyIds.filter((id) => !enabled.includes(id));
+      if (added.length) {
+        store.updateSettings({ enabledExternalDrivers: [...enabled, ...added] });
+        settingsChanged();
+        for (const id of added) runner.resumeDriver(id);
+      }
+    }
+    publish({ type: "drivers.changed", drivers: drivers.available() });
+    return { drivers: drivers.listings(), ...result, enabledIds: store.settings().enabledExternalDrivers ?? [] };
+  });
   const listing = (id: string): DriverListing => {
     const found = drivers.listings().find((driver) => driver.id === id);
     if (!found || found.kind === "direct") throw new HttpError(404, "Fant ikke agenten");

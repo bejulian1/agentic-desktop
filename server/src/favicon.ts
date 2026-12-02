@@ -1,11 +1,11 @@
 // A project's own favicon or app icon, used as its icon in the sidebar when the user has not picked
-// one. Only read, only files inside the project folder (symlinks that lead out are skipped), at
-// most 256 KB, and looked up again at most every half minute.
+// one. Icons must stay inside the checkout they come from (symlinks that lead out are skipped),
+// are at most 256 KB, and are looked up again at most every half minute.
 //
 // v1.4.0: the icon a project declares itself goes first: a <link rel="icon"> in its index.html,
 // the icons in its web manifest, and electron-builder's build.icon in package.json. Every such
 // path is relative and must resolve inside the project. Then the table of usual places below.
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 
 export const MAX_FAVICON_BYTES = 256 * 1024;
@@ -23,9 +23,13 @@ export const FAVICON_DIRS = [
   "", "public", "static", "assets", "src", "src/assets", "app", "web/public", "web/src/assets", "desktop/build", "resources",
   "desktop/icons", "desktop/icons/png", "src-tauri/icons", "build", "icons", "assets/icons", "images", "img", "web/dist",
   "client/public", "frontend/public",
+  "apps/web/public", "apps/web", "apps/frontend/public", "packages/web/public", "docs/public", "web/app", "src/app", "app/public",
 ];
 // Where a project's HTML page and web manifest usually are, relative to its folder.
-export const FAVICON_HTML = ["index.html", "web/index.html", "public/index.html", "client/index.html", "frontend/index.html"];
+export const FAVICON_HTML = [
+  "index.html", "web/index.html", "public/index.html", "client/index.html", "frontend/index.html",
+  "apps/web/index.html", "apps/frontend/index.html",
+];
 export const FAVICON_MANIFESTS = ["manifest.json", "manifest.webmanifest", "public/manifest.json", "public/manifest.webmanifest", "web/public/manifest.json", "web/public/manifest.webmanifest", "site.webmanifest", "public/site.webmanifest"];
 const TYPES: Record<string, string> = { ".ico": "image/x-icon", ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp" };
 const FRESH_MS = 30_000;
@@ -61,15 +65,38 @@ function accept(root: string, candidate: string): Favicon | null {
 }
 
 // A small text file inside the root, or null.
-function readSmall(root: string, rel: string): string | null {
+function readSmall(root: string, rel: string, maxBytes = MAX_DECLARING_BYTES): string | null {
   try {
     const real = realpathSync(path.join(root, rel));
     if (!inside(root, real)) return null;
     const stat = statSync(real);
-    if (!stat.isFile() || stat.size > MAX_DECLARING_BYTES) return null;
+    if (!stat.isFile() || stat.size > maxBytes) return null;
     return readFileSync(real, "utf8");
   } catch {
     return null;
+  }
+}
+
+// Linked checkouts have a gitfile and a matching entry under the main checkout's .git/worktrees.
+function worktreeMainRoot(projectPath: string): string | undefined {
+  const maxBytes = 4096;
+  try {
+    const root = realpathSync(projectPath);
+    const gitfile = path.join(root, ".git");
+    if (!lstatSync(gitfile).isFile()) return;
+    const entry = /^gitdir: ([^\r\n\0]+)$/.exec(readSmall(root, ".git", maxBytes)?.trim() ?? "")?.[1];
+    if (!entry) return;
+    const gitDir = realpathSync(path.resolve(root, entry));
+    const worktrees = path.dirname(gitDir);
+    const common = path.dirname(worktrees);
+    if (path.basename(worktrees) !== "worktrees" || path.basename(common) !== ".git") return;
+    const commonEntry = readSmall(gitDir, "commondir", maxBytes)?.trim();
+    if (!commonEntry || realpathSync(path.resolve(gitDir, commonEntry)) !== common) return;
+    const backLink = readSmall(gitDir, "gitdir", maxBytes)?.trim();
+    if (!backLink || realpathSync(path.resolve(gitDir, backLink)) !== gitfile) return;
+    return path.dirname(common);
+  } catch {
+    return undefined;
   }
 }
 
@@ -237,6 +264,17 @@ export function findFavicon(projectPath: string, now = Date.now()): Favicon | nu
   const found = lookup(projectPath);
   cache.set(projectPath, { at: now, found });
   return found;
+}
+
+export function findProjectFavicon(projectPath: string, fallbackRoots?: readonly string[]): Favicon | null {
+  const own = findFavicon(projectPath);
+  if (own) return own;
+  for (const root of fallbackRoots ?? [worktreeMainRoot(projectPath)]) {
+    if (!root || root === projectPath) continue;
+    const found = findFavicon(root);
+    if (found) return found;
+  }
+  return null;
 }
 
 export function forgetFavicon(projectPath: string): void {
