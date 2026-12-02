@@ -46,7 +46,7 @@ import type { GitWorkspace } from "../git-workspace.ts";
 import type { Schedules } from "../schedules.ts";
 import { guardProjectRoot, isInside, LOCAL_PANEL, PathError } from "../paths.ts";
 import { ProviderError, type Block, type ImageData, type Message, type Provider, type StopReason, type ToolDef } from "../providers/types.ts";
-import { MAX_ATTACHMENTS, DEFAULT_MAX_STEPS_PER_TURN, agentSettingsOf, modelContextOf } from "../../../shared/protocol.ts";
+import { MAX_ATTACHMENTS, DEFAULT_MAX_STEPS_PER_TURN, NO_FALLBACK_MODEL, agentSettingsOf, effortSteps, modelContextOf } from "../../../shared/protocol.ts";
 import { discoverSkills, renderSkill, SkillChanges, SkillStore, PROJECT_DIRS, type Skill } from "../skills.ts";
 import { correctionIn, relatedMemory, temporaryNote, captureMemories, cleanMemory, looksSecret, MAX_MEMORIES, memoryId, Memories } from "../memory.ts";
 import { HarnessStore, type UpgradeOp, type UpgradeProposal } from "./harness.ts";
@@ -106,6 +106,21 @@ const MAX_CUT_CALLS = 2; // tool calls cut off by the output limit before the ru
 const EDIT_TOOLS = new Set(["write_file", "edit_file", "delete_file"]);
 // Files where a change is not worth a test run.
 const PROSE = /\.(md|markdown|mdx|txt|rst|adoc|csv|log|svg|png|jpe?g|gif|webp|ico)$/i;
+
+// Wave 4: errors where another model may well answer. Overload, rate limits, timeouts and a lost
+// connection; never a bad request, a refused key or a prompt that is too large.
+const FALLBACK_STATUSES = new Set([408, 429, 500, 502, 503, 504, 529]);
+const NETWORK_CODES = new Set(["ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "EPIPE", "EAI_AGAIN", "ENOTFOUND", "ENETUNREACH", "EHOSTUNREACH", "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT"]);
+const NETWORK_MESSAGE = /ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|fetch failed|\bnetwork\b|socket hang up|timed out/i;
+
+/** May a Direct API turn that failed with this error be tried once more on the fallback model? */
+export function isFallbackEligibleError(err: unknown): boolean {
+  if (!(err instanceof Error) || err instanceof HttpError || err.name === "AbortError") return false;
+  // A 429/503 the app would not wait for (MAX_RETRY_WAIT_MS) comes back as retryable: false, with its status.
+  if (err instanceof ProviderError) return err.retryable || (err.status !== undefined && FALLBACK_STATUSES.has(err.status));
+  const code = (err as { code?: unknown }).code ?? (err.cause as { code?: unknown } | undefined)?.code;
+  return (typeof code === "string" && NETWORK_CODES.has(code)) || NETWORK_MESSAGE.test(err.message);
+}
 
 export interface SendInput {
   text: string;
@@ -182,6 +197,7 @@ interface ActiveRun {
   mistakes: number; // invalid tool calls in a row
   compaction?: { step: number; tokens: number };
   compactionWarned?: boolean;
+  emittedOutput?: boolean; // the model said or did something this turn: no fallback model may start over
 }
 
 interface PendingApproval {
@@ -1406,7 +1422,7 @@ export class Runner {
       if (active.checkpointPath) active.abort.signal.throwIfAborted();
       if (active.promptBlocked) active.abort.signal.throwIfAborted();
       else if (active.driver) await this.runExternal(active, active.driver);
-      else if (active.job.kind === "message") await this.loop(active, active.model!);
+      else if (active.job.kind === "message") await this.loopWithFallback(active);
       else if (active.job.kind === "shell") await this.runShell(active);
       else await this.compactNow(active, active.model!);
     } catch (err) {
@@ -1707,6 +1723,45 @@ export class Runner {
 
   // The loop
 
+  // Wave 4: when the thread's model fails before it has said or done anything, with an error
+  // another model may not have (overload, rate limit, network), the turn runs once on the fallback
+  // model. One hop only, and the thread keeps its own model for the next turn.
+  private async loopWithFallback(active: ActiveRun): Promise<void> {
+    const failed = active.model!;
+    try {
+      await this.loop(active, failed);
+    } catch (err) {
+      if (active.abort.signal.aborted || active.emittedOutput || !isFallbackEligibleError(err)) throw err;
+      const thread = this.store.thread(active.threadId);
+      const fallback = thread && this.resolveFallbackModel(thread, this.projectOf(thread), failed);
+      if (!fallback) throw err;
+      this.assertRunContext(active);
+      const { threadId, runId } = active;
+      active.model = fallback;
+      this.store.setRunModel(runId, fallback.id);
+      this.log.append(threadId, { type: "model.changed", from: this.store.answerModel(failed), to: this.store.answerModel(fallback) });
+      this.log.append(threadId, {
+        type: "run.retrying", runId, attempt: 1, maxAttempts: 1, waitMs: 0,
+        reason: active.secrets.redact.text(`${failed.name} feilet (${(err as Error).message || "utilgjengelig"}). Bytter til reservemodell: ${fallback.name}.`),
+      });
+      await this.loop(active, fallback);
+    }
+  }
+
+  /** The project's fallback model, else the app's; "none" on the project turns it off there. */
+  private resolveFallbackModel(thread: Thread, project: Project | undefined, failedModel: ModelConfig): ModelConfig | undefined {
+    if (project?.fallbackModelId === NO_FALLBACK_MODEL) return undefined;
+    const fallbackId = project?.fallbackModelId || this.store.settings().fallbackModelId || undefined;
+    if (!fallbackId || fallbackId === failedModel.id) return undefined;
+    const fallback = this.store.model(fallbackId);
+    if (!fallback) return undefined;
+    // The thread's effort only where the fallback model takes it, so it never causes a 400 of its own.
+    const provider = this.store.provider(fallback.providerId);
+    return thread.reasoning && effortSteps(provider?.kind, fallback, provider?.baseUrl).includes(thread.reasoning)
+      ? { ...fallback, effort: thread.reasoning }
+      : fallback;
+  }
+
   private async loop(active: ActiveRun, model: ModelConfig): Promise<void> {
     const { threadId, abort } = active;
     const { maxStepsPerTurn, autoCompact } = agentSettingsOf(this.store.settings());
@@ -1736,6 +1791,7 @@ export class Runner {
     for (let step = 0; step < maxStepsPerTurn; step++) {
       abort.signal.throwIfAborted();
       this.assertRunContext(active);
+      if (step > 0) active.emittedOutput = true;
       if (step > 0) await this.takeSteered(active);
       if (autoCompact) await this.maybeCompact(active, model, provider, [system, ...active.skillInstructions].join("\n\n"), step);
       const stepThread = this.store.thread(threadId)!;
@@ -1922,7 +1978,7 @@ export class Runner {
           }
           switch (part.type) {
             case "thinking": {
-              emitted = true;
+              emitted = active.emittedOutput = true;
               let block = blocks.at(-1);
               if (block?.type !== "thinking" || block.signature) {
                 block = { type: "thinking", text: "", ...(part.field ? { field: part.field } : {}) };
@@ -1943,7 +1999,7 @@ export class Runner {
               blocks.push({ type: "redacted_thinking", data: part.data });
               break;
             case "text": {
-              emitted = true;
+              emitted = active.emittedOutput = true;
               endThinking();
               let block = blocks.at(-1);
               if (block?.type !== "text") blocks.push((block = { type: "text", text: "" }));
@@ -1959,7 +2015,7 @@ export class Runner {
             }
             case "tool_call":
               if (!tools.length) break;
-              emitted = true;
+              emitted = active.emittedOutput = true;
               endThinking();
               blocks.push({
                 type: "tool_use", id: part.id, name: part.name, input: part.input,
@@ -1971,12 +2027,12 @@ export class Runner {
               usage = part;
               break;
             case "web_search":
-              emitted = true;
+              emitted = active.emittedOutput = true;
               endThinking();
               searchStarted(part.id, part.query);
               break;
             case "web_results": {
-              emitted = true;
+              emitted = active.emittedOutput = true;
               searchStarted(part.id, part.query ?? "");
               this.log.append(threadId, {
                 type: "tool.finished",
