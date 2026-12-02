@@ -13,11 +13,11 @@ import { language, plural, t } from "../lib/i18n.ts";
 // are at the bottom; the version is only in Innstillinger (SPEC 21.6). Threads
 // have a menu on right-click and ⋯, and threads and projects show a card on hover. Settings can
 // switch the middle part to the smart sidebar.
-import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, untrack, type JSX } from "solid-js";
 import { del, get, patch } from "../lib/api";
 import { relativeTime } from "../lib/format";
 import { connection } from "../lib/socket";
-import type { ChatProject, Project, Thread } from "../../../shared/protocol";
+import type { ChatProject, Project, RepoGroup, RepoGroupMember, Thread } from "../../../shared/protocol";
 import {
   app, collapsed, listed, saveSettings, setApp, mode, projectId, renameThread, report, scope, setFolderPickerOpen, setSettingsOpen, setSidebarWidth,
   setSidebarOpen, setMode, setProjectId, settingsOpen, sortedProjects, toast, toggleCollapsed,
@@ -48,7 +48,7 @@ import { startBackground } from "../state/actions";
 import { ContextMenu, type MenuAnchor, type MenuEntry } from "./ContextMenu";
 import { threadMenuEntries } from "./ThreadMenu";
 import { hideHoverCard, hoverIn, hoverOut, suppressHoverCards } from "./HoverCard";
-import { openEditProject } from "./dialog-state";
+import { openEditProject, openGitWorkspace } from "./dialog-state";
 import { preloadSettings } from "./lazy-views";
 import { githubRoom, chatProjectPageId, closeProfile, openProfile, profileOpen } from "../state/nav";
 import { IconInfo, IconKeyboard, IconSun, IconTerminal, IconUser, IconPencil as IconEdit, IconPlusCircle as IconAddRun, IconPin as IconPinned, IconTrash as IconRemove } from "./icons";
@@ -72,6 +72,8 @@ import { showPanel } from "../state/panel";
 import { IconPullRequest } from "./GitHubShared";
 import { Portal } from "solid-js/web";
 import { sidebarSimple, sidebarToolsSlot } from "../state/workspace-look";
+import { groupByProjectId, wireRepoGroups } from "../state/repo-groups";
+import "../styles/acp-repo-groups.css";
 
 // Round 14 (SPEC 30.4): a project's threads, live and archived, for its menu.
 const liveIn = (key: { projectId?: string; chatProjectId?: string }) =>
@@ -405,16 +407,32 @@ function ThreadTree(props: { threads: Thread[]; activeIds: ReadonlySet<string>; 
   );
 }
 
+const projectFoldId = (id: string, repo?: RepoGroup) => repo ? `repo:${repo.key}:${id}` : id;
+
 // In Chat a project is one row: its threads belong to Kode, and the row takes you there.
-function ProjectGroup(props: { project: Project; threads: Thread[]; activeIds: ReadonlySet<string>; headOnly?: boolean }) {
+function ProjectGroup(props: {
+  project: Project;
+  threads: Thread[];
+  activeIds: ReadonlySet<string>;
+  headOnly?: boolean;
+  repo?: RepoGroup;
+  worktree?: RepoGroupMember;
+  children?: JSX.Element;
+}) {
   const [menu, setMenu] = createSignal<MenuAnchor | null>(null);
   const closeMenu = () => { setMenu(null); suppressHoverCards(false); };
   const showMenu = (anchor: MenuAnchor) => { suppressHoverCards(true); setMenu(anchor); };
   onCleanup(() => { if (menu()) suppressHoverCards(false); });
   createEffect(() => { if (settingsOpen()) closeMenu(); });
+  const mainProjectId = () => props.repo?.mainProjectId;
+  const branch = () => props.worktree?.branch ?? t("Ingen gren");
   const entries = (): MenuEntry[] => [
     { label: props.project.pinned ? t("Løsne prosjektet") : t("Fest prosjektet"), icon: IconPinned, run: () => patch<Project>(`/api/projects/${props.project.id}`, { pinned: !props.project.pinned }).then((project) => { setApp("projects", project.id, project); if (project.pinned) setShowPinned(true); }).catch(report) },
     { label: t("Rediger prosjekt…"), icon: IconEdit, run: () => openEditProject(props.project.id) },
+    ...(mainProjectId() ? [{ label: t("Nytt arbeidstre…"), icon: IconBranch, run: () => {
+      const id = mainProjectId();
+      if (id) openGitWorkspace(id, true);
+    } }] : []),
     ...(!isAcpWorkspace() ? [{ label: t("Ny bakgrunnstråd…"), icon: IconAddRun, disabled: !!props.project.folderMissing, run: () => void startBackground(props.project.id) }] : []),
     "sep",
     { label: t("Vis prosjektfiler"), icon: IconFolder, disabled: !!props.project.folderMissing, title: t("Åpne prosjektets filer i appens sidepanel"), run: () => { setProjectId(props.project.id); setMode("code"); showPanel("files"); afterPick(); } },
@@ -428,12 +446,13 @@ function ProjectGroup(props: { project: Project; threads: Thread[]; activeIds: R
       if (ok) del(`/api/projects/${props.project.id}`).catch(report);
     } },
   ];
-  const isCollapsed = () => props.headOnly || collapsed().includes(props.project.id);
+  const foldId = () => projectFoldId(props.project.id, props.repo);
+  const isCollapsed = () => props.headOnly || collapsed().includes(foldId());
   const pending = () => props.threads.reduce((sum, t) => sum + waitingCount(t), 0);
   const selected = () => mode() === "code" && projectId() === props.project.id && !room() && !skillsOpen() && !githubRoom();
   let head!: HTMLDivElement;
   return (
-    <div class="group" data-project={props.project.name}>
+    <div class="group" classList={{ "acp-worktree": !!props.worktree }} data-project={props.project.name}>
       <div
         class="group-head"
         classList={{ active: selected() }}
@@ -447,21 +466,24 @@ function ProjectGroup(props: { project: Project; threads: Thread[]; activeIds: R
           when={!props.headOnly}
           fallback={<span class="group-toggle group-glyph" aria-hidden="true"><ProjectGlyph project={props.project} size={16} /></span>}
         >
-          <button type="button" class="group-toggle" aria-expanded={!isCollapsed()} aria-label={isCollapsed() ? t("Vis tråder") : t("Skjul tråder")} title={isCollapsed() ? t("Vis trådene i prosjektet") : t("Skjul trådene i prosjektet")} onClick={() => toggleCollapsed(props.project.id)}>
-            <ProjectGlyph project={props.project} size={16} open={!isCollapsed()} />
+          <button type="button" class="group-toggle" aria-expanded={!isCollapsed()} aria-label={isCollapsed() ? t("Vis tråder") : t("Skjul tråder")} title={isCollapsed() ? t("Vis trådene i prosjektet") : t("Skjul trådene i prosjektet")} onClick={() => toggleCollapsed(foldId())}>
+            <Show when={props.worktree} fallback={<ProjectGlyph project={props.project} size={16} open={!isCollapsed()} />}>
+              <span class="acp-worktree-glyph" aria-hidden="true">⎇</span>
+            </Show>
             <span class="fold-chevron" classList={{ open: !isCollapsed() }}><IconChevron size={12} /></span>
           </button>
         </Show>
         <button
           type="button"
           class="group-title"
+          title={props.worktree ? branch() : undefined}
           onClick={() => {
             setProjectId(props.project.id);
             setMode("code");
             afterPick();
           }}
         >
-          <span>{props.project.name}</span>
+          <span>{props.worktree ? branch() : props.project.name}</span>
         </button>
         <Show when={props.project.folderMissing}>
           <span class="folder-badge" data-testid="folder-badge" title={t("Fant ikke mappen {path}. Åpne en tråd i prosjektet for å velge mappen på nytt.", { path: props.project.path })} aria-label={t("Fant ikke mappen")}><IconWarn size={12} /></span>
@@ -507,6 +529,7 @@ function ProjectGroup(props: { project: Project; threads: Thread[]; activeIds: R
           >
             <ThreadTree threads={props.threads} activeIds={props.activeIds} limit={THREADS_SHOWN} />
           </Show>
+          {props.children}
         </div>
       </Show>
     </div>
@@ -1095,12 +1118,58 @@ export function Sidebar() {
     if (allProjects() || list.length <= PROJECTS_SHOWN + 1) return list;
     return list.filter((p, i) => i < PROJECTS_SHOWN || p.id === projectId() || forProject(p.id).some((t) => t.running || t.pendingApprovals > 0));
   });
+  createEffect(() => {
+    if (isAcpWorkspace()) onCleanup(wireRepoGroups());
+  });
+  const visibleRepoMainIds = createMemo(() => {
+    if (!isAcpWorkspace() || inChat() || inbox() || projectGroup() !== "project") return;
+    return new Set([...pinnedProjects(), ...shownProjects()].filter((p) => !p.folderMissing).map((p) => p.id));
+  });
+  const eligibleRepoProject = (id: string) => {
+    const project = app.projects[id];
+    if (project && !project.archived && !project.folderMissing) return project;
+  };
+  const sidebarRepoGroup = (id: string) => {
+    const visible = visibleRepoMainIds();
+    if (!visible?.size || !eligibleRepoProject(id)) return;
+    const repo = groupByProjectId().get(id);
+    if (repo?.mainProjectId && visible.has(repo.mainProjectId)) return repo;
+  };
+  const isTopLevelProject = (project: Project) => {
+    const repo = sidebarRepoGroup(project.id);
+    return !repo || repo.mainProjectId === project.id;
+  };
+  const pinnedProjectRows = createMemo(() => pinnedProjects().filter(isTopLevelProject));
+  const shownProjectRows = createMemo(() => shownProjects().filter(isTopLevelProject));
+  const moreProjectRows = () => shownProjectRows().length < otherProjects().filter(isTopLevelProject).length;
+  const projectRow = (project: Project, pinned = false) => {
+    const repo = () => sidebarRepoGroup(project.id);
+    const worktrees = createMemo(() => repo()?.members.flatMap((worktree) => {
+      const member = worktree.isMain ? undefined : eligibleRepoProject(worktree.projectId);
+      return member ? [member] : [];
+    }) ?? []);
+    return (
+      <ProjectGroup project={project} threads={forProject(project.id)} activeIds={activeIds()} headOnly={pinned && inChat()} repo={repo()}>
+        <Show when={worktrees().length}>
+          <div class="acp-repo-worktrees">
+            <For each={worktrees()}>
+              {(member) => <ProjectGroup project={member} threads={forProject(member.id)} activeIds={activeIds()} repo={repo()} worktree={repo()?.members.find(({ projectId }) => projectId === member.id)} />}
+            </For>
+          </div>
+        </Show>
+      </ProjectGroup>
+    );
+  };
   // What Fold sammen alle and Fold ut alle work on.
   const foldIds = () => (inbox() ? [] : [
     ...sections().map((section) => `sec:${section.id}`),
     ...(inChat()
       ? (chatProjectsShown() ? sortedChatProjects().map((p) => `chat:${p.id}`) : [])
-      : [...(projectGroup() === "project" ? otherProjects().map((p) => p.id) : []), ...pinnedProjects().map((p) => p.id), ...(localThreads().length ? [LOCAL_SCOPE] : [])]),
+      : [
+        ...(projectGroup() === "project" ? otherProjects().map((p) => projectFoldId(p.id, sidebarRepoGroup(p.id))) : []),
+        ...pinnedProjects().map((p) => projectFoldId(p.id, sidebarRepoGroup(p.id))),
+        ...(localThreads().length ? [LOCAL_SCOPE] : []),
+      ]),
   ]);
   const anyInboxOpen = () => (workingFoldThreads().length > 0 && inboxFolds().working) || (snoozedFoldThreads().length > 0 && inboxFolds().snoozed);
   const anyInboxFolded = () => (workingFoldThreads().length > 0 && !inboxFolds().working) || (snoozedFoldThreads().length > 0 && !inboxFolds().snoozed);
@@ -1113,7 +1182,7 @@ export function Sidebar() {
     const timer = setTimeout(() => setSnoozeNow(Date.now()), Math.min(next - Date.now() + 50, 2 ** 31 - 1));
     onCleanup(() => clearTimeout(timer));
   });
-  const anyPinned = () => pinnedThreads().length > 0 || pinnedProjects().length > 0 || (inChat() && pinnedChatProjects().length > 0);
+  const anyPinned = () => pinnedThreads().length > 0 || pinnedProjectRows().length > 0 || (inChat() && pinnedChatProjects().length > 0);
 
   // v1.4.0: Enkel sidefane (Innstillinger → Utseende → Arbeidsflate), and where the head's buttons go.
   const simple = sidebarSimple;
@@ -1258,8 +1327,8 @@ export function Sidebar() {
                 <For each={pinnedThreads()}>
                   {(thread) => <ThreadItem thread={thread} active={activeIds().has(thread.id)} showProject />}
                 </For>
-                <For each={pinnedProjects()}>
-                  {(project) => <ProjectGroup project={project} threads={forProject(project.id)} activeIds={activeIds()} headOnly={inChat()} />}
+                <For each={pinnedProjectRows()}>
+                  {(project) => projectRow(project, true)}
                 </For>
                 <Show when={inChat()}>
                   <For each={pinnedChatProjects()}>
@@ -1313,10 +1382,10 @@ export function Sidebar() {
                   </div>
                 }
               >
-                <For each={shownProjects()}>
-                  {(project) => <ProjectGroup project={project} threads={forProject(project.id)} activeIds={activeIds()} />}
+                <For each={shownProjectRows()}>
+                  {(project) => projectRow(project)}
                 </For>
-                <Show when={shownProjects().length < otherProjects().length || allProjects()}>
+                <Show when={moreProjectRows() || allProjects()}>
                   <button type="button" class="show-more" onClick={() => setAllProjects(!allProjects())}>{allProjects() ? t("Vis færre") : t("Vis flere")}</button>
                 </Show>
               </Show>
