@@ -1,0 +1,156 @@
+.sidebar > .sidebar-mode {
+  gap: var(--space-0);
+  padding: var(--space-0);
+  margin-inline: var(--space-2);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.sidebar-mode .mode-button {
+  min-width: 0;
+  height: var(--space-6);
+  padding-inline: var(--space-1);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--muted, var(--text));
+  font-size: 0.75rem;
+  font-weight: 500;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.sidebar-mode .mode-button:hover {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.sidebar-mode .mode-button[aria-pressed="true"] {
+  background: var(--surface);
+  border-color: var(--border);
+  box-shadow: none;
+  color: var(--text);
+  font-weight: 650;
+}
+
+.sidebar-mode .mode-button:focus-visible,
+.acp-sidebar-nav :is(.api-nav-usage, .api-nav-providers):focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+
+/* Artifacts and Skills follow Bruk and Leverandører: one row height, one rhythm, one hover and
+   one quiet pill ending at one edge. */
+.sidebar-nav:has(.api-nav-usage) > .nav-item {
+  min-width: 0;
+  height: auto;
+  min-height: calc(var(--space-6) + var(--space-1));
+  margin-block-start: var(--space-0);
+  padding-block: var(--space-0);
+}
+
+.sidebar-nav:has(.api-nav-usage) > .nav-item:hover,
+.sidebar-nav:has(.api-nav-usage) > .nav-item[aria-current="page"] { background: var(--accent-soft); }
+
+.sidebar-nav:has(.api-nav-usage) > .nav-item:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+
+.sidebar-nav:has(.api-nav-usage) > .nav-item .nav-count {
+  box-sizing: border-box;
+  flex: none;
+  min-width: var(--space-10);
+  padding: var(--space-0) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  color: var(--text-2, var(--text));
+  font-size: 0.6875rem;
+  line-height: 1.25;
+  text-align: center;
+}
+
+.api-nav-providers .acp-sidebar-count[data-tone="ok"] {
+  border-color: color-mix(in srgb, var(--ok) 60%, var(--border));
+}
+
+.api-nav-providers .acp-sidebar-count[data-tone="warn"] {
+  border-color: color-mix(in srgb, var(--warn) 60%, var(--border));
+}
+
+/* A Chat row in the inbox keeps the order of a Chat row anywhere else: the title, the model's
+   mark, then the age at the end of the line. */
+.thread-item:not(.code-row)[data-acp-triage] .thread-text:has(> .thread-provider-chat):not(:has(.thread-inbox-project)) > .thread-line { display: contents; }
+.thread-item:not(.code-row)[data-acp-triage] .thread-text:has(> .thread-provider-chat):not(:has(.thread-inbox-project)) .acp-inbox-age { order: 1; margin-inline-start: 0; }
+.thread-item:not(.code-row)[data-acp-triage] .thread-line { flex: 1; }
+
+/* In a Chat project the row has two lines, like a Kode row: the project under the title, and the
+   model's mark at the end of that line instead of alone on a third. */
+.thread-item:not(.code-row) .thread-text:has(> .thread-inbox-project):has(> .thread-provider-chat) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-0) var(--space-2);
+}
+.thread-item:not(.code-row) .thread-text:has(> .thread-inbox-project):has(> .thread-provider-chat) > * { grid-column: 1 / -1; }
+.thread-item:not(.code-row) .thread-text:has(> .thread-inbox-project):has(> .thread-provider-chat) > .thread-inbox-project { grid-column: 1; }
+.thread-item:not(.code-row) .thread-text:has(> .thread-inbox-project):has(> .thread-provider-chat) > .thread-provider-chat { grid-column: 2; }
+
+@media (hover: hover) {
+  /* Chat uses the same overlay as Kode while keeping its provider and project layout. */
+  .thread-item:not(.code-row)[data-acp-triage] {
+    --triage-idle: 0px;
+    --triage-actions: calc(4 * var(--space-6));
+    padding-inline-end: calc(var(--space-1) + var(--triage-idle));
+  }
+
+  .thread-item:not(.code-row)[data-acp-triage]:is(.pinned, .snoozed) { --triage-idle: var(--space-6); }
+  .thread-item:not(.code-row)[data-acp-triage].pinned.snoozed { --triage-idle: calc(2 * var(--space-6)); }
+  .thread-item:not(.code-row)[data-acp-triage].snoozed { --triage-actions: calc(5 * var(--space-6)); }
+
+  .thread-item:not(.code-row)[data-acp-triage] .thread-actions {
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-end: var(--space-1);
+    display: flex;
+    align-items: center;
+    transform: translateY(-50%);
+  }
+
+  .thread-item:not(.code-row)[data-acp-triage] .thread-snooze { width: var(--space-6); }
+
+  .thread-item:not(.code-row)[data-acp-triage]:is(:hover, :focus-within, .menu-open) .thread-text {
+    --triage-fade: calc(var(--triage-actions) - var(--triage-idle));
+    mask-image: linear-gradient(to left, transparent var(--triage-fade), var(--text) calc(var(--triage-fade) + var(--space-4)));
+  }
+
+  .thread-item:not(.code-row)[data-acp-triage]:is(:focus-within, .menu-open) .thread-menu { display: inline-flex; }
+}
+
+/* With the sidebar closed, Chat | Kode | Studio shares the middle of the top bar with the crumb
+   and the thread's title. In a narrow window the title comes first: the switch is icons only, and
+   then the project is its icon alone (its name is still read out). Nothing runs in under the tools. */
+@media (max-width: 1000px) {
+  .topbar-mid:has(> .topbar-thread-crumb) > .topbar-mode .mode-label { display: none; }
+}
+
+@media (max-width: 860px) {
+  .topbar-mid:has(> .topbar-mode) > .topbar-thread-crumb { flex: none; max-width: none; }
+  .topbar-mid:has(> .topbar-mode) > .topbar-thread-crumb .crumb-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* Narrower still, the title needs the crumb's place: the project is named by the message field. */
+@media (max-width: 740px) {
+  .topbar-mid:has(> .topbar-mode) > .topbar-thread-crumb { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-mode .mode-button { transition: none; }
+}
+
+:root[data-motion="reduce"] .sidebar-mode .mode-button { transition: none; }

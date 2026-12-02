@@ -52,8 +52,19 @@ function place(el: HTMLElement, anchor: MenuAnchor): void {
   let y = anchor.y;
   if (anchor.rect) {
     const r = anchor.rect;
+    const below = r.bottom + h + MARGIN <= innerHeight;
+    const above = r.top - h - 4 >= MARGIN;
     x = anchor.alignLeft ? r.left : r.right - w;
-    y = anchor.above || r.bottom + h + MARGIN > innerHeight ? r.top - h - 4 : r.bottom + 4;
+    y = anchor.above || !below ? r.top - h - 4 : r.bottom + 4;
+    // A menu taller than the room below and above its button opens beside it instead, like a
+    // submenu: it never lands on the button, under the pointer that just pressed it.
+    if (!above && (anchor.above || !below)) {
+      const beside = r.right + 4 + w + MARGIN <= innerWidth ? r.right + 4 : r.left - 4 - w;
+      if (beside >= MARGIN) {
+        x = beside;
+        y = r.top - 4;
+      }
+    }
   } else if (y + h + MARGIN > innerHeight) y = Math.max(MARGIN, y - h);
   x = Math.min(Math.max(MARGIN, x), innerWidth - w - MARGIN);
   y = Math.min(Math.max(MARGIN, y), innerHeight - h - MARGIN);

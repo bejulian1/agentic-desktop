@@ -18,6 +18,7 @@ import { formatTokens } from "../lib/format";
 import { app, modelFor, setFolderPickerOpen, setSettingsOpen, sortedProjects } from "../state/app";
 import { homeStats, loadHomeStats, runsFinished } from "../state/home";
 import { chatProjectFor, openThread } from "../state/navigate";
+import { groupByProjectId } from "../state/repo-groups";
 import { startTemporaryChat, trackTemporary } from "./ChatTools";
 import { chooseProject, openProjectPicker, shortPath } from "./Composer";
 import { IconPalette, IconChat, IconCode, IconChevron, IconClock, IconLaptop, IconMark, IconSpark } from "./icons";
@@ -351,7 +352,7 @@ function ProjectBox(props: { project?: Project; paneKey: string; onPick: (text: 
             >
               {(project) => (
                 <button type="button" class="home-card-row home-box-project" data-testid="home-project-row" title={`${project.name}\n${project.path}`} onClick={() => chooseProject(project.id, props.paneKey)}>
-                  <span class="home-box-glyph"><ProjectGlyph project={project} size={15} /></span>
+                  <span class="home-box-glyph"><ProjectGlyph project={project} fallbackProjectId={groupByProjectId().get(project.id)?.mainProjectId ?? undefined} size={15} /></span>
                   <span class="home-card-title">{project.name}</span>
                   <span class="home-box-path">{shortPath(project.path, 40)}</span>
                   <span class="home-card-detail">{shortTime(project.lastUsedAt)}</span>

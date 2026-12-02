@@ -1,23 +1,36 @@
-import { language, localizedFormat, plural, t } from "../lib/i18n.ts";
-import {useTokenTooltip} from "./TokenTooltip";
-// The profile page in the middle of the window: initials, name, five key numbers and the token
-// activity for a year, per day, per week or added up. All numbers come from the database through
-// /api/profile, fetched when the page opens and again when a run has finished.
-import { createEffect, createMemo, createResource, createSignal, For, on, Show } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, createUniqueId, For, on, onMount, Show } from "solid-js";
 import type { ProfileStats } from "../../../shared/protocol";
 import { get } from "../lib/api";
 import { formatTokens } from "../lib/format";
+import { language, localizedFormat, plural, t } from "../lib/i18n.ts";
 import { app, setSettingsOpen } from "../state/app";
+import { aggregateProviderShares, apiProviderColor, type ApiProviderShare } from "../state/api-profile-usage.ts";
 import { runsFinished } from "../state/home";
 import { closeProfile } from "../state/nav";
-import { IconClose } from "./icons";
+import { restorePageFocus } from "./acp-page-focus";
+import { IconBack } from "./icons";
+import { providerFamily, ProviderGlyph, providerLabel } from "./ProviderGlyph";
+import { providerBrand } from "./ProviderIcon";
 import { initials } from "./Sidebar";
+import { useTokenTooltip } from "./TokenTooltip";
+import "../styles/api-profile-taste.css";
 
 const CELL = 11;
 const GAP = 3;
+const PLOT_HEIGHT = 7 * (CELL + GAP);
+const AXIS_HEIGHT = 26;
+const AXIS_BASELINE = PLOT_HEIGHT + 19;
 const MONTHS = ["jan", "feb", "mar", "apr", "mai", "jun", "jul", "aug", "sep", "okt", "nov", "des"];
 const monthFormat = localizedFormat(locale => new Intl.DateTimeFormat(locale, { month: "short" }));
+const number = localizedFormat(locale => new Intl.NumberFormat(locale));
+const percent = localizedFormat(locale => new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 }));
 type Day = ProfileStats["year"][number];
+
+const activityViews = [
+  { value: "daily", label: () => t("Daglig") },
+  { value: "weekly", label: () => t("Ukentlig") },
+  { value: "cumulative", label: () => t("Akkumulert") },
+] as const;
 
 export function formatLongDuration(ms: number | null): string {
   if (ms === null || ms <= 0) return "–";
@@ -64,14 +77,14 @@ function Daily(props: { year: Day[] }) {
   const weeks = () => Math.ceil(props.year.length / 7);
   const width = () => weeks() * (CELL + GAP) - GAP;
   return (
-    <>{tip.tooltip()}<svg class="profile-chart" viewBox={`0 0 ${width()} ${7 * (CELL + GAP) + 14}`} role="img" aria-label={t("Tokens per dag det siste året")} data-testid="profile-daily">
+    <>{tip.tooltip()}<svg class="profile-chart" viewBox={`0 0 ${width()} ${PLOT_HEIGHT + AXIS_HEIGHT}`} role="img" aria-label={t("Tokens per dag det siste året")} data-testid="profile-daily">
       <For each={props.year}>
         {(day, i) => (
           <rect x={Math.floor(i() / 7) * (CELL + GAP)} y={(i() % 7) * (CELL + GAP)} width={CELL} height={CELL} rx={2.5} class={`heat-${level(day)}`} {...tip.bind(day.date,day.tokens,false,i()===0)} />
         )}
       </For>
       <For each={monthMarks(props.year)}>
-        {(m) => <text class="profile-axis" x={m.week * (CELL + GAP)} y={7 * (CELL + GAP) + 11}>{m.label}</text>}
+        {(m) => <text class="profile-axis" x={m.week * (CELL + GAP)} y={AXIS_BASELINE}>{m.label}</text>}
       </For>
     </svg></>
   );
@@ -88,19 +101,18 @@ function Weekly(props: { year: Day[] }) {
     return out;
   });
   const max = () => Math.max(1, ...weeks().map((w) => w.tokens));
-  const height = 7 * (CELL + GAP);
   return (
-    <>{tip.tooltip()}<svg class="profile-chart" viewBox={`0 0 ${weeks().length * (CELL + GAP) - GAP} ${height + 14}`} role="img" aria-label={t("Tokens per uke det siste året")} data-testid="profile-weekly">
+    <>{tip.tooltip()}<svg class="profile-chart" viewBox={`0 0 ${weeks().length * (CELL + GAP) - GAP} ${PLOT_HEIGHT + AXIS_HEIGHT}`} role="img" aria-label={t("Tokens per uke det siste året")} data-testid="profile-weekly">
       <For each={weeks()}>
         {(w, i) => {
-          const h = () => (w.tokens ? Math.max(2, (w.tokens / max()) * height) : 1);
+          const h = () => (w.tokens ? Math.max(2, (w.tokens / max()) * PLOT_HEIGHT) : 1);
           return (
-            <rect x={i() * (CELL + GAP)} y={height - h()} width={CELL} height={h()} rx={2} class={w.tokens ? "heat-3" : "heat-0"} {...tip.bind(w.start,w.tokens,true,i()===0)} />
+            <rect x={i() * (CELL + GAP)} y={PLOT_HEIGHT - h()} width={CELL} height={h()} rx={2} class={w.tokens ? "heat-3" : "heat-0"} {...tip.bind(w.start,w.tokens,true,i()===0)} />
           );
         }}
       </For>
       <For each={monthMarks(props.year)}>
-        {(m) => <text class="profile-axis" x={m.week * (CELL + GAP)} y={height + 11}>{m.label}</text>}
+        {(m) => <text class="profile-axis" x={m.week * (CELL + GAP)} y={AXIS_BASELINE}>{m.label}</text>}
       </For>
     </svg></>
   );
@@ -108,30 +120,153 @@ function Weekly(props: { year: Day[] }) {
 
 function Cumulative(props: { year: Day[] }) {
   const width = () => Math.ceil(props.year.length / 7) * (CELL + GAP) - GAP;
-  const height = 7 * (CELL + GAP);
   const points = createMemo(() => {
     let sum = 0;
     const totals = props.year.map((d) => (sum += d.tokens));
     const max = Math.max(1, sum);
     const step = width() / Math.max(1, totals.length - 1);
-    return totals.map((t, i) => [i * step, height - (t / max) * (height - 2)] as const);
+    return totals.map((t, i) => [i * step, PLOT_HEIGHT - (t / max) * (PLOT_HEIGHT - 2)] as const);
   });
   const line = () => points().map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join("");
   const total = () => props.year.reduce((s, d) => s + d.tokens, 0);
   return (
-    <svg class="profile-chart" viewBox={`0 0 ${width()} ${height + 14}`} role="img" aria-label={t("Tokens lagt sammen det siste året: {tokens}", { tokens: formatTokens(total()) })} data-testid="profile-cumulative">
-      <path class="profile-area" d={`${line()}L${width()} ${height}L0 ${height}Z`} />
+    <svg class="profile-chart" viewBox={`0 0 ${width()} ${PLOT_HEIGHT + AXIS_HEIGHT}`} role="img" aria-label={t("Tokens lagt sammen det siste året: {tokens}", { tokens: formatTokens(total()) })} data-testid="profile-cumulative">
+      <path class="profile-area" d={`${line()}L${width()} ${PLOT_HEIGHT}L0 ${PLOT_HEIGHT}Z`} />
       <path class="profile-line" d={line()} />
       <For each={monthMarks(props.year)}>
-        {(m) => <text class="profile-axis" x={m.week * (CELL + GAP)} y={height + 11}>{m.label}</text>}
+        {(m) => <text class="profile-axis" x={m.week * (CELL + GAP)} y={AXIS_BASELINE}>{m.label}</text>}
       </For>
     </svg>
   );
 }
 
+function Activity(props: { stats: ProfileStats }) {
+  const [view, setView] = createSignal<(typeof activityViews)[number]["value"]>("daily");
+  const headingId = createUniqueId();
+  const panelId = createUniqueId();
+  const tabs: HTMLButtonElement[] = [];
+  const selectTab = (event: KeyboardEvent, index: number) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const last = activityViews.length - 1;
+    let next: number;
+    switch (event.key) {
+      case "ArrowLeft": next = index === 0 ? last : index - 1; break;
+      case "ArrowRight": next = index === last ? 0 : index + 1; break;
+      case "Home": next = 0; break;
+      case "End": next = last; break;
+      default: return;
+    }
+    event.preventDefault();
+    setView(activityViews[next].value);
+    tabs[next].focus();
+  };
+
+  return (
+    <section class="profile-card" aria-labelledby={headingId}>
+      <div class="profile-section-head">
+        <h2 id={headingId}>{t("Tokenaktivitet")}</h2>
+        <div class="profile-views" role="tablist" aria-label={t("Visning")}>
+          <For each={activityViews}>{(option, index) =>
+            <button ref={(button) => { tabs[index()] = button; }} type="button" role="tab"
+              id={`${panelId}-${option.value}`} aria-controls={panelId}
+              aria-selected={view() === option.value} tabIndex={view() === option.value ? 0 : -1}
+              onClick={() => setView(option.value)} onKeyDown={(event) => selectTab(event, index())}>
+              {option.label()}
+            </button>
+          }</For>
+        </div>
+      </div>
+      <div class="profile-activity" id={panelId} role="tabpanel" aria-labelledby={`${panelId}-${view()}`}
+        tabIndex={view() === "cumulative" ? 0 : undefined}>
+        {view() === "daily" ? <Daily year={props.stats.year} /> : view() === "weekly" ? <Weekly year={props.stats.year} /> : <Cumulative year={props.stats.year} />}
+      </div>
+      <p class="profile-foot">
+        {plural(props.stats.activeDays,
+          "{runs} kjøringer i {threads} tråder, {count} dag i bruk. Tellingen kommer fra databasen på denne maskinen.",
+          "{runs} kjøringer i {threads} tråder, {count} dager i bruk. Tellingen kommer fra databasen på denne maskinen.",
+          { runs: props.stats.runs, threads: props.stats.threads })}
+      </p>
+    </section>
+  );
+}
+
+function resolveModelProvider({ modelId, name }: { modelId: string; name: string }) {
+  const model = app.models.find((item) => item.id === modelId);
+  const provider = model && app.providers.find((item) => item.id === model.providerId);
+  const family = model ? providerFamily(model, provider) : providerBrand(undefined, { model: modelId, name });
+  return { family, label: providerLabel(family, provider?.name) };
+}
+
+function ProviderShare(props: { shares: ApiProviderShare[] }) {
+  const headingId = createUniqueId();
+  return (
+    <section class="profile-card" aria-labelledby={headingId}>
+      <h2 id={headingId}>{t("Fordeling per leverandør")}</h2>
+      <div class="profile-share-track" aria-hidden="true">
+        <For each={props.shares}>{(item) =>
+          <span style={{ width: `${item.share * 100}%`, "background-color": item.color }} />
+        }</For>
+      </div>
+      <ul class="profile-share-legend">
+        <For each={props.shares}>{(item) =>
+          <li>
+            <span class="profile-share-dot" style={{ "background-color": item.color }} aria-hidden="true" />
+            <ProviderGlyph family={item.family} size={14} />
+            <span>{item.label}</span>
+            <span class="profile-share-tokens">{t("{tokens} tokens", { tokens: number.format(item.tokens) })}</span>
+            <strong>{percent.format(item.share)}</strong>
+          </li>
+        }</For>
+      </ul>
+    </section>
+  );
+}
+
+function Models(props: { stats: ProfileStats }) {
+  const headingId = createUniqueId();
+  return (
+    <section class="profile-card" aria-labelledby={headingId}>
+      <h2 id={headingId}>{t("Modeller")}</h2>
+      <ul class="profile-models">
+        <For each={props.stats.byModel.slice(0, 8)}>{(model) => {
+          const family = createMemo(() => resolveModelProvider(model).family);
+          const share = () => Math.max(0, model.tokens) / Math.max(1, props.stats.totalTokens);
+          return (
+            <li class="profile-model">
+              <span class="profile-model-identity">
+                <ProviderGlyph family={family()} size={15} />
+                <span class="profile-model-name">{model.name}</span>
+              </span>
+              <span class="profile-model-bar" aria-hidden="true">
+                <span style={{ transform: `scaleX(${Math.min(1, share())})`, "background-color": apiProviderColor(family()) }} />
+              </span>
+              <span class="profile-model-value">{t("{tokens} tokens", { tokens: number.format(model.tokens) })}</span>
+              <strong class="profile-model-share">{percent.format(share())}</strong>
+            </li>
+          );
+        }}</For>
+      </ul>
+    </section>
+  );
+}
+
+function rememberPageOpener(): HTMLElement | null {
+  return document.activeElement instanceof HTMLElement ? document.activeElement : null;
+}
+
 export default function ProfilePage() {
   const [stats, { refetch }] = createResource(() => get<ProfileStats>("/api/profile"));
-  const [view, setView] = createSignal<"daily" | "weekly" | "cumulative">("daily");
+  const providerShares = createMemo(() => aggregateProviderShares(stats()?.byModel ?? [], resolveModelProvider));
+  let heading!: HTMLHeadingElement;
+  let opener: HTMLElement | null = null;
+  onMount(() => {
+    opener = rememberPageOpener();
+    heading.focus({ preventScroll: true });
+  });
+  const close = () => {
+    closeProfile();
+    restorePageFocus(opener);
+  };
   // Counted again when a run ends while the page is open, never on a timer.
   createEffect(on(runsFinished, () => void refetch(), { defer: true }));
   const name = () => app.settings.profileName?.trim() || t("Profil");
@@ -145,17 +280,28 @@ export default function ProfilePage() {
   ];
 
   return (
-    <section class="profile-page" aria-label={t("Profil")} data-testid="profile-page">
-      <div class="profile-page-bar">
-        <button type="button" class="btn btn-small" onClick={() => setSettingsOpen("usage")}>{t("Bruk og navn")}</button>
-        <button type="button" class="icon-button" aria-label={t("Lukk profilen")} title={t("Lukk")} onClick={closeProfile}><IconClose size={15} /></button>
-      </div>
-      <div class="profile-page-body">
-        <div class="profile-hero">
+    <section class="profile-page" aria-label={t("Profil")} data-testid="profile-page" on:keydown={(event) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      // Let the chart's tooltip handle the first Escape while it describes the focused cell.
+      if (event.target instanceof SVGRectElement && document.getElementById(event.target.getAttribute("aria-describedby") ?? "")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    }}>
+      <header class="profile-page-bar">
+        <div class="profile-identity">
           <span class="avatar profile-avatar" aria-hidden="true">{initials(app.settings.profileName)}</span>
-          <h1 class="profile-page-name">{name()}</h1>
-          <p class="muted">{t("Lokal profil på denne maskinen")}</p>
+          <div>
+            <h1 class="profile-page-name" ref={heading} tabIndex={-1}>{name()}</h1>
+            <p class="profile-local">{t("Lokal profil på denne maskinen")}</p>
+          </div>
         </div>
+        <div class="profile-actions">
+          <button type="button" class="btn btn-small" onClick={() => setSettingsOpen("usage")}>{t("Bruk og navn")}</button>
+          <button type="button" class="profile-back" title={t("Lukk profilen")} onClick={close}><IconBack size={16} />{t("Tilbake til tråder")}</button>
+        </div>
+      </header>
+      <div class="profile-page-body">
         <Show
           when={stats()}
           fallback={
@@ -173,42 +319,18 @@ export default function ProfilePage() {
                 <For each={tiles(s())}>
                   {(tile) => (
                     <div class="profile-tile" title={tile.title}>
-                      <span class="profile-tile-value">{tile.value}</span>
                       <span class="profile-tile-label">{tile.label}</span>
+                      <strong class="profile-tile-value">{tile.value}</strong>
                     </div>
                   )}
                 </For>
               </div>
-              <div class="profile-section-head">
-                <h2>{t("Tokenaktivitet")}</h2>
-                <div class="profile-views" role="tablist" aria-label={t("Visning")}>
-                  <button type="button" role="tab" aria-selected={view() === "daily"} onClick={() => setView("daily")}>{t("Daglig")}</button>
-                  <button type="button" role="tab" aria-selected={view() === "weekly"} onClick={() => setView("weekly")}>{t("Ukentlig")}</button>
-                  <button type="button" role="tab" aria-selected={view() === "cumulative"} onClick={() => setView("cumulative")}>{t("Akkumulert")}</button>
-                </div>
-              </div>
-              <div class="profile-activity">
-                {view() === "daily" ? <Daily year={s().year} /> : view() === "weekly" ? <Weekly year={s().year} /> : <Cumulative year={s().year} />}
-              </div>
-              <p class="muted small profile-foot">
-                {plural(s().activeDays,
-                  "{runs} kjøringer i {threads} tråder, {count} dag i bruk. Tellingen kommer fra databasen på denne maskinen.",
-                  "{runs} kjøringer i {threads} tråder, {count} dager i bruk. Tellingen kommer fra databasen på denne maskinen.",
-                  { runs: s().runs, threads: s().threads })}
-              </p>
+              <Show when={providerShares().length > 0}>
+                <ProviderShare shares={providerShares()} />
+              </Show>
+              <Activity stats={s()} />
               <Show when={s().byModel.length}>
-                <div class="profile-section-head"><h2>{t("Modeller")}</h2></div>
-                <div class="profile-models">
-                  <For each={s().byModel.slice(0, 5)}>
-                    {(m) => (
-                      <div class="profile-model">
-                        <span class="profile-model-name">{m.name}</span>
-                        <span class="profile-model-bar"><span style={`width:${Math.max(2, Math.round((m.tokens / Math.max(1, s().totalTokens)) * 100))}%`} /></span>
-                        <span class="profile-model-value">{formatTokens(m.tokens)}</span>
-                      </div>
-                    )}
-                  </For>
-                </div>
+                <Models stats={s()} />
               </Show>
             </>
           )}

@@ -21,7 +21,7 @@ import { finished, gitInfo, loadGitInfo, markSeen } from "../state/home";
 import { STATE_LABEL, threadState, waitingCount } from "../state/thread-status";
 import { inboxOrder, nextWake, snoozedAt, splitInbox } from "../state/thread-inbox";
 import { newThreadIn, openThread, preloadThread } from "../state/navigate";
-import { diffStats, loadDiffStats, openProfile } from "../state/nav";
+import { closeProfile, diffStats, loadDiffStats, openProfile } from "../state/nav";
 import { setSnoozed } from "../state/thread-actions";
 import { openArchive } from "../state/archive";
 import { closeArtifacts, openArtifacts } from "../state/artifacts";
@@ -93,6 +93,7 @@ function ThreadCard(props: { thread: Thread; active: boolean; compact?: boolean;
 
   const open = () => {
     closeAcpView();
+    closeProfile();
     markSeen(thread().id);
     void openThread(thread());
     afterPick();
@@ -174,7 +175,7 @@ function ThreadCard(props: { thread: Thread; active: boolean; compact?: boolean;
         <Show when={snoozed()}>
           <button type="button" class="btn btn-small smart-wake" onClick={() => setSnoozed(thread(), null)}>{t("Hent tilbake")}</button>
         </Show>
-        <Show when={props.inbox && acp() && !thread().archived}><AcpInboxTriage thread={thread()} /></Show>
+        <Show when={props.inbox && !thread().archived}><AcpInboxTriage thread={thread()} /></Show>
         <span class="smart-state" data-state={state(thread())} title={STATE_LABEL[state(thread())]}>
           <Show when={state(thread()) === "waiting"}><IconWarn size={12} /></Show>
           <Show when={state(thread()) === "new"}><IconCheck size={12} /></Show>
@@ -346,11 +347,7 @@ export function SmartSidebar(props: { activeIds: ReadonlySet<string> }) {
           }
         >
           <Show when={!inbox()} fallback={<div data-testid="sidebar-inbox">
-            <Show when={isAcpWorkspace()} fallback={
-              <For each={shownInboxCards()} fallback={<div class="sidebar-empty">{t("Innboksen er tom")}</div>}>{renderCard}</For>
-            }>
-              <AcpInboxRows threads={shownInboxCards()} unread={unread()} renderThread={renderCard} />
-            </Show>
+            <AcpInboxRows threads={shownInboxCards()} unread={unread()} renderThread={renderCard} />
             <Show when={shownInboxCards().length < cards().length || allInboxCards()}>
               <button type="button" class="show-more" onClick={() => setAllInboxCards(!allInboxCards())}>{allInboxCards() ? t("Vis færre") : t("Vis flere ({count})", { count: cards().length - shownInboxCards().length })}</button>
             </Show>

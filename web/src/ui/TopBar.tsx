@@ -1,7 +1,7 @@
 import { workspaceMenuEntries } from "./WorkspaceSwitcher";
 import { driverFor, externalModelLabel, isAcpWorkspace, threadWorkspaceKind } from "../state/workspace-kind";
 import { acpView, closeAcpView } from "../state/acp-views";
-import { groupByProjectId } from "../state/repo-groups";
+import { groupByProjectId, wireRepoGroups } from "../state/repo-groups";
 import { language, t } from "../lib/i18n";
 import {setModsOpen} from "../state/ui-mods";
 import {IconPalette} from "./icons";
@@ -15,7 +15,7 @@ import {studioOpen} from "../state/studio";
 // where the panes have no head of their own); then the panel buttons in the style chosen in
 // Innstillinger → Utseende (SPEC 24.2), and last an empty place for the window controls of the
 // Electron version, which takes no width in a browser.
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import type { ReasoningEffort } from "../../../shared/protocol";
 import { formatCost, formatTokens } from "../lib/format";
 import { app, currentProject, mode, modelFor, modelName, panelOpen, pinnedSummary, railEnabled, renameThread, report, scope, setPanelOpen, setPinnedSummary, setSidebarOpen, settingsOpen, sidebarOpen, untitled } from "../state/app";
@@ -50,6 +50,7 @@ import { ThreadDetailsButton } from "./ThreadDetails";
 import { TerminalDrawerButton } from "./TerminalDrawer";
 import { ProjectScriptRunner } from "./ProjectScriptRunner";
 import { ProjectGlyph } from "./ProjectGlyph";
+import { modelProvider, ProviderGlyph } from "./ProviderGlyph";
 import { AgentIcon } from "./ModelMenu";
 import { paneTools } from "./Pane";
 import { PANEL_TOOLS, needsProjectTip, shownTool, toggleTool, toolBlocked, toolById, toolOpen, toolTitle } from "./panel-tools";
@@ -433,6 +434,10 @@ function PanelButtons() {
 }
 
 export function TopBar() {
+  // ACP wires this in App. Direct API also needs project icons while the sidebar is closed.
+  createEffect(on(isAcpWorkspace, (acp) => {
+    if (!acp) onCleanup(wireRepoGroups());
+  }));
   const project = currentProject;
   const running = createMemo(() => {
     const p = project();
@@ -554,6 +559,7 @@ function ThreadCrumb() {
     return current && threadWorkspaceKind(current) === "acp" ? current : undefined;
   };
   const driver = createMemo(() => driverFor(acp()?.engineId));
+  const info = createMemo(() => modelProvider(thread()?.modelId));
   return (
     <Show when={named()}>
       <span class="topbar-thread-crumb" data-testid="topbar-thread-crumb" title={project()?.path}>
@@ -562,11 +568,15 @@ function ThreadCrumb() {
           fallback={<Show when={chatProject()} fallback={<><IconChat size={14} /><span class="crumb-name">{t("Chat")}</span></>}>{(p) => <><ChatProjectGlyph project={p()} size={14} /><span class="crumb-name">{p().name}</span></>}</Show>}
         >
           <Show when={project()} fallback={<><IconMonitor size={14} /><span class="crumb-name">{t("Denne datamaskinen")}</span></>}>
-            {(p) => <><ProjectGlyph project={p()} fallbackProjectId={acp() ? groupByProjectId().get(p().id)?.mainProjectId ?? undefined : undefined} size={14} /><span class="crumb-name">{p().name}</span></>}
+            {(p) => <><ProjectGlyph project={p()} fallbackProjectId={groupByProjectId().get(p().id)?.mainProjectId ?? undefined} size={14} /><span class="crumb-name">{p().name}</span></>}
           </Show>
         </Show>
         <span class="crumb-slash" aria-hidden="true">/</span>
-        <Show when={acp()}>{(current) => (
+        <Show when={acp()} fallback={
+          <span class="topbar-acp-agent topbar-api-provider" title={`${info().label} · ${modelName(thread()?.modelId)}`}>
+            <ProviderGlyph family={info().family} size={14} />
+          </span>
+        }>{(current) => (
           <span class="topbar-acp-agent" title={driver()?.name ?? current().engineId}>
             <AgentIcon driver={driver()} engineId={current().engineId} size={14} />
           </span>
@@ -615,7 +625,7 @@ function StartCrumb() {
             onKeyDown={(event) => { if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); picker.show(); } }}
           >
             <Show when={project()} fallback={<><IconLaptop size={13} /><span>{t("Denne datamaskinen")}</span></>}>
-              {(p) => <><ProjectGlyph project={p()} size={13} /><span>{p().name}</span></>}
+              {(p) => <><ProjectGlyph project={p()} fallbackProjectId={groupByProjectId().get(p().id)?.mainProjectId ?? undefined} size={13} /><span>{p().name}</span></>}
             </Show>
             <IconChevronDown size={11} />
           </button>}
