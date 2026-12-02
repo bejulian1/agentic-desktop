@@ -17,6 +17,7 @@ import { removeChatProject } from "../chat-projects";
 import { ChatProjectGlyph } from "../ChatProjectGlyph";
 import { ContextMenu, type MenuAnchor, type MenuEntry } from "../ContextMenu";
 import { confirmDialog, pickFolder } from "../dialogs";
+import { openEditProject } from "../dialog-state";
 import { IconArchive, IconBranch, IconChevronDown, IconFolder, IconImage, IconInfo, IconMonitor, IconPlus, IconTrash } from "../icons";
 import { ProjectGlyph } from "../ProjectGlyph";
 import { Select } from "../Select";
@@ -51,7 +52,8 @@ type Scope = string;
 const codeScope = (id: string): Scope => `code:${id}`;
 const chatScope = (id: string): Scope => `chat:${id}`;
 
-export function ProjectsPage() {
+// ACP shares project management and scripts, but its agent owns model and instruction settings.
+export function ProjectsPage(props: { acp?: boolean; target?: string | null } = {}) {
   // Opened from Tråddetaljer with a scope, from a project's settings, or else the project on show.
   const initial = (): Scope => {
     const asked = actionsEditorRequest();
@@ -71,7 +73,7 @@ export function ProjectsPage() {
   const scope = createMemo((): Scope => {
     const value = chosen();
     if (value.startsWith("code:") && !app.projects[value.slice(5)]) return "local";
-    if (value.startsWith("chat:") && !app.chatProjects[value.slice(5)]) return "local";
+    if (value.startsWith("chat:") && (props.acp || !app.chatProjects[value.slice(5)])) return "local";
     return value;
   });
   const codeProject = () => (scope().startsWith("code:") ? app.projects[scope().slice(5)] : undefined);
@@ -86,13 +88,13 @@ export function ProjectsPage() {
     const code = (p: Project): MenuEntry => ({ label: p.name, icon: (props) => <ProjectGlyph project={p} size={props.size ?? 15} />, chosen: scope() === codeScope(p.id), hint: p.archived ? t("arkivert") : undefined, run: () => setChosen(codeScope(p.id)) });
     if (active().length) list.push({ heading: t("Kode-prosjekter") }, ...active().map(code));
     if (archived().length) list.push({ heading: t("Arkiverte") }, ...archived().map(code));
-    const chats = sortedChatProjects();
+    const chats = props.acp ? [] : sortedChatProjects();
     if (chats.length) list.push({ heading: t("Chat-prosjekter") }, ...chats.map((p): MenuEntry => ({ label: p.name, icon: (props) => <ChatProjectGlyph project={p} size={props.size ?? 15} />, chosen: scope() === chatScope(p.id), run: () => setChosen(chatScope(p.id)) })));
     return list;
   };
 
   return (
-    <Page title={t("Prosjekter")} intro={t("Valg som gjelder ett prosjekt, eller tråder uten prosjekt: hva nye tråder starter med, handlinger, instruksjoner og mer.")} class="projects-page">
+    <Page title={t("Prosjekter")} intro={props.acp ? t("Administrer Kode-prosjekter, mapper, arbeidstrær, tillatelser og lagrede prosjektskript for ACP.") : t("Valg som gjelder ett prosjekt, eller tråder uten prosjekt: hva nye tråder starter med, handlinger, instruksjoner og mer.")} class="projects-page">
       <div class="projects-scope" data-testid="projects-scope">
         <span class="projects-scope-label" id="projects-scope-label">{t("Gjelder for")}</span>
         <button
@@ -118,8 +120,8 @@ export function ProjectsPage() {
           <span>{t("Finner du ikke en innstilling? Hold prosjektet valgt over, eller åpne en mappe for prosjektspesifikke valg.")}</span>
         </p>
       </Show>
-      <Show when={codeProject()} keyed fallback={<Show when={chatProject()} keyed fallback={<LocalSections />}>{(p) => <ChatSections project={p} />}</Show>}>
-        {(p) => <ProjectSections project={p} onRemoved={() => setChosen("local")} />}
+      <Show when={codeProject()} keyed fallback={<Show when={chatProject()} keyed fallback={<LocalSections acp={props.acp} />}>{(p) => <ChatSections project={p} />}</Show>}>
+        {(p) => <ProjectSections project={p} acp={props.acp} onRemoved={() => setChosen("local")} />}
       </Show>
     </Page>
   );
@@ -127,8 +129,8 @@ export function ProjectsPage() {
 
 // Ingen prosjekt: Kode threads on Denne datamaskinen, with the app's own defaults and the global
 // AGENTS.md. The choices here are the same as in Konfigurasjon and Modeller.
-function LocalSections() {
-  const [config, { refetch }] = createResource(() => get<GlobalConfig>("/api/config"));
+function LocalSections(props: { acp?: boolean }) {
+  const [config, { refetch }] = createResource(() => !props.acp, () => get<GlobalConfig>("/api/config"));
   const saveActions = async (localActions: ProjectAction[]): Promise<boolean> => {
     try {
       const settings = await patch<typeof app.settings>("/api/settings", { localActions });
@@ -143,6 +145,7 @@ function LocalSections() {
   return (
     <>
       <Group title={t("Nye tråder")}>
+        <Show when={!props.acp}>
         <Row label={t("Modell")} text={t("Modellen og tenkeinnsatsen nye tråder starter med, når prosjektet ikke har egne valg.")}>
           <ModelEffortPicker
             model={app.settings.defaultModelId}
@@ -151,12 +154,13 @@ function LocalSections() {
             onEffort={(effort) => (effort ? save({ defaultReasoningEffort: effort }) : reset("defaultReasoningEffort"))}
           />
         </Row>
+        </Show>
         <Row label={t("Standard tillatelsesmodus")} text={t("Hva agenten får gjøre uten å spørre, i nye prosjekter og på Denne datamaskinen.")}>
           <Select<PermissionMode> label={t("Standard tillatelsesmodus")} value={app.settings.defaultPermissionMode} options={permissionOptions()} onChange={(defaultPermissionMode) => save({ defaultPermissionMode })} />
         </Row>
-        <Row label={t("Agenttilgang til nettleseren")} text={t("Om agenter kan bruke den delte nettleseren. Et prosjekt kan overstyre dette.")}>
+        <Show when={!props.acp}><Row label={t("Agenttilgang til nettleseren")} text={t("Om agenter kan bruke den delte nettleseren. Et prosjekt kan overstyre dette.")}>
           <Select<string> label={t("Agenttilgang til nettleseren")} value={browser()} options={[{ value: "allow", label: t("Tillat") }, { value: "block", label: t("Av") }]} onChange={(v) => save({ agentBrowserAccess: v === "allow" })} />
-        </Row>
+        </Row></Show>
       </Group>
       <Group title={t("Handlinger")}>
         <ActionsCard
@@ -169,7 +173,7 @@ function LocalSections() {
           onRun={(action) => runProjectAction(LOCAL_SCOPE, action)}
         />
       </Group>
-      <Group title={t("Instruksjoner")}>
+      <Show when={!props.acp}><Group title={t("Instruksjoner")}>
         <InstructionsEditor
           label={t("Globale instruksjoner")}
           text={t("AGENTS.md i appens konfigurasjonsmappe. Gjelder alle Kode-tråder; et prosjekts egne instruksjoner går foran.")}
@@ -186,7 +190,7 @@ function LocalSections() {
             }
           }}
         />
-      </Group>
+      </Group></Show>
       <Group title={t("Prosjektmapper")}>
         <Row label={t("Åpne en mappe")} text={t("En mappe på maskinen blir et Kode-prosjekt med egne valg, handlinger og instruksjoner.")} icon={IconFolder}>
           <button type="button" class="btn btn-small" onClick={() => setFolderPickerOpen(true)}>{t("Åpne mappe…")}</button>
@@ -196,13 +200,13 @@ function LocalSections() {
   );
 }
 
-function ProjectSections(props: { project: Project; onRemoved: () => void }) {
+function ProjectSections(props: { project: Project; acp?: boolean; onRemoved: () => void }) {
   // The project in the store follows every change from the server.
   const project = () => app.projects[props.project.id] ?? props.project;
   const [name, setName] = createSignal(props.project.name);
   const [picking, setPicking] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
-  const [config, { refetch }] = createResource(() => props.project.id, (id) => get<ProjectConfig>(`/api/projects/${id}/config`));
+  const [config, { refetch }] = createResource(() => !props.acp && props.project.id, (id) => get<ProjectConfig>(`/api/projects/${id}/config`));
   let fileInput!: HTMLInputElement;
 
   createEffect(on(() => project().name, (next) => setName(next), { defer: true }));
@@ -351,6 +355,7 @@ function ProjectSections(props: { project: Project; onRemoved: () => void }) {
       </Group>
 
       <Group title={t("Nye tråder")}>
+        <Show when={!props.acp}>
         <Row label={t("Modell")} text={t("Modellen og tenkeinnsatsen nye tråder i prosjektet starter med.")}>
           <ModelEffortPicker
             model={project().defaultModelId ?? null}
@@ -360,6 +365,7 @@ function ProjectSections(props: { project: Project; onRemoved: () => void }) {
             onEffort={(defaultReasoningEffort: ReasoningEffort | null) => void change({ defaultReasoningEffort })}
           />
         </Row>
+        </Show>
         <Row label={t("Arbeidsområde")} text={t("Hvor nye tråder i prosjektet starter. Nytt arbeidstre spør etter en gren og åpner en egen Git-mappe først.")}>
           <Segmented<WorkspaceMode>
             label={t("Arbeidsområde")}
@@ -371,14 +377,14 @@ function ProjectSections(props: { project: Project; onRemoved: () => void }) {
         <Row label={t("Tillatelsesmodus")} text={t("Hva agenten får gjøre uten å spørre i dette prosjektet.")}>
           <Select<PermissionMode> label={t("Tillatelsesmodus")} value={project().permissionMode} options={permissionOptions()} onChange={(permissionMode) => void change({ permissionMode })} />
         </Row>
-        <Row label={t("Agenttilgang til nettleseren")} text={t("Overstyrer den globale innstillingen for dette prosjektet.")}>
+        <Show when={!props.acp}><Row label={t("Agenttilgang til nettleseren")} text={t("Overstyrer den globale innstillingen for dette prosjektet.")}>
           <Select<string>
             label={t("Agenttilgang til nettleseren")}
             value={browserValue()}
             options={browserOptions()}
             onChange={(v) => void change({ agentBrowserAccess: v === "inherit" ? null : v === "allow" })}
           />
-        </Row>
+        </Row></Show>
       </Group>
 
       <Group title={t("Handlinger")}>
@@ -392,6 +398,14 @@ function ProjectSections(props: { project: Project; onRemoved: () => void }) {
           onRun={(action) => runProjectAction(props.project.id, action)}
         />
       </Group>
+
+      <Show when={props.acp}>
+        <Group title={t("Prosjektskript")}>
+          <Row label={t("Lagrede prosjektskript")} text={t("Administrer skript og godkjenning av kommandoer fra prosjektets filer.")}>
+            <button type="button" class="btn btn-small" aria-haspopup="dialog" onClick={() => openEditProject(props.project.id, "scripts")}>{t("Åpne prosjektskript")}</button>
+          </Row>
+        </Group>
+      </Show>
 
       <Group title={t("Utsjekkinger")}>
         <div class="setting projects-checkout" data-testid="project-checkout">
@@ -410,7 +424,7 @@ function ProjectSections(props: { project: Project; onRemoved: () => void }) {
         </div>
       </Group>
 
-      <Group title={t("Instruksjoner")}>
+      <Show when={!props.acp}><Group title={t("Instruksjoner")}>
         <InstructionsEditor
           label={t("Instruksjoner for prosjektet")}
           text={t("Gjelder bare dette prosjektet, og går foran de globale instruksjonene. Ligger i .agentic/AGENTS.md i prosjektmappen.")}
@@ -426,7 +440,7 @@ function ProjectSections(props: { project: Project; onRemoved: () => void }) {
             }
           }}
         />
-      </Group>
+      </Group></Show>
 
       <Group title={t("Faresone")}>
         <Row label={t("Fjern prosjektet")} text={t("Prosjektet og trådene fjernes fra appen. Mappen og filene på disken røres aldri.")}>
