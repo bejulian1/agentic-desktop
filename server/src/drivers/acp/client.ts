@@ -2,10 +2,11 @@ import { renderTranscript } from "../../agent/context.ts";
 import { RunRedaction } from "../../agent/redact.ts";
 import { JsonRpcError, JsonRpcStdioTransport, type JsonRpcStdioOptions } from "../../rpc/jsonrpc-stdio.ts";
 import type { DriverAuthState, DriverCapabilities, DriverModelInfo, PermissionMode } from "../../../../shared/protocol.ts";
-import type { DriverEventSink, DriverTurnRequest } from "../types.ts";
+import type { DriverEventSink, DriverToolFinish, DriverTurnRequest } from "../types.ts";
 import { AcpCallbacks, list, record, registerCallbacks } from "./callbacks.ts";
 import { applySessionConfig, configOption, configSelections, selections, sessionInfo, text, type AcpSession } from "./session-config.ts";
 import { AcpTerminals } from "./terminal.ts";
+import { agentTerminalHub } from "./terminal-hub.ts";
 import { applySessionUpdate, type AcpToolTrack } from "./updates.ts";
 import { reportAcpUsage } from "./usage.ts";
 
@@ -105,7 +106,72 @@ export class AcpClient {
     const callbackSignal = AbortSignal.any([signal, this.rpc.signal, finished.signal]);
     const terminalTools = new Map<string, string>();
     // ── [T15] terminal link ──
-    const terminals = new AcpTerminals(this.options.commandTimeoutMs);
+    const terminalOutput = new Map<string, {
+      redact: ReturnType<RunRedaction["stream"]>;
+      buffered: string;
+      exited: boolean;
+      timer?: NodeJS.Timeout;
+    }>();
+    const releasedUnlinked = new Set<string>();
+    const pendingToolFinishes = new Map<string, DriverToolFinish>();
+    const flushTerminal = (terminalId: string) => {
+      const output = terminalOutput.get(terminalId);
+      const toolCallId = terminalTools.get(terminalId);
+      if (!output || !toolCallId) return;
+      clearTimeout(output.timer);
+      output.timer = undefined;
+      const chunk = output.buffered;
+      output.buffered = "";
+      if (chunk) sink.onToolOutput(toolCallId, chunk);
+    };
+    const finishTool = (toolCallId: string) => {
+      const tool = pendingToolFinishes.get(toolCallId);
+      if (!tool) return;
+      for (const [terminalId, linkedToolId] of terminalTools) {
+        if (linkedToolId === toolCallId && !terminalOutput.get(terminalId)?.exited) return;
+      }
+      pendingToolFinishes.delete(toolCallId);
+      sink.onToolFinish(tool);
+    };
+    const terminals = new AcpTerminals(this.options.commandTimeoutMs, {
+      onCreate: (terminal) => {
+        agentTerminalHub.register(request.threadId, terminal, (value) => this.redaction.text(value), this.redaction.stream());
+        terminalOutput.set(terminal.metadata.id, { redact: this.redaction.stream(), buffered: "", exited: false });
+      },
+      onData: (terminalId, chunk) => {
+        const output = terminalOutput.get(terminalId);
+        if (!output) return;
+        const safe = output.redact(chunk);
+        if (!safe) return;
+        output.buffered += safe;
+        if (terminalTools.has(terminalId)) {
+          output.timer ??= setTimeout(() => flushTerminal(terminalId), 100).unref();
+        } else {
+          output.buffered = output.buffered.slice(-64 * 1024);
+        }
+      },
+      onExit: (terminalId) => {
+        const output = terminalOutput.get(terminalId);
+        if (!output) return;
+        output.buffered += output.redact("", true);
+        output.exited = true;
+        flushTerminal(terminalId);
+        const toolCallId = terminalTools.get(terminalId);
+        if (toolCallId) finishTool(toolCallId);
+      },
+      onRelease: (terminalId) => {
+        if (terminalTools.delete(terminalId)) {
+          terminalOutput.delete(terminalId);
+        } else if (terminalOutput.has(terminalId)) {
+          releasedUnlinked.add(terminalId);
+          if (releasedUnlinked.size > 10) {
+            const oldest = releasedUnlinked.values().next().value!;
+            releasedUnlinked.delete(oldest);
+            terminalOutput.delete(oldest);
+          }
+        }
+      },
+    });
     const callbacks = new AcpCallbacks({
       request, sink, signal: callbackSignal, permissionCap, dataDir: this.options.dataDir,
       scrub: this.options.scrub ?? { names: [], values: [] }, terminals,
@@ -113,17 +179,44 @@ export class AcpClient {
     signal.throwIfAborted();
     const activeTurn: PromptTurn = {
       session,
-      sink,
+      // The terminal listener runs after the normal tool update, so the tool card already exists.
+      sink: { ...sink, onToolFinish: (tool) => { pendingToolFinishes.set(tool.id, tool); } },
       signal: callbackSignal,
       callbacks,
       cwd: request.cwd,
       tools: new Map(),
       terminalTools,
       startedOutput: false,
-      linkTerminal: (terminalId, toolCallId) => { terminalTools.set(terminalId, toolCallId); },
+      linkTerminal: (terminalId, toolCallId) => {
+        if (!terminalOutput.has(terminalId) || terminalTools.has(terminalId)) return;
+        terminalTools.set(terminalId, toolCallId);
+        flushTerminal(terminalId);
+        if (releasedUnlinked.delete(terminalId)) {
+          terminalTools.delete(terminalId);
+          terminalOutput.delete(terminalId);
+        }
+      },
       markOutput: () => { activeTurn.startedOutput = true; },
     };
     this.active = activeTurn;
+    const offTerminalUpdates = this.rpc.onNotification("session/update", (params) => {
+      const { sessionId, update } = record(params);
+      if (callbackSignal.aborted || sessionId !== session.id) return;
+      const change = record(update);
+      if (change.sessionUpdate !== "tool_call" && change.sessionUpdate !== "tool_call_update") return;
+      const toolCallId = text(change.toolCallId);
+      const tool = toolCallId && activeTurn.tools.get(toolCallId);
+      if (!toolCallId || !tool || (tool.done && !pendingToolFinishes.has(toolCallId))) return;
+      for (const content of list(change.content)) {
+        const block = record(content);
+        if (block.type === "terminal" && typeof block.terminalId === "string") activeTurn.linkTerminal(block.terminalId, toolCallId);
+      }
+      finishTool(toolCallId);
+    });
+    finished.signal.addEventListener("abort", () => {
+      offTerminalUpdates();
+      for (const terminalId of terminalTools.keys()) flushTerminal(terminalId);
+    }, { once: true });
     const costBefore = session.costUsd;
     let cancelTimer: NodeJS.Timeout | undefined;
     const cancel = () => {
