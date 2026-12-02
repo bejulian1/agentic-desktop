@@ -1,0 +1,40 @@
+/* Scoped additions; shared settings controls retain the current theme and density tokens. */
+.acp-settings-page .setting-text,
+.acp-settings-page .setting-control { min-width: 0; }
+.acp-settings-page .setting-control { flex-wrap: wrap; }
+.acp-settings-page .segmented { flex-wrap: wrap; }
+.acp-settings-page .acp-settings-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.acp-settings-page .acp-settings-fieldset[disabled] { opacity: .6; }
+.acp-settings-range { display: flex; align-items: center; gap: var(--space-2); }
+.acp-settings-range input { min-width: 80px; max-width: 160px; accent-color: var(--accent); }
+.acp-settings-range output { min-width: 6ch; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.acp-settings-hostname { overflow-wrap: anywhere; }
+.acp-settings-page .acp-settings-sandbox { align-items: stretch; gap: var(--space-3); }
+.acp-settings-sandbox pre,
+.acp-settings-diagnostics pre {
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.acp-settings-sandbox .btn { align-self: flex-start; }
+.acp-settings-diagnostics { padding: var(--space-3) var(--space-4); }
+.acp-settings-diagnostics summary { cursor: pointer; color: var(--text-2); }
+.acp-settings-diagnostics[open] summary { margin-bottom: var(--space-3); }
+@media (max-width: 600px) {
+  .acp-settings-page .setting { flex-wrap: wrap; gap: var(--space-3); }
+  .acp-settings-page .setting-text { flex-basis: 100%; }
+  .acp-settings-page .setting-control { max-width: 100%; justify-content: flex-start; }
+}
