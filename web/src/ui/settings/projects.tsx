@@ -21,7 +21,8 @@ import { IconArchive, IconBranch, IconChevronDown, IconFolder, IconImage, IconIn
 import { ProjectGlyph } from "../ProjectGlyph";
 import { Select } from "../Select";
 import { Group, Page, reset, Row, save, Segmented, Toggle } from "./parts";
-import { ActionsCard, ChatIconDialog, InstructionsEditor, ModelEffortPicker, ProjectIconDialog } from "./project-parts";
+import { AcpProjectDefaultsPicker, ActionsCard, ChatIconDialog, FallbackModelPicker, InstructionsEditor, ModelEffortPicker, ProjectIconDialog } from "./project-parts";
+import { drivers } from "../../state/workspace-kind";
 import "../../styles/projects-settings.css";
 
 const UPLOAD_TYPES: Record<string, string> = { png: "image/png", svg: "image/svg+xml", ico: "image/x-icon", webp: "image/webp" };
@@ -360,6 +361,18 @@ function ProjectSections(props: { project: Project; onRemoved: () => void }) {
             onEffort={(defaultReasoningEffort: ReasoningEffort | null) => void change({ defaultReasoningEffort })}
           />
         </Row>
+        <Row label={t("Reservemodell")} text={t("Brukes automatisk én gang hvis hovedmodellen er midlertidig utilgjengelig eller treffer en grense.")}>
+          <FallbackModelPicker model={project().fallbackModelId ?? null} onModel={(fallbackModelId) => void change({ fallbackModelId })} testid="project-fallback-model" />
+        </Row>
+        <Show when={drivers().length > 0}>
+          <Row label={t("ACP-agent")} text={t("Agenten og modellen nye tråder i dette prosjektet starter med i ACP & Pi-arbeidsflaten.")}>
+            <AcpProjectDefaultsPicker
+              engine={project().defaultAcpEngineId ?? null}
+              model={project().defaultAcpModelId ?? null}
+              onChange={(defaultAcpEngineId, defaultAcpModelId) => void change({ defaultAcpEngineId, defaultAcpModelId })}
+            />
+          </Row>
+        </Show>
         <Row label={t("Arbeidsområde")} text={t("Hvor nye tråder i prosjektet starter. Nytt arbeidstre spør etter en gren og åpner en egen Git-mappe først.")}>
           <Segmented<WorkspaceMode>
             label={t("Arbeidsområde")}

@@ -5,34 +5,7 @@ import { app, modelDisplayName, modelFor } from "../state/app";
 import { IconCheck, IconCpu, IconSearch, IconSliders } from "./icons";
 import { driverStatus, drivers, driverUsable, setupStep } from "../state/workspace-kind";
 import { brandFromDriver, ProviderIcon, providerBrand } from "./ProviderIcon";
-
-const FAVORITES_KEY = "ad-favorite-models";
-
-function readFavorites(): string[] {
-  try {
-    const ids: unknown = JSON.parse(localStorage.getItem(FAVORITES_KEY) ?? "[]");
-    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-const [favorites, setFavorites] = createSignal<ReadonlySet<string>>(new Set(readFavorites()));
-window.addEventListener("storage", (event) => {
-  if (event.key === FAVORITES_KEY || event.key === null) setFavorites(new Set(readFavorites()));
-});
-
-function toggleFavorite(id: string): void {
-  const ids = new Set(favorites());
-  if (ids.has(id)) ids.delete(id);
-  else ids.add(id);
-  setFavorites(ids);
-  try {
-    localStorage.setItem(FAVORITES_KEY, JSON.stringify([...ids]));
-  } catch {
-    // The picker remains usable when storage is unavailable.
-  }
-}
+import { externalFavoriteKey as externalKey, favoriteModels as favorites, toggleFavoriteModel as toggleFavorite } from "../state/favorite-models";
 
 export function ModelMenu(props: {
   chosen: string | null;
@@ -229,8 +202,6 @@ export function AgentIcon(props: { driver?: DriverListing; engineId?: string; si
     {(value) => <ProviderIcon brand={value()} size={props.size ?? 16} decorative />}
   </Show>;
 }
-
-const externalKey = (driverId: string, modelId: string) => JSON.stringify(["external", driverId, modelId]);
 
 export function AcpModelMenu(props: {
   engineId?: string;

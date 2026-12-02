@@ -157,6 +157,9 @@ function Dialog(props: { project: Project; tab: ProjectTab }) {
   const [icon, setIcon] = createSignal<string | null>(props.project.icon);
   const [color, setColor] = createSignal<string | null>(props.project.color);
   const [model, setModel] = createSignal<string | null>(props.project.defaultModelId ?? null);
+  const [fallback, setFallback] = createSignal<string | null>(props.project.fallbackModelId ?? null);
+  const [acpEngine, setAcpEngine] = createSignal<string | null>(props.project.defaultAcpEngineId ?? null);
+  const [acpModel, setAcpModel] = createSignal<string | null>(props.project.defaultAcpModelId ?? null);
   const [permission, setPermission] = createSignal<PermissionMode>(props.project.permissionMode);
   const [browserAccess, setBrowserAccess] = createSignal<boolean | null>(props.project.agentBrowserAccess ?? null);
   const [instructions, setInstructions] = createSignal<string | null>(null); // null: unchanged
@@ -209,6 +212,11 @@ function Dialog(props: { project: Project; tab: ProjectTab }) {
       }
       const body: Partial<Project> = { name: name().trim(), icon: icon(), color: color() };
       if (!isAcpWorkspace() && model() !== (project().defaultModelId ?? null)) body.defaultModelId = model();
+      if (!isAcpWorkspace() && fallback() !== (project().fallbackModelId ?? null)) body.fallbackModelId = fallback();
+      if (isAcpWorkspace() && (acpEngine() !== (project().defaultAcpEngineId ?? null) || acpModel() !== (project().defaultAcpModelId ?? null))) {
+        body.defaultAcpEngineId = acpEngine();
+        body.defaultAcpModelId = acpModel();
+      }
       if (permission() !== project().permissionMode) body.permissionMode = permission();
       if (!isAcpWorkspace() && browserAccess() !== (project().agentBrowserAccess ?? null)) body.agentBrowserAccess = browserAccess();
       await patch(`/api/projects/${props.project.id}`, body);
@@ -294,6 +302,11 @@ function Dialog(props: { project: Project; tab: ProjectTab }) {
           <AgentTab
             model={model()}
             onModel={setModel}
+            fallback={fallback()}
+            onFallback={setFallback}
+            acpEngine={acpEngine()}
+            acpModel={acpModel()}
+            onAcp={(engine, chosen) => { setAcpEngine(engine); setAcpModel(chosen); }}
             permission={permission()}
             onPermission={setPermission}
             browserAccess={browserAccess()}

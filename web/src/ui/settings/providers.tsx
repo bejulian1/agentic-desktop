@@ -350,11 +350,30 @@ function DefaultModelRow(props: { active?: boolean; welcome?: boolean }) {
   );
 }
 
+// The model a Direct API turn retries on once when the chosen model fails with a limit or server
+// error before the answer has started. Empty: no fallback.
+function FallbackModelRow(props: { active?: boolean }) {
+  const options = () => [
+    { value: "", label: t("Ingen") },
+    ...app.providers.flatMap((provider) =>
+      app.models.filter((m) => m.providerId === provider.id && !MOCK_PROVIDER(provider)).map((m) => ({ value: m.id, label: `${m.name} (${provider.name})` })),
+    ),
+  ];
+  return (
+    <Row label={t("Reservemodell")} text={t("Brukes automatisk én gang hvis valgt modell feiler med grense- eller serverfeil før svaret har startet.")}>
+      <div data-testid="global-fallback-model">
+        <Choice active={props.active} label={t("Reservemodell")} value={app.settings.fallbackModelId ?? ""} options={options()} onChange={(id) => save({ fallbackModelId: id || null })} />
+      </div>
+    </Row>
+  );
+}
+
 function ModelDefaults(props: { active?: boolean }) {
   return (
     <>
       <Group title={t("Standard")}>
         <DefaultModelRow active={props.active} />
+        <FallbackModelRow active={props.active} />
       </Group>
       <Group title={t("Agenten")}>
         <Toggle label={t("Komprimering")} text={t("Når dette er på, kortes gamle verktøyresultater og bilder ned ved 80 % av kontekstvinduet, og eldre samtale oppsummeres ved behov. Av beholder historikken til leverandørens kontekstgrense; bruk /compact ved behov. Gjelder nye turer.")}

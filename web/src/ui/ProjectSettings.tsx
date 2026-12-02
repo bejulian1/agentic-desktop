@@ -4,10 +4,11 @@ import { Rich } from "./settings/parts";
 // no separate dialog any more; openProjectSettings opens Rediger prosjekt on the Agent tab.
 import { t } from "../lib/i18n";
 import { For, Show } from "solid-js";
-import type { PermissionMode, ProjectConfig } from "../../../shared/protocol";
+import { NO_FALLBACK_MODEL, type PermissionMode, type ProjectConfig } from "../../../shared/protocol";
 import { app } from "../state/app";
 import { isAcpWorkspace } from "../state/workspace-kind";
 import { Select } from "./Select";
+import { AcpProjectDefaultsPicker } from "./settings/project-parts";
 
 export { openProjectSettings } from "./dialog-state";
 
@@ -26,6 +27,11 @@ const PERMISSION_TEXT: Record<PermissionMode, string> = {
 export function AgentTab(props: {
   model: string | null;
   onModel: (id: string | null) => void;
+  fallback?: string | null;
+  onFallback?: (id: string | null) => void;
+  acpEngine?: string | null;
+  acpModel?: string | null;
+  onAcp?: (engine: string | null, model: string | null) => void;
   permission: PermissionMode;
   onPermission: (mode: PermissionMode) => void;
   browserAccess: boolean | null;
@@ -49,6 +55,23 @@ export function AgentTab(props: {
           options={[{ value: null, label: t("Appens standard") }, ...app.models.map((m) => ({ value: m.id as string | null, label: m.name }))]}
           onChange={props.onModel}
         />
+      </div></Show>
+      <Show when={!isAcpWorkspace() && props.onFallback}><div class="project-agent-row">
+        <div class="setting-text"><strong>{t("Reservemodell")}</strong><span class="muted">{t("Brukes automatisk én gang hvis hovedmodellen er midlertidig utilgjengelig eller treffer en grense.")}</span></div>
+        <Select<string | null>
+          label={t("Reservemodell")}
+          value={props.fallback ?? null}
+          options={[
+            { value: null, label: t("Appens standard") },
+            { value: NO_FALLBACK_MODEL, label: t("Ingen") },
+            ...app.models.map((m) => ({ value: m.id as string | null, label: m.name })),
+          ]}
+          onChange={(id) => props.onFallback?.(id)}
+        />
+      </div></Show>
+      <Show when={isAcpWorkspace() && props.onAcp}><div class="project-agent-row">
+        <div class="setting-text"><strong>{t("Standard ACP-agent")}</strong><span class="muted">{t("Agenten og modellen nye tråder i dette prosjektet starter med i ACP & Pi-arbeidsflaten.")}</span></div>
+        <AcpProjectDefaultsPicker engine={props.acpEngine ?? null} model={props.acpModel ?? null} onChange={(engine, model) => props.onAcp?.(engine, model)} />
       </div></Show>
       <div class="project-agent-row">
         <div class="setting-text"><strong>{t("Tillatelser")}</strong><span class="muted">{PERMISSION_TEXT[props.permission]}</span></div>
