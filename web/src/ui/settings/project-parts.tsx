@@ -3,8 +3,8 @@
 // choose an icon, and an instructions editor with Lagre.
 import { createEffect, createMemo, createSignal, For, onMount, Show, type JSX } from "solid-js";
 import {
-  ACTION_SHORTCUT, CHAT_PROJECT_ICONS, effortSteps, MAX_ACTION_COMMAND, MAX_ACTION_NAME, PROJECT_COLORS,
-  type ProjectAction, type ReasoningEffort,
+  ACTION_SHORTCUT, CHAT_PROJECT_ICONS, effortSteps, MAX_ACTION_COMMAND, MAX_ACTION_NAME, NO_FALLBACK_MODEL, PROJECT_COLORS,
+  type DriverListing, type ProjectAction, type ReasoningEffort,
 } from "../../../../shared/protocol";
 import { lookupMessage, t } from "../../lib/i18n";
 import { app, modelDisplayName, toast } from "../../state/app";
@@ -12,9 +12,13 @@ import { comboOf, displayKeys, keysFor, SHORTCUTS } from "../../state/shortcuts"
 import { ContextMenu, type MenuAnchor, type MenuEntry } from "../ContextMenu";
 import { ChatProjectGlyph } from "../ChatProjectGlyph";
 import { IconPicker } from "../EditProject";
-import { IconChevronDown, IconClose, IconGauge, IconPencil, IconPlay, IconPlus, IconTrash, IconWorktree } from "../icons";
+import { IconChevronDown, IconCircle, IconClose, IconGauge, IconPencil, IconPlay, IconPlus, IconTrash, IconWorktree } from "../icons";
+import { AgentIcon } from "../ModelMenu";
+import { driverFor, drivers, setupStep } from "../../state/workspace-kind";
 import { iconFor, ProjectGlyph } from "../ProjectGlyph";
 import { modelProvider, ProviderGlyph } from "../ProviderGlyph";
+// The chips are also used in Rediger prosjekt, which can open before Innstillinger → Prosjekter has loaded.
+import "../../styles/projects-settings.css";
 
 // Effort labels, the same words as the composer's effort button.
 export const effortLabel = (value: ReasoningEffort): string => ({
@@ -31,9 +35,11 @@ function stepsFor(modelId: string | null | undefined): ReasoningEffort[] {
 // A chip with a menu, like T3 Code's model and effort chips. label is the accessible name.
 function Chip(props: { label: string; testid?: string; icon: JSX.Element; text: string; entries: () => MenuEntry[] }) {
   const [anchor, setAnchor] = createSignal<MenuAnchor | null>(null);
+  let button!: HTMLButtonElement;
   return (
     <>
       <button
+        ref={button}
         type="button"
         class="btn btn-small select-button project-chip"
         data-testid={props.testid}
@@ -46,7 +52,7 @@ function Chip(props: { label: string; testid?: string; icon: JSX.Element; text: 
         <span class="select-value">{props.text}</span>
         <IconChevronDown size={13} />
       </button>
-      <Show when={anchor()}>{(a) => <ContextMenu anchor={a()} label={props.label} class="select-menu" onClose={() => setAnchor(null)} entries={props.entries()} />}</Show>
+      <Show when={anchor()}>{(a) => <ContextMenu anchor={a()} label={props.label} class="select-menu" mount={button.closest("dialog") ?? undefined} onClose={() => setAnchor(null)} entries={props.entries()} />}</Show>
     </>
   );
 }
@@ -86,6 +92,99 @@ export function ModelEffortPicker(props: {
           icon={<IconGauge size={14} />}
           text={props.effort ? effortLabel(props.effort) : props.inheritLabel ?? t("Modellens standard")}
           entries={effortEntries}
+        />
+      </Show>
+    </div>
+  );
+}
+
+/** The models a project can fall back to: never the demo model, like the app's own choice. One already chosen stays listed. */
+export const fallbackModelChoices = (chosen: string | null | undefined) =>
+  app.models.filter((m) => m.id === chosen || app.providers.find((p) => p.id === m.providerId)?.kind !== "mock");
+
+// The project's fallback model: the app's (null), none for this project (NO_FALLBACK_MODEL), or a model.
+export function FallbackModelPicker(props: { model: string | null | undefined; onModel: (id: string | null) => void; testid?: string }) {
+  const value = () => props.model ?? null;
+  const globalModel = () => app.models.find((m) => m.id === app.settings.fallbackModelId);
+  const glyph = (id: string | null | undefined, size = 15) => <ProviderGlyph family={modelProvider(id).family} size={size} />;
+  const none = (size = 14) => <IconCircle size={size} />;
+  const effective = () => value() === null ? globalModel() : app.models.find((m) => m.id === value());
+  const text = () => {
+    const chosen = value();
+    if (chosen === null) return t("Appens standard");
+    if (chosen === NO_FALLBACK_MODEL) return t("Ingen");
+    const model = app.models.find((m) => m.id === chosen);
+    return model ? modelDisplayName(model) : t("Ingen modell");
+  };
+  const entries = (): MenuEntry[] => [
+    {
+      label: t("Appens standard"),
+      hint: globalModel() ? modelDisplayName(globalModel()!) : t("Ingen"),
+      icon: (p) => globalModel() ? glyph(globalModel()!.id, p.size) : none(p.size),
+      chosen: value() === null,
+      run: () => value() !== null && props.onModel(null),
+    },
+    { label: t("Ingen"), icon: (p) => none(p.size), chosen: value() === NO_FALLBACK_MODEL, run: () => value() !== NO_FALLBACK_MODEL && props.onModel(NO_FALLBACK_MODEL) },
+    ...fallbackModelChoices(value()).map((m): MenuEntry => ({ label: modelDisplayName(m), icon: (p) => glyph(m.id, p.size), chosen: value() === m.id, run: () => value() !== m.id && props.onModel(m.id) })),
+  ];
+  return (
+    <div class="project-chips">
+      <Chip label={t("Reservemodell")} testid={props.testid} icon={effective() ? glyph(effective()!.id) : none()} text={text()} entries={entries} />
+    </div>
+  );
+}
+
+// Why an agent cannot start a thread yet, the same words as the composer's agent menu.
+const setupHint = (driver: DriverListing): string | undefined => {
+  switch (setupStep(driver)) {
+    case 1: return t("Ikke installert");
+    case 2: return t("Krever innlogging");
+    case 3: return t("Ikke aktivert");
+    default: return undefined;
+  }
+};
+
+// The agent (and its model) new ACP threads in the project start with. null: the last agent used.
+export function AcpProjectDefaultsPicker(props: {
+  engine: string | null | undefined;
+  model: string | null | undefined;
+  onChange: (engine: string | null, model: string | null) => void;
+}) {
+  const engine = () => props.engine ?? null;
+  const model = () => props.model ?? null;
+  const driver = () => driverFor(engine() ?? undefined);
+  const models = () => driver()?.availability?.models ?? [];
+  const engineEntries = (): MenuEntry[] => [
+    { label: t("Sist brukte agent"), chosen: engine() === null, run: () => engine() !== null && props.onChange(null, null) },
+    ...drivers().map((d): MenuEntry => ({
+      label: d.name,
+      hint: setupHint(d),
+      icon: (p) => <AgentIcon driver={d} engineId={d.id} size={p.size ?? 15} />,
+      chosen: engine() === d.id,
+      run: () => engine() !== d.id && props.onChange(d.id, null),
+    })),
+  ];
+  const modelEntries = (): MenuEntry[] => [
+    { label: t("Agentens standard"), chosen: model() === null, run: () => model() !== null && props.onChange(engine(), null) },
+    ...models().map((m): MenuEntry => ({ label: m.name, title: m.description, chosen: model() === m.id, run: () => model() !== m.id && props.onChange(engine(), m.id) })),
+  ];
+  const modelText = () => models().find((m) => m.id === model())?.name ?? model() ?? t("Agentens standard");
+  return (
+    <div class="project-chips">
+      <Chip
+        label={t("Standard ACP-agent")}
+        testid="project-acp-engine"
+        icon={<AgentIcon driver={driver()} engineId={engine() ?? undefined} size={15} />}
+        text={driver()?.name ?? engine() ?? t("Sist brukte agent")}
+        entries={engineEntries}
+      />
+      <Show when={engine() && models().length > 0}>
+        <Chip
+          label={t("Agentmodell")}
+          testid="project-acp-model"
+          icon={<AgentIcon driver={driver()} engineId={engine() ?? undefined} size={15} />}
+          text={modelText()}
+          entries={modelEntries}
         />
       </Show>
     </div>

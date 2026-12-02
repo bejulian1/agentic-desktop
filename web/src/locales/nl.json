@@ -5473,5 +5473,17 @@
   "Oppsett": "Instellen",
   "Sidepanelets visning": "Weergave van zijbalk",
   "Utsett i 2 timer": "2 uur uitstellen",
-  "Åpne 3-trinns oppsett": "3-stappeninstallatie openen"
+  "Åpne 3-trinns oppsett": "3-stappeninstallatie openen",
+  "ACP-agent": "ACP-agent",
+  "Agenten og modellen nye tråder i dette prosjektet starter med i ACP & Pi-arbeidsflaten.": "De agent en het model waarmee nieuwe threads in dit project starten in de ACP & Pi-werkruimte.",
+  "Agentens standard": "Standaard van agent",
+  "Agentmodell": "Agentmodel",
+  "Brukes automatisk én gang hvis hovedmodellen er midlertidig utilgjengelig eller treffer en grense.": "Wordt automatisch één keer gebruikt als het hoofdmodel tijdelijk niet beschikbaar is of een limiet bereikt.",
+  "Brukes automatisk én gang hvis valgt modell feiler med grense- eller serverfeil før svaret har startet.": "Wordt automatisch één keer gebruikt als het gekozen model faalt met een limiet- of serverfout voordat het antwoord begint.",
+  "Fant ikke reservemodellen": "Reservemodel niet gevonden",
+  "Favorittmodeller": "Favoriete modellen",
+  "Reservemodell": "Reservemodel",
+  "Sist brukte agent": "Laatst gebruikte agent",
+  "Standard ACP-agent": "Standaard ACP-agent",
+  "Ugyldig modell for agenten": "Ongeldig model voor de agent"
 }

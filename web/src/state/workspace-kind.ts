@@ -1,9 +1,10 @@
 import { createMemo, createSignal } from "solid-js";
-import type { DriverAvailability, DriverListing, DriverSetupStage, DriverSetupStep, Settings, Thread, WorkspaceKind } from "../../../shared/protocol";
+import type { DriverAvailability, DriverListing, DriverSetupStage, DriverSetupStep, Project, Settings, Thread, WorkspaceKind } from "../../../shared/protocol";
 import { get, patch, post } from "../lib/api";
 import { t } from "../lib/i18n";
 import { on, onOpen } from "../lib/socket";
 import { app, mode, setApp, setMode, setSettingsOpen } from "./app";
+import { projectExternalDefault, type ExternalSelection } from "./acp-project-defaults";
 import { closeWelcome, openWelcome, welcomeView } from "./welcome";
 
 export const workspaceKind = (): WorkspaceKind => app.settings.workspaceKind ?? "api";
@@ -114,6 +115,38 @@ export const preferredExternal = createMemo(() => {
   const first = readyDrivers()[0];
   return first ? { engineId: first.id, modelId: null } : undefined;
 });
+
+/** A new ACP thread in this project: the project's own agent and model when usable, else preferredExternal(). */
+export const preferredExternalForProject = (project?: Pick<Project, "defaultAcpEngineId" | "defaultAcpModelId"> | null): ExternalSelection | undefined =>
+  projectExternalDefault(project, readyDrivers(), preferredExternal());
+
+// What the user picked by hand for a draft pane, and for which project. A pick for another project
+// is ignored, so switching the draft's project brings that project's own default back.
+const [draftPicks, setDraftPicks] = createSignal<ReadonlyMap<string, ExternalSelection & { projectId: string | null }>>(new Map());
+
+/** The user chose an agent or model for this draft (the hero's agent chips or the model menu). */
+export function selectDraftExternal(paneKey: string, projectId: string | null | undefined, selection: ExternalSelection): void {
+  selectExternal(selection);
+  setDraftPicks((picks) => new Map(picks).set(paneKey, { ...selection, projectId: projectId ?? null }));
+}
+
+export function clearDraftExternal(paneKey: string): void {
+  if (!draftPicks().has(paneKey)) return;
+  setDraftPicks((picks) => {
+    const next = new Map(picks);
+    next.delete(paneKey);
+    return next;
+  });
+}
+
+/** The agent and model a draft pane starts with: the user's pick for this project, else the project default. */
+export function draftExternalFor(paneKey: string, project?: Pick<Project, "id" | "defaultAcpEngineId" | "defaultAcpModelId"> | null): ExternalSelection | undefined {
+  const pick = draftPicks().get(paneKey);
+  if (pick && pick.projectId === (project?.id ?? null) && readyDrivers().some((driver) => driver.id === pick.engineId)) {
+    return { engineId: pick.engineId, modelId: pick.modelId };
+  }
+  return preferredExternalForProject(project);
+}
 
 export function externalModelLabel(engineId: string | undefined, modelId: string | null): string {
   const driver = driverFor(engineId);

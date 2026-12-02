@@ -1,0 +1,45 @@
+/* The composer's favourite bar: one quiet row of starred models between the text and the foot.
+   It never wraps; more chips than fit scroll sideways, so the composer keeps its height. */
+.composer-favorites {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  margin: 0 0 var(--space-1) -2px;
+  padding: 1px 2px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.composer-favorites::-webkit-scrollbar { display: none; }
+/* Romslig: the first chip starts where the text does. */
+.composer.composer-large .composer-favorites { margin: 2px 0 var(--space-1) -2px; }
+/* More chips behind an edge: that edge fades out (28px, EDGE in ComposerFavorites.tsx). */
+.composer-favorites[data-more="end"] { mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
+.composer-favorites[data-more="start"] { mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent); }
+.composer-favorites[data-more="both"] { mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
+
+.composer-favorite {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  height: 26px;
+  padding: 0 10px 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  transition: background-color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
+}
+.composer-favorite > .provider-glyph, .composer-favorite > .provider-icon, .composer-favorite > .icon { flex: none; }
+.composer-favorite-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.composer-favorite:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.composer-favorite[data-active="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+.composer-favorite:disabled { opacity: .55; cursor: not-allowed; }
+.composer-favorite:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }

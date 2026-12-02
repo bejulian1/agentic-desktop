@@ -391,6 +391,10 @@ export class Store {
     add("projects", "actions", "TEXT");
     add("projects", "scripts_json", "TEXT DEFAULT NULL");
     add("projects", "scripts_trust_hash", "TEXT DEFAULT NULL");
+    // Wave 4: a fallback Direct API model and the default external agent for new threads.
+    add("projects", "fallback_model_id", "TEXT");
+    add("projects", "default_acp_engine_id", "TEXT");
+    add("projects", "default_acp_model_id", "TEXT");
     add("threads", "pinned", "INTEGER NOT NULL DEFAULT 0");
     add("threads", "snoozed_until", "INTEGER");
     add("threads", "linked_pr", "TEXT");
@@ -494,6 +498,8 @@ export class Store {
   settings(): Settings {
     const settings = this.storedSettings();
     if (settings.promptAutocompleteModelId && !this.model(settings.promptAutocompleteModelId)) settings.promptAutocompleteModelId = null;
+    // A fallback model that was deleted falls back to nothing.
+    settings.fallbackModelId = typeof settings.fallbackModelId === "string" && this.model(settings.fallbackModelId) ? settings.fallbackModelId : null;
     // The demo model is preselected until another model is set up.
     if (!settings.defaultModelId || !this.model(settings.defaultModelId)) {
       const other = this.models().find((m) => m.id !== MOCK_MODEL_ID);
@@ -526,6 +532,9 @@ export class Store {
     color: row.color ?? null,
     icon: row.icon ?? null,
     defaultModelId: row.default_model_id ?? null,
+    fallbackModelId: row.fallback_model_id ?? null,
+    defaultAcpEngineId: row.default_acp_engine_id ?? null,
+    defaultAcpModelId: row.default_acp_model_id ?? null,
     pinned: row.pinned === 1,
     agentBrowserAccess: row.agent_browser_access === null || row.agent_browser_access === undefined ? null : row.agent_browser_access === 1,
     archived: row.archived === 1,
@@ -560,7 +569,10 @@ export class Store {
     return this.project(id)!;
   }
 
-  updateProject(id: string, patch: { name?: string; permissionMode?: PermissionMode; color?: string | null; icon?: string | null; defaultModelId?: string | null; path?: string; pinned?: boolean; agentBrowserAccess?: boolean | null; archived?: boolean; defaultReasoningEffort?: ReasoningEffort | null; defaultWorkspaceMode?: WorkspaceMode; actions?: ProjectAction[] }): void {
+  updateProject(id: string, patch: { name?: string; permissionMode?: PermissionMode; color?: string | null; icon?: string | null; defaultModelId?: string | null; path?: string; pinned?: boolean; agentBrowserAccess?: boolean | null; archived?: boolean; defaultReasoningEffort?: ReasoningEffort | null; defaultWorkspaceMode?: WorkspaceMode; actions?: ProjectAction[]; fallbackModelId?: string | null; defaultAcpEngineId?: string | null; defaultAcpModelId?: string | null }): void {
+    if (patch.fallbackModelId !== undefined) this.q("UPDATE projects SET fallback_model_id = ? WHERE id = ?").run(patch.fallbackModelId, id);
+    if (patch.defaultAcpEngineId !== undefined) this.q("UPDATE projects SET default_acp_engine_id = ? WHERE id = ?").run(patch.defaultAcpEngineId, id);
+    if (patch.defaultAcpModelId !== undefined) this.q("UPDATE projects SET default_acp_model_id = ? WHERE id = ?").run(patch.defaultAcpModelId, id);
     if (patch.archived !== undefined) this.q("UPDATE projects SET archived = ? WHERE id = ?").run(patch.archived ? 1 : 0, id);
     if (patch.defaultReasoningEffort !== undefined) this.q("UPDATE projects SET default_reasoning_effort = ? WHERE id = ?").run(patch.defaultReasoningEffort, id);
     if (patch.defaultWorkspaceMode !== undefined) this.q("UPDATE projects SET default_workspace_mode = ? WHERE id = ?").run(patch.defaultWorkspaceMode, id);
@@ -1487,7 +1499,11 @@ export class Store {
   }
 
   deleteProvider(id: string): void {
-    this.q("DELETE FROM providers WHERE id = ?").run(id);
+    this.transaction(() => {
+      // Its models go with it (ON DELETE CASCADE), so no project may keep one as its fallback.
+      this.q("UPDATE projects SET fallback_model_id = NULL WHERE fallback_model_id IN (SELECT id FROM models WHERE provider_id = ?)").run(id);
+      this.q("DELETE FROM providers WHERE id = ?").run(id);
+    });
   }
 
   private toModel = (row: any): ModelConfig => {
@@ -1531,7 +1547,15 @@ export class Store {
   }
 
   deleteModel(id: string): void {
-    this.q("DELETE FROM models WHERE id = ?").run(id);
+    this.transaction(() => {
+      this.q("UPDATE projects SET fallback_model_id = NULL WHERE fallback_model_id = ?").run(id);
+      this.q("DELETE FROM models WHERE id = ?").run(id);
+    });
+  }
+
+  /** The model that actually answered a run, when it differs from the one it started with (fallback). */
+  setRunModel(runId: string, modelId: string): void {
+    this.q("UPDATE runs SET model_id = ? WHERE id = ?").run(modelId, runId);
   }
 
   // Each usage event holds the thread's running total, so the difference to the previous one is

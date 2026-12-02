@@ -390,6 +390,11 @@ class Folder {
     switch (event.type) {
       case "model.changed": {
         const row: ModelChangeRow = { ...base(`model-change-${++this.modelChanges}-${at}`), kind: "model-change", from: event.from, to: event.to };
+        if (event.fallback) {
+          this.add(row);
+          if (event.runId) this.activeModel = { runId: event.runId, model: event.to };
+          return;
+        }
         if (this.activity?.running) {
           // A selector change affects the next run. Keep the current answer uninterrupted and
           // place the change below it when it finishes, including while replaying old events.

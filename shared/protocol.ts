@@ -81,6 +81,9 @@ export interface DrawerTerminal {
   exited: boolean;
 }
 
+/** Project.fallbackModelId: no fallback model for this project, even when Settings names one. */
+export const NO_FALLBACK_MODEL = "none";
+
 export interface Project {
   id: string;
   name: string;
@@ -91,6 +94,9 @@ export interface Project {
   color: string | null; // id from PROJECT_COLORS
   icon: string | null; // id from PROJECT_ICONS, or emoji:…, mono:… or file:… (see isProjectIcon)
   defaultModelId: string | null; // for new threads in the project
+  fallbackModelId?: string | null; // null/undefined = inherit global, "none" = disabled for project, else model id
+  defaultAcpEngineId?: string | null; // default external ACP/Pi driver id for new ACP threads in this project
+  defaultAcpModelId?: string | null; // default model id for defaultAcpEngineId in this project
   pinned: boolean; // shown under Festede prosjekter in the sidebar
   agentBrowserAccess?: boolean | null; // null/unset follows Settings.agentBrowserAccess
   folderMissing?: boolean; // round 9: the folder is gone or moved; set only when true, checked on every read
@@ -635,6 +641,7 @@ export interface Settings {
   promptAutocomplete?: boolean; // opt-in model-backed prompt suggestions, default off
   theme: ThemeSetting;
   defaultModelId: string | null;
+  fallbackModelId?: string | null; // global fallback Direct API model when primary fails with retryable error
   defaultPermissionMode: PermissionMode;
   autoOpenAgentThreads: boolean; // open threads made by an agent in a new pane
   autoCompact?: boolean; // shorten old context automatically, default true; manual /compact is always available
@@ -1206,7 +1213,7 @@ export type ThreadEvent =
   // position: the message was moved to this place in the queue (from 0); left out, it keeps its place.
   | { type: "user.queued"; messageId: string; text: string; from?: ThreadRef; attachments?: Attachment[]; steer?: boolean; editable?: boolean; steerable?: boolean; position?: number }
   | { type: "run.started"; runId: string; modelId: string; model?: AnswerModel }
-  | { type: "model.changed"; from: AnswerModel; to: AnswerModel }
+  | { type: "model.changed"; from: AnswerModel; to: AnswerModel; fallback?: boolean; runId?: string }
   | { type: "text.delta"; runId: string; messageId: string; text: string }
   | { type: "history.answer"; messageId: string; text: string; note?: import("./history-import.ts").ImportedToolNote }
   | { type: "thinking.delta"; runId: string; blockId: string; text: string }

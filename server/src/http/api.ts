@@ -48,7 +48,7 @@ import type {
 } from "../../../shared/protocol.ts";
 import { ACP_LAYOUT_PREFIX, AUTO_SETTLE_HOURS, cleanProjectActions, CODE_FONTS, UI_FONTS, WORKSPACE_MODES, type ProjectAction } from "../../../shared/protocol.ts";
 import { CHAT_WIDTHS, UI_CONTRASTS, BROWSER_ZOOMS, modelContextOf, chatToolsOf, DEFAULT_CHAT_TOOLS, ARTIFACT_LANGS, MAX_ARTIFACT_HTML, chatPersonalityId, PERSONALITIES, PROJECT_COLORS, THEME_PRESETS, TOPBAR_LAYOUTS, COMPOSER_STYLES, isAppIcon, isProjectIcon, isMaxStepsPerTurn, MIN_STEPS_PER_TURN, MAX_STEPS_PER_TURN, threadNotificationsOf, type ProjectConfig } from "../../../shared/protocol.ts";
-import { DEFAULT_LOCAL_CONTEXT_WINDOW, LOCAL_MODEL_CONTEXT_OPTIONS, type AllowRule } from "../../../shared/protocol.ts";
+import { DEFAULT_LOCAL_CONTEXT_WINDOW, LOCAL_MODEL_CONTEXT_OPTIONS, NO_FALLBACK_MODEL, type AllowRule } from "../../../shared/protocol.ts";
 import { parseLocalRule, readLocalRules, ruleLabel, writeLocalRules } from "../agent/permissions.ts";
 import { navRoutes } from "./nav-routes.ts";
 import { harnessRoutes } from "./harness-routes.ts";
@@ -557,6 +557,36 @@ export class Api {
       if (body.archived !== undefined && typeof body.archived !== "boolean") throw new HttpError(400, "archived må være sann eller usann");
       if (body.defaultReasoningEffort !== undefined && body.defaultReasoningEffort !== null && !EFFORTS.includes(body.defaultReasoningEffort)) throw new HttpError(400, "Ugyldig tenkeinnsats");
       if (body.defaultWorkspaceMode !== undefined && !WORKSPACE_MODES.includes(body.defaultWorkspaceMode)) throw new HttpError(400, "Ugyldig arbeidsområde");
+      // Wave 4: the project's fallback model ("none" turns the app's off here) and its default agent.
+      let fallbackModelId: string | null | undefined;
+      if (body.fallbackModelId !== undefined) {
+        if (body.fallbackModelId === null || body.fallbackModelId === "") fallbackModelId = null;
+        else if (body.fallbackModelId === NO_FALLBACK_MODEL) fallbackModelId = NO_FALLBACK_MODEL;
+        else if (typeof body.fallbackModelId === "string" && store.model(body.fallbackModelId)) fallbackModelId = body.fallbackModelId;
+        else throw new HttpError(400, "Fant ikke reservemodellen");
+      }
+      let defaultAcpEngineId: string | null | undefined;
+      if (body.defaultAcpEngineId !== undefined) {
+        if (body.defaultAcpEngineId === null || body.defaultAcpEngineId === "") defaultAcpEngineId = null;
+        else {
+          const engineId = typeof body.defaultAcpEngineId === "string" ? body.defaultAcpEngineId.trim() : "";
+          const driver = engineId && engineId.length <= 100 ? this.deps.drivers?.get(engineId) : undefined;
+          if (!engineId || engineId.length > 100 || (this.deps.drivers && (!driver || driver.kind === "direct"))) throw new HttpError(400, "Fant ikke agenten");
+          defaultAcpEngineId = engineId;
+        }
+      }
+      let defaultAcpModelId: string | null | undefined;
+      if (body.defaultAcpModelId !== undefined) {
+        if (body.defaultAcpModelId === null || body.defaultAcpModelId === "") defaultAcpModelId = null;
+        else {
+          const modelId = typeof body.defaultAcpModelId === "string" ? body.defaultAcpModelId.trim() : "";
+          if (!modelId || modelId.length > 200) throw new HttpError(400, "Ugyldig modell for agenten");
+          defaultAcpModelId = modelId;
+        }
+      } else if (defaultAcpEngineId !== undefined && defaultAcpEngineId !== (current.defaultAcpEngineId ?? null)) {
+        // Another agent, or none: the old agent's model would not belong to it.
+        defaultAcpModelId = null;
+      }
       let actions: ProjectAction[] | undefined;
       if (body.actions !== undefined) {
         const cleaned = cleanProjectActions(body.actions);
@@ -588,6 +618,9 @@ export class Api {
         defaultReasoningEffort: body.defaultReasoningEffort,
         defaultWorkspaceMode: body.defaultWorkspaceMode,
         actions,
+        fallbackModelId,
+        defaultAcpEngineId,
+        defaultAcpModelId,
       });
       if (newPath) {
         await this.changeProjectFolder(params.id, () => {
@@ -870,7 +903,8 @@ export class Api {
       const folder = this.deps.config.effective(project);
       const modelId = engineId === "direct"
         ? body.modelId ?? project?.defaultModelId ?? this.findModel(folder.model) ?? null
-        : body.modelId ?? null;
+        // Wave 4: a new thread on the project's default agent starts with that agent's default model.
+        : body.modelId ?? (body.engineId === engineId && project?.defaultAcpEngineId === engineId && project.defaultAcpModelId ? project.defaultAcpModelId : null);
       // A side chat: a new thread in the same project that links back to the one it came from.
       if (side && (side.projectId !== projectId || side.mode !== mode || (chatProjectId && side.chatProjectId !== chatProjectId))) throw new HttpError(400, "En sidechat hører til samme prosjekt og modus");
       const thread = side
@@ -1227,6 +1261,12 @@ export class Api {
       if (body.defaultModelId !== undefined) {
         if (!store.model(body.defaultModelId)) throw new HttpError(400, "Fant ikke modellen");
         patch.defaultModelId = body.defaultModelId;
+      }
+      // Wave 4: the Direct API model tried once when the thread's model fails before it answers.
+      if (body.fallbackModelId !== undefined) {
+        if (body.fallbackModelId === null || body.fallbackModelId === "") patch.fallbackModelId = null;
+        else if (typeof body.fallbackModelId === "string" && store.model(body.fallbackModelId)) patch.fallbackModelId = body.fallbackModelId;
+        else throw new HttpError(400, "Fant ikke reservemodellen");
       }
       if (body.autoOpenAgentThreads !== undefined) patch.autoOpenAgentThreads = body.autoOpenAgentThreads === true;
       if (body.memories !== undefined) patch.memories = body.memories === true;

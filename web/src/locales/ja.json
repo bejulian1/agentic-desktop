@@ -5473,5 +5473,17 @@
   "Oppsett": "セットアップ",
   "Sidepanelets visning": "サイドバーの表示",
   "Utsett i 2 timer": "2時間スヌーズ",
-  "Åpne 3-trinns oppsett": "3ステップ設定を開く"
+  "Åpne 3-trinns oppsett": "3ステップ設定を開く",
+  "ACP-agent": "ACP エージェント",
+  "Agenten og modellen nye tråder i dette prosjektet starter med i ACP & Pi-arbeidsflaten.": "ACP & Pi ワークスペースでこのプロジェクトの新しいスレッドが開始するエージェントとモデル。",
+  "Agentens standard": "エージェントの既定",
+  "Agentmodell": "エージェントモデル",
+  "Brukes automatisk én gang hvis hovedmodellen er midlertidig utilgjengelig eller treffer en grense.": "メインモデルが一時的に利用できないか上限に達した場合に、自動で1回使用されます。",
+  "Brukes automatisk én gang hvis valgt modell feiler med grense- eller serverfeil før svaret har startet.": "選択したモデルが応答開始前に上限エラーやサーバーエラーで失敗した場合に、自動で1回使用されます。",
+  "Fant ikke reservemodellen": "フォールバックモデルが見つかりません",
+  "Favorittmodeller": "お気に入りモデル",
+  "Reservemodell": "フォールバックモデル",
+  "Sist brukte agent": "最後に使ったエージェント",
+  "Standard ACP-agent": "既定の ACP エージェント",
+  "Ugyldig modell for agenten": "エージェントに対して無効なモデルです"
 }

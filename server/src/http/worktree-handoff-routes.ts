@@ -27,6 +27,8 @@ export function handoffWorktreeRoute(route: Route, deps: ApiDeps, git: GitWorksp
         color: current.color, icon: current.icon?.startsWith("file:") ? null : current.icon,
         actions: current.actions, defaultModelId: current.defaultModelId,
         defaultReasoningEffort: current.defaultReasoningEffort, agentBrowserAccess: current.agentBrowserAccess,
+        fallbackModelId: current.fallbackModelId ?? null, defaultAcpEngineId: current.defaultAcpEngineId ?? null,
+        defaultAcpModelId: current.defaultAcpModelId ?? null,
       });
       const created = projectScripts.copyToWorktree(current, store.project(target.id)!);
       store.moveCodeThread(thread.id, target.id);
