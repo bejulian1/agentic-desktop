@@ -264,7 +264,7 @@ test("ACP answers a permission request sent after cancellation with the cancelle
   assert.deepEqual(traceOf(trace).find(({ method }) => method === "late-permission")?.params, { outcome: { outcome: "cancelled" } });
 });
 
-test("ACP warm pool separates workspaces, serializes turns within one workspace, and evicts when idle", async (t) => {
+test("ACP warm pool separates threads and their workspaces, and evicts when idle", async (t) => {
   const temp = tempDir(t);
   const other = path.join(temp, "other");
   mkdirSync(other);
@@ -292,8 +292,10 @@ test("ACP warm pool separates workspaces, serializes turns within one workspace,
   ]);
   const updates = traceOf(trace);
   const roots = updates.filter(({ method }) => method === "session/new");
-  assert.equal(new Set(roots.filter(({ params }) => params.cwd === temp).map(({ pid }) => pid)).size, 1);
-  assert.equal(updates.filter(({ method }) => method === "initialize").length, 2);
+  assert.equal(new Set(roots.filter(({ params }) => params.cwd === temp).map(({ pid }) => pid)).size, 2);
+  assert.equal(roots.filter(({ params }) => params.cwd === other).length, 1);
+  assert.equal(new Set(roots.map(({ pid }) => pid)).size, 3);
+  assert.equal(updates.filter(({ method }) => method === "initialize").length, 3);
   await until(() => roots.every(({ pid }) => !alive(pid)), "idle adapter eviction");
 });
 

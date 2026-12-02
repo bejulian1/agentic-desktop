@@ -1,13 +1,16 @@
+import { createHash } from "node:crypto";
 import { constants, realpathSync } from "node:fs";
 import { access, mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { sourceText } from "../../../../shared/i18n.ts";
 import type { CustomAcpAgentConfig, DriverAvailability, DriverCapabilities, PermissionMode } from "../../../../shared/protocol.ts";
 import type { EnvScrub } from "../../env.ts";
-import { sanitizedChildEnv } from "../../rpc/jsonrpc-stdio.ts";
+import { sanitizedChildEnv, type StdioProcessOptions } from "../../rpc/jsonrpc-stdio.ts";
 import { managedHarnessFile } from "../../updates/npm-harness.ts";
 import type { AgentDriver, DriverEventSink, DriverTurnRequest, DriverVerification } from "../types.ts";
 import { AcpClient, type AcpMcpServer, type AcpPeerInfo } from "./client.ts";
+import { AcpSessionPool, type Runtime, type RuntimeKey } from "./session-pool.ts";
 
 const DEFAULT_IDLE_TTL_MS = 10 * 60 * 1000;
 
@@ -29,6 +32,7 @@ export interface AcpDriverOptions {
   dataDir: string;
   commandTimeoutMs: number;
   idleTtlMs?: number;
+  maxLive?: number;
   scrub(): EnvScrub;
   permissionCap?(threadId: string): PermissionMode | null;
   mcpServers?(request: DriverTurnRequest, cap: PermissionMode | null): Promise<AcpMcpServer[]>;
@@ -37,16 +41,11 @@ export interface AcpDriverOptions {
   harnessHome?: string;
 }
 
-interface Workspace {
-  client?: AcpClient;
-  pending: number;
-  tail: Promise<void>;
-  idle?: NodeJS.Timeout;
-}
-
 interface Run {
   controller: AbortController;
+  sink: DriverEventSink;
   work: Promise<void>;
+  process?: Pick<StdioProcessOptions, "command" | "args" | "env" | "scrub">;
 }
 
 export async function findExecutable(command: string, searchPath: string | undefined, signal?: AbortSignal): Promise<string | undefined> {
@@ -65,21 +64,6 @@ export async function findExecutable(command: string, searchPath: string | undef
   }
 }
 
-async function waitFor(pending: Promise<void>, signal: AbortSignal): Promise<void> {
-  signal.throwIfAborted();
-  let abort!: () => void;
-  const interrupted = new Promise<never>((_resolve, reject) => {
-    abort = () => reject(signal.reason);
-    signal.addEventListener("abort", abort, { once: true });
-  });
-  try {
-    await Promise.race([pending, interrupted]);
-    signal.throwIfAborted();
-  } finally {
-    signal.removeEventListener("abort", abort);
-  }
-}
-
 export class AcpAgentDriver implements AgentDriver {
   readonly kind = "acp" as const;
   readonly capabilities: DriverCapabilities = {
@@ -87,9 +71,8 @@ export class AcpAgentDriver implements AgentDriver {
     resumeSession: false, mcpForwarding: true, multiModel: false,
   };
 
-  private readonly workspaces = new Map<string, Workspace>();
+  private readonly pool: AcpSessionPool;
   private readonly runs = new Map<string, Run>();
-  private readonly retiring = new Map<string, Promise<void>>();
   private readonly lifetime = new AbortController();
   private readonly adapter: AcpAdapter;
   private readonly options: AcpDriverOptions;
@@ -100,6 +83,13 @@ export class AcpAgentDriver implements AgentDriver {
   constructor(adapter: AcpAdapter, options: AcpDriverOptions) {
     this.adapter = adapter;
     this.options = options;
+    this.pool = new AcpSessionPool({
+      maxLive: options.maxLive ?? 6,
+      idleMs: () => options.idleTtlMs ?? DEFAULT_IDLE_TTL_MS,
+      spawn: (key, signal) => this.spawn(key, signal),
+      onWait: (threadId, live) => this.runs.get(threadId)?.sink.onNotice?.(
+        sourceText(`Venter på en ledig agentprosess (${live} i bruk)…`)),
+    });
   }
 
   get id(): string { return this.adapter.id; }
@@ -130,66 +120,71 @@ export class AcpAgentDriver implements AgentDriver {
     this.lifetime.signal.throwIfAborted();
     if (this.runs.has(request.threadId)) throw new Error("This ACP thread already has a pending turn");
     const cwd = realpathSync(request.cwd);
-    const workspace = this.workspaces.get(cwd) ?? { pending: 0, tail: this.retiring.get(cwd) ?? Promise.resolve() };
-    this.workspaces.set(cwd, workspace);
-    clearTimeout(workspace.idle);
-    workspace.pending++;
-
-    const prior = workspace.tail;
-    let release!: () => void;
-    const done = new Promise<void>((resolve) => { release = resolve; });
-    workspace.tail = prior.then(() => done);
     const controller = new AbortController();
     const signal = AbortSignal.any([runSignal, controller.signal, this.lifetime.signal]);
-    const work = (async () => {
-      try {
-        await waitFor(prior, signal);
-        await this.run(workspace, { ...request, cwd }, sink, signal);
-      } finally {
-        release();
-        this.runs.delete(request.threadId);
-        workspace.pending--;
-        if (!workspace.pending && this.workspaces.get(cwd) === workspace) {
-          workspace.idle = setTimeout(() => void this.retire(cwd, workspace).catch(() => undefined),
-            this.options.idleTtlMs ?? DEFAULT_IDLE_TTL_MS).unref();
-        }
-      }
-    })();
-    this.runs.set(request.threadId, { controller, work });
-    await work;
+    const run: Run = {
+      controller, sink,
+      work: Promise.resolve().then(() => this.run(run, { ...request, cwd }, signal))
+        .finally(() => this.runs.delete(request.threadId)),
+    };
+    this.runs.set(request.threadId, run);
+    await run.work;
     return {};
   }
 
-  private async run(workspace: Workspace, request: DriverTurnRequest, sink: DriverEventSink, signal: AbortSignal): Promise<void> {
-    let client = workspace.client;
+  private async run(run: Run, request: DriverTurnRequest, signal: AbortSignal): Promise<void> {
+    const { sink } = run;
+    const { threadId, cwd } = request;
+    let runtime: Runtime | undefined;
+    let healthy = false;
     try {
-      if (!client || client.signal.aborted) {
-        await client?.close();
-        signal.throwIfAborted();
-        const scrub = this.options.scrub();
-        const env = sanitizedChildEnv(this.adapter.env, scrub);
-        const command = (await this.resolveCommand(env, signal))?.file;
-        if (!command) throw new Error("The configured ACP adapter executable is unavailable");
-        signal.throwIfAborted();
-        client = workspace.client = new AcpClient({
-          command, args: this.args, cwd: request.cwd, env: await this.spawnEnv(command, env, signal), scrub,
-          dataDir: this.options.dataDir, commandTimeoutMs: this.options.commandTimeoutMs,
-          onPeerInfo: (peer) => this.updatePeer(peer), inputIncludesCache: this.adapter.inputIncludesCache,
-        });
-        await client.start(signal);
-      }
-      const cap = this.options.permissionCap?.(request.threadId) ?? null;
+      signal.throwIfAborted();
+      sink.onSessionState?.({ phase: "starting" });
+      const scrub = this.options.scrub();
+      const env = sanitizedChildEnv(this.adapter.env, scrub);
+      const command = (await this.resolveCommand(env, signal))?.file;
+      if (!command) throw new Error("The configured ACP adapter executable is unavailable");
+      const args = [...(this.args ?? [])];
+      const extra = await this.spawnEnv(command, env, signal);
+      const processKey = createHash("sha256").update(JSON.stringify([command, args, Object.entries(extra).sort()])).digest("hex");
+      run.process = { command, args, env: extra, scrub };
+      runtime = await this.pool.acquire({ threadId, cwd, processKey }, signal);
+
+      const { client, startedAt } = runtime;
+      sink.onSessionState?.({ phase: "running", pid: client.pid, startedAt });
+      const cap = this.options.permissionCap?.(threadId) ?? null;
       const mcp = await this.options.mcpServers?.(request, cap) ?? [];
       signal.throwIfAborted();
       await client.turn(request, sink, signal, cap, mcp);
-    } catch (error) {
-      // Without an acknowledgement the peer may still be handling the request.
-      await client?.close();
-      if (workspace.client === client) workspace.client = undefined;
-      throw error;
+      healthy = !client.signal.aborted;
+    } finally {
+      if (runtime) {
+        this.pool.release(runtime, healthy);
+        // A failed turn settles only after its process has been reaped.
+        if (!healthy) await this.pool.evict(threadId);
+      }
+      if (healthy) sink.onSessionState?.({ phase: "idle" });
+      else if (!signal.aborted) sink.onSessionState?.({ phase: "crashed" });
     }
     // A prompt that acknowledged cancellation leaves the connection reusable.
     signal.throwIfAborted();
+  }
+
+  private async spawn(key: RuntimeKey, signal: AbortSignal): Promise<AcpClient> {
+    const config = this.runs.get(key.threadId)?.process;
+    if (!config) throw new Error("No process configuration for this ACP turn");
+    const client = new AcpClient({
+      ...config, cwd: key.cwd,
+      dataDir: this.options.dataDir, commandTimeoutMs: this.options.commandTimeoutMs,
+      onPeerInfo: (peer) => this.updatePeer(peer), inputIncludesCache: this.adapter.inputIncludesCache,
+    });
+    try {
+      await client.start(signal);
+      return client;
+    } catch (error) {
+      await client.close();
+      throw error;
+    }
   }
 
   // The app's managed install of a bare command (what «Oppdater» installs) comes first, then PATH.
@@ -278,50 +273,31 @@ export class AcpAgentDriver implements AgentDriver {
     this.runs.get(threadId)?.controller.abort(new DOMException("ACP turn cancelled", "AbortError"));
   }
 
+  sessionInfo(threadId: string) { return this.pool.info(threadId); }
+
+  restartSession(threadId: string): Promise<void> { return this.pool.evict(threadId); }
+
   async closeSession(threadId: string): Promise<void> {
     const run = this.runs.get(threadId);
     if (run) {
       await this.cancel(threadId);
       await run.work.catch(() => undefined);
     }
-    const work = [...this.workspaces].map(async ([cwd, workspace]) => {
-      const client = workspace.client;
-      if (!client) return;
-      try {
-        if (await client.closeSession(threadId) && !client.hasSessions && !workspace.pending) await this.retire(cwd, workspace);
-      } catch {
-        // If the peer advertised close but did not finish it, reap it once no turns are waiting.
-        if (!workspace.pending) await this.retire(cwd, workspace);
-      }
-    });
-    await Promise.all(work);
+    await this.pool.evict(threadId, (client) => client.closeSession(threadId).catch(() => undefined));
   }
 
   close(): Promise<void> { return this.closeAll(); }
 
   /** Retires every adapter process without a waiting turn; the next turn starts the updated one. */
   async closeIdleSessions(): Promise<void> {
-    await Promise.all([...this.workspaces].filter(([, workspace]) => !workspace.pending)
-      .map(([cwd, workspace]) => this.retire(cwd, workspace)));
+    void this.pool.evictIdle().catch(() => undefined);
   }
 
   closeAll(): Promise<void> {
     this.closing ??= (async () => {
       this.lifetime.abort(new Error("ACP driver closed"));
-      const retired = [...this.workspaces].map(([cwd, workspace]) => this.retire(cwd, workspace));
-      await Promise.allSettled([...retired, ...this.retiring.values(), ...[...this.runs.values()].map(({ work }) => work)]);
+      await Promise.allSettled([this.pool.closeAll(), ...[...this.runs.values()].map(({ work }) => work)]);
     })();
     return this.closing;
-  }
-
-  private retire(cwd: string, workspace: Workspace): Promise<void> {
-    if (this.workspaces.get(cwd) !== workspace) return Promise.resolve();
-    this.workspaces.delete(cwd);
-    clearTimeout(workspace.idle);
-    const closing = (workspace.client?.close() ?? Promise.resolve()).finally(() => {
-      if (this.retiring.get(cwd) === closing) this.retiring.delete(cwd);
-    });
-    this.retiring.set(cwd, closing);
-    return closing;
   }
 }
