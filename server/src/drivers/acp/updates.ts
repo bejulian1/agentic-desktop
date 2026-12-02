@@ -53,7 +53,7 @@ export interface AcpUpdateTarget {
   markOutput(): void;
 }
 
-export function contentText(value: unknown): string | undefined {
+function contentText(value: unknown): string | undefined {
   const { type, text: content } = record(value);
   return type === "text" ? text(content) : undefined;
 }

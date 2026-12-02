@@ -58,6 +58,8 @@ interface PromptTurn {
 export class AcpClient {
   private readonly rpc: JsonRpcStdioTransport;
   private readonly redaction = new RunRedaction();
+  /** Everything the redaction above masks, passed on to each run's own redaction. */
+  private readonly secretValues: string[] = [];
   private readonly sessions = new Map<string, AcpSession>();
   private readonly grants = new SessionGrants();
   private readonly modeRestrictions = new WeakMap<AcpSession, PermissionMode | "plan">();
@@ -72,10 +74,11 @@ export class AcpClient {
   constructor(options: Options) {
     this.options = options;
     this.rpc = new JsonRpcStdioTransport(options);
-    for (const value of options.scrub?.values ?? []) this.redaction.add(value);
+    for (const value of options.scrub?.values ?? []) this.secretValues.push(value);
     for (const [name, value] of Object.entries(options.env ?? {})) {
-      if (/key|token|secret|password|passwd|credential/i.test(name)) this.redaction.add(value);
+      if (/key|token|secret|password|passwd|credential/i.test(name)) this.secretValues.push(value);
     }
+    for (const value of this.secretValues) this.redaction.add(value);
     registerCallbacks(this.rpc, (sessionId, cancellable) => {
       const turn = this.active;
       // A permission request that arrives after cancellation still gets the cancelled outcome ACP expects.
@@ -117,6 +120,9 @@ export class AcpClient {
   async turn(request: DriverTurnRequest, sink: DriverEventSink, signal: AbortSignal, permissionCap: PermissionMode | null,
     servers: AcpMcpServer[]): Promise<void> {
     await this.modeChange?.catch(() => undefined);
+    // The agent runs with these credentials. Its own tool output, diffs and messages bypass the
+    // client callbacks, so the run masks them too (session/load replays history before the prompt).
+    sink.onSecretValues?.(this.secretValues);
     const { session, created } = await this.openSession(request, servers, signal, sink);
     const previous = this.sessions.get(request.threadId);
     if (previous && previous.id !== session.id) this.grants.clear(previous.id);

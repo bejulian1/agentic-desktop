@@ -23,6 +23,9 @@ const cases: {
   { error: new Error("This ACP thread already has a pending turn"), expected: ["busy", false] },
   { error: new JsonRpcError(-32029, "Try again later"), expected: ["usage-limit", false] },
   { error: new Error("Stdio child exited (3)"), context: { stderrTail: "Usage limit reached" }, expected: ["usage-limit", false] },
+  { error: new Error("HTTP 429 from upstream"), expected: ["usage-limit", false] },
+  { error: new Error("Stdio child exited (3)"), context: { stderrTail: "panic after 14290ms at adapter.js:4291 (port 54290)" },
+    expected: ["crashed", true, "restart"] },
   { error: new DOMException("JSON-RPC request timed out", "TimeoutError"), expected: ["timeout", false, "retry"] },
   { error: new DOMException("Aborted", "AbortError"), expected: ["timeout", false, "retry"] },
   { error: new JsonRpcError(-32800, "Request cancelled"), expected: ["agent-cancelled", false, "retry"] },
@@ -91,6 +94,22 @@ test("ACP retains redacted diagnostics from a startup crash before the pool acqu
   assert.equal(finished.failure.detail, "Startup fixture: [skjult]");
   assert.equal(transcript().filter(({ method }) => method === "initialize").length, 2);
   assert.equal(transcript().some(({ method }) => method === "session/prompt"), false);
+});
+
+test("ACP masks the adapter's credentials in agent messages, tool calls, chunked output, diffs and plans", async (t) => {
+  const { h, thread, route } = await fixture(t);
+  await h.api("POST", `${route}/messages`, { text: "echo-credential" });
+  const events = await h.finished(thread.id);
+  assert.equal(ofType(events, "run.finished").at(-1)?.status, "done");
+  const serialized = JSON.stringify(events);
+  assert.equal(serialized.includes(FIXTURE_SECRET), false);
+  assert.equal(serialized.includes(FIXTURE_SECRET.slice(0, FIXTURE_SECRET.length >> 1)), false);
+  assert.match(textOf(events), /Message \[skjult\] end/);
+  const output = ofType(events, "tool.output").map(({ text }) => text).join("");
+  assert.equal(output, "KEY=[skjult]\nDONE");
+  assert.match(ofType(events, "tool.updated").at(-1)?.detail.diffs[0]?.newText ?? "", /^KEY=\[skjult\]/);
+  assert.equal(ofType(events, "plan.updated").at(-1)?.entries?.[0]?.content, "Rotate [skjult]");
+  assert.equal(JSON.stringify(h.app.store.thread(thread.id)).includes(FIXTURE_SECRET), false);
 });
 
 test("ACP recovers from a pre-output crash by retrying once in a fresh process", async (t) => {

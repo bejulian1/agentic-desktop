@@ -197,6 +197,10 @@ export function driverTurnEvents(options: Options) {
     onRequestSecret: async (input) => { check(); return bridges.onRequestSecret(clean(input)); },
     onExternalSessionId: (id) => { if (valid()) session(id); },
     onError: (failure) => { if (valid()) error ??= redact.text(failure.message); },
+    onSecretValues: (values) => {
+      // Streams are dynamic, so output already buffered is masked with these values as well.
+      for (const value of values) if (typeof value === "string" && value) redact.add(value);
+    },
   };
   return {
     sink,

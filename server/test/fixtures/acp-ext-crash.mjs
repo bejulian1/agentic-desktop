@@ -34,6 +34,22 @@ export async function prompt({ text, cwd, sessionId, update, callback }) {
       await callback("fs/read_text_file", { path: path.join(cwd, "absent.txt") }).catch(() => undefined);
       crash();
       break;
+    case "echo-credential": {
+      // The adapter's own tools see its environment; the client never runs them.
+      const secret = process.env.MOCK_ACP_SECRET;
+      const half = secret.length >> 1;
+      answer(`Message ${secret.slice(0, half)}`);
+      answer(`${secret.slice(half)} end`);
+      update(sessionId, "tool_call", {
+        toolCallId: "env", kind: "execute", title: `Run env ${secret}`, status: "pending",
+        rawInput: { command: ["printenv", secret] },
+        content: [{ type: "diff", path: path.join(cwd, "env.txt"), oldText: null, newText: `KEY=${secret}\n` }],
+      });
+      update(sessionId, "tool_call_update", { toolCallId: "env", rawOutput: `KEY=${secret.slice(0, half)}` });
+      update(sessionId, "tool_call_update", { toolCallId: "env", status: "completed", rawOutput: `KEY=${secret}\nDONE` });
+      update(sessionId, "plan", { entries: [{ content: `Rotate ${secret}`, status: "pending" }] });
+      return { stopReason: "end_turn" };
+    }
     case "refusal":
     case "cancelled":
       return { stopReason: text };

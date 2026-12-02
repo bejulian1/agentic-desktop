@@ -31,8 +31,8 @@ async function discover(t: TestContext, env?: Record<string, string>) {
   }
 }
 
-async function threadFixture(t: TestContext) {
-  const { options, trace } = fixture(t);
+async function threadFixture(t: TestContext, env?: Record<string, string>) {
+  const { options, trace } = fixture(t, env);
   const h = await startHarness(t, { piDriver: options });
   const project = await h.project(options.cwd);
   const thread = await h.api<Thread>("POST", "/api/threads", { projectId: project.id, engineId: "pi", modelId: "fixture/default" });
@@ -120,4 +120,19 @@ test("Pi reports RPC and asynchronous compaction failures and accepts the next t
   await h.api("POST", endpoint, { text: "/compact" });
   assert.equal(ofType(await h.finished(thread.id, 3), "run.finished").at(-1)?.status, "done");
   assert.equal(trace().filter(({ type }) => type === "prompt").length, 0);
+});
+
+test("Pi runs the turn when the command list cannot be read and asks again on the next turn", async (t) => {
+  const { h, thread, socket, trace, endpoint } = await threadFixture(t, { FIXTURE_PI_BROKEN_GET_COMMANDS: "1" });
+  await h.api("POST", endpoint, { text: "hello" });
+  const first = await h.finished(thread.id);
+  assert.equal(ofType(first, "run.finished").at(-1)?.status, "done");
+  assert.equal(trace().filter(({ type }) => type === "prompt").length, 1);
+
+  await h.api("POST", endpoint, { text: "/compact" });
+  const state = await socket.waitFor<Extract<ServerMessage, { type: "acp.session" }>>((message) =>
+    message.type === "acp.session" && message.state.threadId === thread.id && message.state.commands.length > 0);
+  assert.deepEqual(state.state.commands[0], compactCommand);
+  assert.equal(ofType(await h.finished(thread.id, 2), "run.finished").at(-1)?.status, "done");
+  assert.equal(trace().filter(({ type }) => type === "get_commands").length, 2);
 });

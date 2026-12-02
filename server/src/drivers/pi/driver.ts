@@ -188,7 +188,18 @@ export class PiAgentDriver implements AgentDriver {
         if (level !== state.thinkingLevel) await client.setThinkingLevel(level, signal);
       }
 
-      const commands = session.commands ??= await piCommands(client, signal);
+      // The command list only feeds the palette. A failed lookup must not fail the user's turn;
+      // the next turn asks again. A crashed process still fails here and is explained below.
+      let commands = session.commands;
+      if (!commands) {
+        try {
+          commands = session.commands = await piCommands(client, signal);
+        } catch (error) {
+          signal.throwIfAborted();
+          if (client.signal.aborted) throw error;
+          commands = [];
+        }
+      }
       sink.onSessionState?.({ commands, sessionId: externalId, resumed, phase: "running" });
       const compact = parsePiCompact(request.text);
       if (compact) {

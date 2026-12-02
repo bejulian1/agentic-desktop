@@ -45,7 +45,8 @@ function classify(error: unknown, message: string, ctx: ClassifyDriverFailureCon
   if (/\bbusy\b|\b(?:pending|active|running) turn\b|\bturn (?:is )?already (?:pending|active|running)\b/i.test(message)) {
     return { kind: "busy", message: sourceText("Tråden har allerede en aktiv kjøring hos agenten."), retryable: false };
   }
-  const usageLimit = /rate.?limit|quota|usage limit|too many requests|429/i;
+  // Whole-word 429: stderr tails carry timings, ports and line numbers that merely contain it.
+  const usageLimit = /rate.?limit|\bquota\b|usage limit|too many requests|\b429\b/i;
   if (code === -32029 || usageLimit.test(message) || usageLimit.test(ctx.stderrTail ?? "")) {
     return { kind: "usage-limit", message: sourceText("Bruksgrensen er nådd. Prøv igjen senere eller bytt agent."), retryable: false };
   }

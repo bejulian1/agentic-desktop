@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
 
@@ -97,7 +97,10 @@ lines.on("line", (line) => {
       respond(command, { models });
       break;
     case "get_commands":
-      if (process.env.FIXTURE_PI_NO_GET_COMMANDS) {
+      if (process.env.FIXTURE_PI_BROKEN_GET_COMMANDS && !existsSync(`${traceFile}.commands-ok`)) {
+        writeFileSync(`${traceFile}.commands-ok`, "");
+        send({ id: command.id, command: command.type, type: "response", success: false, error: "Fixture command registry failed" });
+      } else if (process.env.FIXTURE_PI_NO_GET_COMMANDS) {
         send({ id: command.id, command: command.type, type: "response", success: false, error: "Unknown command type: get_commands" });
       } else {
         respond(command, { commands: [

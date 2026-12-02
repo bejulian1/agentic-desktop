@@ -83,6 +83,11 @@ export interface DriverEventSink {
   onExternalSessionId(id: string | null): void;
   /** Records a terminal turn failure. The driver still settles startTurn when its work has stopped. */
   onError(error: Error): void;
+  /**
+   * Secret values the driver knows, such as credentials in the agent's environment. The run masks
+   * them in every later event, including text and tool output split across chunks.
+   */
+  onSecretValues?(values: readonly string[]): void;
 }
 
 export interface DriverTurnResult {
