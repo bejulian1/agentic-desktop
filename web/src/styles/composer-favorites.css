@@ -14,7 +14,12 @@
   overscroll-behavior-x: contain;
 }
 .composer-favorites::-webkit-scrollbar { display: none; }
-.composer.composer-large .composer-favorites { margin: 2px 0 var(--space-1) -4px; }
+/* Romslig: the first chip starts where the text does. */
+.composer.composer-large .composer-favorites { margin: 2px 0 var(--space-1) -2px; }
+/* More chips behind an edge: that edge fades out (28px, EDGE in ComposerFavorites.tsx). */
+.composer-favorites[data-more="end"] { mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
+.composer-favorites[data-more="start"] { mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent); }
+.composer-favorites[data-more="both"] { mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
 
 .composer-favorite {
   display: inline-flex;

@@ -8,7 +8,7 @@ import { NO_FALLBACK_MODEL, type PermissionMode, type ProjectConfig } from "../.
 import { app } from "../state/app";
 import { isAcpWorkspace } from "../state/workspace-kind";
 import { Select } from "./Select";
-import { AcpProjectDefaultsPicker } from "./settings/project-parts";
+import { AcpProjectDefaultsPicker, fallbackModelChoices } from "./settings/project-parts";
 
 export { openProjectSettings } from "./dialog-state";
 
@@ -64,7 +64,7 @@ export function AgentTab(props: {
           options={[
             { value: null, label: t("Appens standard") },
             { value: NO_FALLBACK_MODEL, label: t("Ingen") },
-            ...app.models.map((m) => ({ value: m.id as string | null, label: m.name })),
+            ...fallbackModelChoices(props.fallback).map((m) => ({ value: m.id as string | null, label: m.name })),
           ]}
           onChange={(id) => props.onFallback?.(id)}
         />

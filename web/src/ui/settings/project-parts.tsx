@@ -17,6 +17,8 @@ import { AgentIcon } from "../ModelMenu";
 import { driverFor, drivers, setupStep } from "../../state/workspace-kind";
 import { iconFor, ProjectGlyph } from "../ProjectGlyph";
 import { modelProvider, ProviderGlyph } from "../ProviderGlyph";
+// The chips are also used in Rediger prosjekt, which can open before Innstillinger → Prosjekter has loaded.
+import "../../styles/projects-settings.css";
 
 // Effort labels, the same words as the composer's effort button.
 export const effortLabel = (value: ReasoningEffort): string => ({
@@ -96,6 +98,10 @@ export function ModelEffortPicker(props: {
   );
 }
 
+/** The models a project can fall back to: never the demo model, like the app's own choice. One already chosen stays listed. */
+export const fallbackModelChoices = (chosen: string | null | undefined) =>
+  app.models.filter((m) => m.id === chosen || app.providers.find((p) => p.id === m.providerId)?.kind !== "mock");
+
 // The project's fallback model: the app's (null), none for this project (NO_FALLBACK_MODEL), or a model.
 export function FallbackModelPicker(props: { model: string | null | undefined; onModel: (id: string | null) => void; testid?: string }) {
   const value = () => props.model ?? null;
@@ -119,7 +125,7 @@ export function FallbackModelPicker(props: { model: string | null | undefined; o
       run: () => value() !== null && props.onModel(null),
     },
     { label: t("Ingen"), icon: (p) => none(p.size), chosen: value() === NO_FALLBACK_MODEL, run: () => value() !== NO_FALLBACK_MODEL && props.onModel(NO_FALLBACK_MODEL) },
-    ...app.models.map((m): MenuEntry => ({ label: modelDisplayName(m), icon: (p) => glyph(m.id, p.size), chosen: value() === m.id, run: () => value() !== m.id && props.onModel(m.id) })),
+    ...fallbackModelChoices(value()).map((m): MenuEntry => ({ label: modelDisplayName(m), icon: (p) => glyph(m.id, p.size), chosen: value() === m.id, run: () => value() !== m.id && props.onModel(m.id) })),
   ];
   return (
     <div class="project-chips">

@@ -539,6 +539,8 @@
 
 /* Menus: a check at the end for the current choice, and the check column for filter rows. */
 .context-menu .menu-check-end { margin-left: auto; }
+/* With a hint on the same row the check still ends the row, so the checks stay in one column. */
+.context-menu .menu-check-end:has(+ .menu-keys) { order: 1; margin-left: var(--space-2); }
 .context-menu .menu-item > .menu-check:first-child { width: 15px; }
 
 /* Chat and Kode as icon and word. In a very narrow window only the icons are left. */
@@ -606,6 +608,8 @@
 .project-agent { display: flex; flex-direction: column; gap: var(--space-3); }
 .project-agent-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
 .project-agent-row .setting-text { min-width: 0; }
+/* Two chips never take the whole row: past this they stand under each other and the text keeps its room. */
+.project-agent-row > .project-chips { max-width: 62%; }
 .project-agent-instructions .code-area { min-height: 140px; }
 .edit-project .config-layers { gap: var(--space-2); }
 .edit-project .usage-table td:first-child { color: var(--text-2); }
