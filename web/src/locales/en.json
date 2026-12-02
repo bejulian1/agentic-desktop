@@ -5304,7 +5304,6 @@
   "Middels prioritet": "Medium priority",
   "Modusen krever flere tillatelser enn tråden har.": "This mode requires more permissions than the thread allows.",
   "Neste tråd i prosjektet": "Next thread in project",
-  "Ny agentøkt (agenten glemmer samtalen)": "New agent session (clears the agent’s memory of this conversation)",
   "Ny agentøkt…": "New agent session…",
   "Ny tråd med {agent} i {project}": "New thread with {agent} in {project}",
   "Nytt arbeidstre…": "New worktree…",

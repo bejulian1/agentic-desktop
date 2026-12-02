@@ -18,7 +18,7 @@
 }
 
 .acp-plan-header:hover { background: var(--hover); }
-.acp-plan-chevron { color: var(--text-3); }
+.acp-plan-chevron { display: inline-flex; color: var(--text-3); transition: transform var(--dur-2) var(--ease-out); }
 .acp-plan-header[aria-expanded="true"] .acp-plan-chevron { transform: rotate(180deg); }
 .acp-plan-title { font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; }
 .acp-plan-ready { padding: var(--space-2) var(--space-3); }
@@ -31,11 +31,13 @@
   background: var(--surface-3);
 }
 
+/* Only transform moves (see motion.css), so the bar is scaled, not resized. */
 .acp-plan-progress > span {
   display: block;
   height: 100%;
-  border-radius: inherit;
   background: var(--accent);
+  transform-origin: left center;
+  transition: transform var(--dur-2) var(--ease-out);
 }
 
 .acp-plan-current {
@@ -57,19 +59,48 @@
 .acp-plan-step {
   display: grid;
   grid-template-columns: 1.25em minmax(0, 1fr) auto;
-  align-items: baseline;
+  align-items: start;
   gap: var(--space-2);
   padding: var(--space-1) 0;
 }
 
 .acp-plan-content { overflow-wrap: anywhere; white-space: pre-wrap; }
-.acp-plan-status { color: var(--text-3); text-align: center; }
-.acp-plan-step[data-status="in_progress"] .acp-plan-status { color: var(--accent-text); }
-.acp-plan-step[data-status="completed"] .acp-plan-status { color: var(--ok); }
+.acp-plan-step[data-status="in_progress"] .acp-plan-content { font-weight: var(--weight-medium); }
+.acp-plan-step[data-status="completed"] .acp-plan-content { color: var(--text-2); }
 
-.acp-plan-priority { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); }
-.acp-plan-priority[data-priority="high"] { background: var(--danger); }
-.acp-plan-priority[data-priority="medium"] { background: var(--warn); }
+/* The marks are drawn, not typed: ○ ◐ ✓ differ in size and weight from font to font. */
+.acp-plan-status {
+  display: grid;
+  place-items: center;
+  height: 1lh;
+  color: var(--text-3);
+}
+.acp-plan-status::before {
+  content: "";
+  box-sizing: border-box;
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+}
+.acp-plan-step[data-status="in_progress"] .acp-plan-status { color: var(--accent-text); }
+.acp-plan-step[data-status="in_progress"] .acp-plan-status::before {
+  background: radial-gradient(circle, currentColor 0 2px, transparent 2.5px);
+}
+.acp-plan-step[data-status="completed"] .acp-plan-status { color: var(--ok); }
+.acp-plan-step[data-status="completed"] .acp-plan-status::before { content: none; }
+
+/* Priority is a quiet hint, never an alarm: red is kept for errors. */
+.acp-plan-priority {
+  box-sizing: border-box;
+  width: 6px;
+  height: 6px;
+  margin-top: calc((1lh - 6px) / 2);
+  border: 1px solid var(--text-3);
+  border-radius: 50%;
+}
+.acp-plan-priority[data-priority="high"] { border-color: var(--warn); background: var(--warn); }
+.acp-plan-priority[data-priority="medium"] { background: var(--text-3); }
 
 .acp-plan-actions {
   display: flex;
@@ -82,9 +113,9 @@
 .acp-plan-actions button:disabled { opacity: 0.65; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .acp-plan-step[data-status="in_progress"] .acp-plan-status { animation: acp-plan-pulse 2s ease-in-out infinite; }
+  .acp-plan-step[data-status="in_progress"] .acp-plan-status::before { animation: acp-plan-pulse 2s var(--ease-in-out) infinite; }
 }
 
 @keyframes acp-plan-pulse {
-  50% { transform: scale(1.15); }
+  50% { opacity: 0.55; }
 }

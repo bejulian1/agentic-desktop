@@ -4,7 +4,7 @@
 import { language, t } from "../../lib/i18n";
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { app } from "../../state/app";
-import { comboOf, displayKeys, keysFor, SHORTCUTS, type ShortcutDef } from "../../state/shortcuts";
+import { activeShortcuts, comboOf, displayKeys, keysFor, SHORTCUTS, type ShortcutDef } from "../../state/shortcuts";
 import { IconSearch } from "../icons";
 import { Group, Page, save } from "./parts";
 
@@ -87,7 +87,7 @@ export function Shortcuts() {
         setProblem({ id, combo, text: t("{shortcut} brukes av nettleseren og kan ikke brukes her.", { shortcut: displayKeys(combo) }) });
         return;
       }
-      const clash = SHORTCUTS.find((s) => s.id !== id && keysFor(s.id) === combo);
+      const clash = activeShortcuts().find((s) => s.id !== id && keysFor(s.id) === combo);
       if (clash) {
         setProblem({ id, combo, swapWith: clash, text: t("{shortcut} brukes allerede til «{label}».", { shortcut: displayKeys(combo), label: clash.label }) });
         return stop(true);
@@ -118,7 +118,7 @@ export function Shortcuts() {
     return !q || fold(`${label} ${displayKeys(keys)} ${keys} ${group}`).includes(q);
   };
   const groups = createMemo(() =>
-    GROUPS.map((g) => ({ ...g, items: SHORTCUTS.filter((s) => s.group === g.id && hit(s.label, keysFor(s.id), g.label)) })).filter((g) => g.items.length),
+    GROUPS.map((g) => ({ ...g, items: activeShortcuts().filter((s) => s.group === g.id && hit(s.label, keysFor(s.id), g.label)) })).filter((g) => g.items.length),
   );
   const fixed = createMemo(() => FIXED.filter((f) => hit(f.label, f.keys, t("Meldingsfelt"))));
 

@@ -13,7 +13,7 @@ export function approvalButtons(preview: ApprovalPreview | undefined, canAllowAl
   const option = (kind: ApprovalOption["kind"]) => preview?.options.find((entry) => entry.kind === kind);
   const always = option("allow_always");
   const buttons: ApprovalButtonSpec[] = [
-    { decision: "deny", label: "Avvis", key: "Esc", title: option("reject_once")?.label },
+    { decision: "deny", label: "Avslå", key: "Esc", title: option("reject_once")?.label },
   ];
   if (canAllowAlways || always) {
     buttons.push({ decision: "allow-always", label: "Tillat alltid i denne økten", key: "A", title: always?.label });
@@ -22,11 +22,26 @@ export function approvalButtons(preview: ApprovalPreview | undefined, canAllowAl
   return buttons;
 }
 
+const HEADLINE_COMMAND_CHARS = 72;
+
+/** The first line of a command, cut to fit the headline. What is left out ends in an ellipsis and has its own block. */
+function commandLine(command: string): string {
+  const text = command.trim();
+  const line = text.split(/\r?\n/, 1)[0].trimEnd();
+  if (line.length > HEADLINE_COMMAND_CHARS) return `${line.slice(0, HEADLINE_COMMAND_CHARS - 1).trimEnd()}…`;
+  return line === text ? line : `${line} …`;
+}
+
+/** A short one-line command is already whole in the headline, so the block would only repeat it. */
+export function commandNeedsBlock(command: string | undefined): boolean {
+  return !!command?.trim() && commandLine(command) !== command.trim();
+}
+
 export function approvalHeadline(preview: ApprovalPreview | undefined): { kind: AcpToolKind; verb: string; target?: string } {
   const kind = preview?.toolKind ?? "other";
   const path = preview?.locations[0]?.path || preview?.diff?.path;
   if (kind === "execute") {
-    const target = preview?.command || path;
+    const target = (preview?.command && commandLine(preview.command)) || path;
     if (target) return { kind, verb: "Vil kjøre {target}", target };
   }
   if (kind === "fetch") {
@@ -58,7 +73,9 @@ export function shouldHandleApprovalShortcut(
     case "Enter": return "allow";
     case "Escape": return "deny";
     case "a":
-    case "A": return "allow-always";
+    // A letter typed in the empty message field starts a message. It never grants a session-wide
+    // permission: A works only with the focus on the card itself.
+    case "A": return ctx.cardFocused ? "allow-always" : null;
     default: return null;
   }
 }

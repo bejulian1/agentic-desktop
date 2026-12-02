@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AcpToolKind, ApprovalPreview } from "../../shared/acp-session.ts";
-import { approvalButtons, approvalHeadline, shouldHandleApprovalShortcut } from "../src/state/acp-approval.ts";
+import { approvalButtons, approvalHeadline, commandNeedsBlock, shouldHandleApprovalShortcut } from "../src/state/acp-approval.ts";
 
 function preview(toolKind: AcpToolKind, fields: Partial<Omit<ApprovalPreview, "toolKind">> = {}): ApprovalPreview {
   return { toolKind, locations: [], options: [], ...fields };
@@ -9,7 +9,7 @@ function preview(toolKind: AcpToolKind, fields: Partial<Omit<ApprovalPreview, "t
 
 test("Godkjenningsknappene viser bare tilgjengelige valg i fast rekkefølge", () => {
   assert.deepEqual(approvalButtons(undefined, false), [
-    { decision: "deny", label: "Avvis", key: "Esc", title: undefined },
+    { decision: "deny", label: "Avslå", key: "Esc", title: undefined },
     { decision: "allow", label: "Tillat én gang", key: "Enter", title: undefined, primary: true },
   ]);
   const withoutAlways = preview("read", {
@@ -31,7 +31,7 @@ test("Agentens valg gir verktøytips og kan tilby varig tillatelse i økten", ()
     ],
   });
   const expected = [
-    { decision: "deny", label: "Avvis", key: "Esc", title: "Hopp over denne kommandoen" },
+    { decision: "deny", label: "Avslå", key: "Esc", title: "Hopp over denne kommandoen" },
     { decision: "allow-always", label: "Tillat alltid i denne økten", key: "A", title: "Kjør denne typen kommandoer" },
     { decision: "allow", label: "Tillat én gang", key: "Enter", title: "Kjør denne kommandoen", primary: true },
   ];
@@ -79,10 +79,34 @@ test("Overskriften har en generell tekst for andre verktøy og manglende mål", 
 test("Snarveiene gjelder kortet med fokus eller siste kort når meldingsfeltet er tomt", () => {
   for (const [key, decision] of [["Enter", "allow"], ["Escape", "deny"], ["a", "allow-always"], ["A", "allow-always"]] as const) {
     assert.equal(shouldHandleApprovalShortcut({ key }, { cardFocused: true, textareaHasText: true, isNewestPending: false }), decision);
-    assert.equal(shouldHandleApprovalShortcut({ key }, { cardFocused: false, textareaHasText: false, isNewestPending: true }), decision);
     assert.equal(shouldHandleApprovalShortcut({ key }, { cardFocused: false, textareaHasText: true, isNewestPending: true }), null);
     assert.equal(shouldHandleApprovalShortcut({ key }, { cardFocused: false, textareaHasText: false, isNewestPending: false }), null);
   }
+  for (const [key, decision] of [["Enter", "allow"], ["Escape", "deny"]] as const) {
+    assert.equal(shouldHandleApprovalShortcut({ key }, { cardFocused: false, textareaHasText: false, isNewestPending: true }), decision);
+  }
+});
+
+test("En bokstav i det tomme meldingsfeltet gir aldri tillatelse for hele økten", () => {
+  for (const key of ["a", "A"]) {
+    assert.equal(shouldHandleApprovalShortcut({ key }, { cardFocused: false, textareaHasText: false, isNewestPending: true }), null);
+    assert.equal(shouldHandleApprovalShortcut({ key }, { cardFocused: true, textareaHasText: false, isNewestPending: true }), "allow-always");
+  }
+});
+
+test("Korte kommandoer står hele i overskriften, lange og flerlinjede får egen blokk", () => {
+  assert.equal(commandNeedsBlock(undefined), false);
+  assert.equal(commandNeedsBlock("  "), false);
+  assert.equal(commandNeedsBlock("npm run typecheck"), false);
+  assert.equal(commandNeedsBlock("npm test\nnpm run build"), true);
+  const long = `node scripts/build.ts ${"--flag ".repeat(20)}`.trim();
+  assert.equal(commandNeedsBlock(long), true);
+  const headline = approvalHeadline(preview("execute", { command: long }));
+  assert.equal(headline.verb, "Vil kjøre {target}");
+  assert.ok(headline.target!.endsWith("…") && headline.target!.length <= 72);
+  assert.deepEqual(approvalHeadline(preview("execute", { command: "npm test\nnpm run build" })), {
+    kind: "execute", verb: "Vil kjøre {target}", target: "npm test …",
+  });
 });
 
 test("Snarveiene lar modifikatortaster og andre taster passere", () => {

@@ -5,13 +5,13 @@ import { report } from "../state/app";
 import { confirmDialog } from "./dialogs";
 import "../styles/acp-approval.css";
 
-export function AcpQueueHint(props: { threadId: string; running: boolean; hasPendingApproval?: boolean }) {
+export function AcpQueueHint(props: { threadId: string; running: boolean; queued: number; hasPendingApproval?: boolean }) {
   const [busy, setBusy] = createSignal(false);
   let disposed = false;
   onCleanup(() => { disposed = true; });
 
   const stop = async () => {
-    if (busy() || !props.running) return;
+    if (busy() || !props.running || !props.queued) return;
     const threadId = props.threadId;
     setBusy(true);
     try {
@@ -33,7 +33,8 @@ export function AcpQueueHint(props: { threadId: string; running: boolean; hasPen
   return (
     <div class="acp-queue-hint">
       <span>{t("Agenten tar imot nye meldinger når turen er ferdig")}</span>
-      <Show when={props.running}>
+      {/* With nothing in the queue there is nothing to send: the stop button in the field stops the turn. */}
+      <Show when={props.running && props.queued > 0}>
         <button type="button" class="btn btn-small acp-queue-stop" disabled={busy()} onClick={() => void stop()}>
           {t("Stopp og send nå")}
         </button>
