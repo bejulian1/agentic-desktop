@@ -112,6 +112,12 @@ export class PiRpcClient {
     return data.models.map(model).filter((item): item is PiModel => !!item);
   }
 
+  async getCommands(signal?: AbortSignal): Promise<unknown[]> {
+    const data = record(await this.command("get_commands", {}, signal));
+    if (!Array.isArray(data?.commands)) throw new Error("Pi returned an invalid command list");
+    return data.commands;
+  }
+
   async getSessionStats(signal?: AbortSignal): Promise<PiRecord | undefined> {
     return record(await this.command("get_session_stats", {}, signal));
   }
@@ -146,7 +152,7 @@ export class PiRpcClient {
   }
 
   compact(customInstructions?: string, signal?: AbortSignal) {
-    return this.command("compact", { customInstructions }, signal, 120_000);
+    return this.command("compact", customInstructions ? { customInstructions } : {}, signal, 120_000);
   }
 
   respondToExtension(id: string, response: PiRecord): Promise<void> {
