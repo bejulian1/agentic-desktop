@@ -1,1 +1,90 @@
-/* Styles for ACP live plan checklist (T07). */
+.acp-plan-card {
+  margin-bottom: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  font-size: var(--text-sm);
+}
+
+.acp-plan-header {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: inherit;
+  text-align: start;
+}
+
+.acp-plan-header:hover { background: var(--hover); }
+.acp-plan-chevron { color: var(--text-3); }
+.acp-plan-header[aria-expanded="true"] .acp-plan-chevron { transform: rotate(180deg); }
+.acp-plan-title { font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; }
+.acp-plan-ready { padding: var(--space-2) var(--space-3); }
+
+.acp-plan-progress {
+  grid-column: 1 / -1;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--surface-3);
+}
+
+.acp-plan-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+
+.acp-plan-current {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  color: var(--text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.acp-plan-list {
+  max-height: min(14rem, 30vh);
+  overflow: auto;
+  margin: 0;
+  padding: var(--space-1) var(--space-3) var(--space-2);
+  list-style: none;
+}
+
+.acp-plan-step {
+  display: grid;
+  grid-template-columns: 1.25em minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+}
+
+.acp-plan-content { overflow-wrap: anywhere; white-space: pre-wrap; }
+.acp-plan-status { color: var(--text-3); text-align: center; }
+.acp-plan-step[data-status="in_progress"] .acp-plan-status { color: var(--accent-text); }
+.acp-plan-step[data-status="completed"] .acp-plan-status { color: var(--ok); }
+
+.acp-plan-priority { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); }
+.acp-plan-priority[data-priority="high"] { background: var(--danger); }
+.acp-plan-priority[data-priority="medium"] { background: var(--warn); }
+
+.acp-plan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.acp-plan-actions button:disabled { opacity: 0.65; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .acp-plan-step[data-status="in_progress"] .acp-plan-status { animation: acp-plan-pulse 2s ease-in-out infinite; }
+}
+
+@keyframes acp-plan-pulse {
+  50% { opacity: 0.55; }
+}
