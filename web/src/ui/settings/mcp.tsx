@@ -72,7 +72,7 @@ function toInput(draft: Draft): McpServerInput {
   };
 }
 
-export function McpPage() {
+export function McpPage(props: { acp?: boolean; target?: string | null } = {}) {
   const [draft, setDraft] = createSignal<Draft | null>(null);
   onMount(() => void refreshMcp().catch(report));
   const capped = () => {
@@ -87,8 +87,8 @@ export function McpPage() {
     return t("En tur får høyst {limit} MCP-verktøy. Chat får {chat}, og resten er utelatt. Slå av verktøy du ikke trenger, så får modellen dem som gjenstår.", values);
   };
   return (
-    <Page title={t("MCP-servere")} intro={t("Koble modellen til verktøy fra MCP-servere, for eksempel GitHub eller en nettleser med Playwright. Verktøyene brukes gjennom de vanlige godkjenningene.")}>
-      <Show when={capped()}>
+    <Page title={t("MCP-servere")} intro={props.acp ? t("Administrer MCP-servere som kompatible ACP-agenter kan bruke.") : t("Koble modellen til verktøy fra MCP-servere, for eksempel GitHub eller en nettleser med Playwright. Verktøyene brukes gjennom de vanlige godkjenningene.")}>
+      <Show when={!props.acp && capped()}>
         <p class="settings-intro mcp-cap" role="status">
           {capText()}
         </p>
@@ -103,13 +103,13 @@ export function McpPage() {
         </Row>
         {/* Keyed: choosing another preset while the form is open makes a new form with its values. */}
         <Show when={draft()?.id === null ? draft() : undefined} keyed>
-          {(d) => <div class="setting setting-block"><ServerForm draft={d} onDone={() => setDraft(null)} /></div>}
+          {(d) => <div class="setting setting-block"><ServerForm draft={d} acp={props.acp} onDone={() => setDraft(null)} /></div>}
         </Show>
       </Group>
       <Group title={t("Servere")}>
-        <Show when={mcpState().servers.length} fallback={<Row label={t("Ingen MCP-servere ennå")} text={t("Legg til en over. Modellen får verktøyene i Kode, og i Chat hvis du slår det på.")} />}>
+        <Show when={mcpState().servers.length} fallback={<Row label={t("Ingen MCP-servere ennå")} text={props.acp ? t("Legg til en server over, og velg om den skal være tilgjengelig for ACP-agenter.") : t("Legg til en over. Modellen får verktøyene i Kode, og i Chat hvis du slår det på.")} />}>
           <div class="mcp-list">
-            <For each={mcpState().servers}>{(server) => <ServerCard server={server} editing={draft()?.id === server.id} onEdit={(open) => setDraft(open ? fromServer(server) : null)} draft={draft()} onDone={() => setDraft(null)} />}</For>
+            <For each={mcpState().servers}>{(server) => <ServerCard server={server} acp={props.acp} editing={draft()?.id === server.id} onEdit={(open) => setDraft(open ? fromServer(server) : null)} draft={draft()} onDone={() => setDraft(null)} />}</For>
           </div>
         </Show>
       </Group>
@@ -117,7 +117,7 @@ export function McpPage() {
   );
 }
 
-function ServerCard(props: { server: McpServerView; editing: boolean; draft: Draft | null; onEdit: (open: boolean) => void; onDone: () => void }) {
+function ServerCard(props: { server: McpServerView; acp?: boolean; editing: boolean; draft: Draft | null; onEdit: (open: boolean) => void; onDone: () => void }) {
   const server = () => props.server;
   const [busy, setBusy] = createSignal(false);
   const act = async (work: () => Promise<unknown>) => {
@@ -135,7 +135,9 @@ function ServerCard(props: { server: McpServerView; editing: boolean; draft: Dra
   // It cannot be switched on or reconnected (409) until it is saved again from the form.
   const broken = () => server().status === "error" && !server().enabled;
   const where = () => (server().transport === "stdio" ? [server().command, ...server().args].join(" ") : server().url);
-  const modes = () => (server().code && server().chat ? t("Kode og Chat") : server().code ? t("Kode") : server().chat ? t("Chat") : t("ingen modus"));
+  const modes = () => props.acp
+    ? (server().code ? t("Aktivert for ACP") : t("Ikke aktivert for ACP"))
+    : (server().code && server().chat ? t("Kode og Chat") : server().code ? t("Kode") : server().chat ? t("Chat") : t("ingen modus"));
   // Switches are never disabled while saving (a disabled control loses the keyboard focus), and
   // go back to the stored value when the change fails.
   const flip = (box: HTMLInputElement, stored: () => boolean, work: () => Promise<unknown>) => void work().catch((err) => {
@@ -167,7 +169,7 @@ function ServerCard(props: { server: McpServerView; editing: boolean; draft: Dra
             ].filter(Boolean).join(" · ")}
           </span>
           <Show when={where()}><span class="muted mcp-where"><code>{where()}</code></span></Show>
-          <Show when={server().slug}>
+          <Show when={!props.acp && server().slug}>
             <span class="muted mcp-slug"><Rich text={t("Kortnavn: {slug} · i hooks: {pattern}")} parts={{ slug: <code>{server().slug}</code>, pattern: <code>{`mcp__${server().slug}__*`}</code> }} /></span>
           </Show>
         </div>
@@ -192,7 +194,7 @@ function ServerCard(props: { server: McpServerView; editing: boolean; draft: Dra
         </details>
       </Show>
       <Show when={props.editing && props.draft}>
-        <div class="provider-edit"><ServerForm draft={props.draft!} onDone={props.onDone} /></div>
+        <div class="provider-edit"><ServerForm draft={props.draft!} acp={props.acp} onDone={props.onDone} /></div>
       </Show>
       <Show when={server().tools.length}>
         <details class="mcp-details">
@@ -200,13 +202,13 @@ function ServerCard(props: { server: McpServerView; editing: boolean; draft: Dra
           <ul class="model-list" aria-label={t("Verktøy fra {name}", { name: server().name })}>
             <For each={server().tools}>
               {(tool) => {
-                const left = () => tool.enabled && ((server().code && !tool.offered.code) || (server().chat && !tool.offered.chat));
+                const left = () => !props.acp && tool.enabled && ((server().code && !tool.offered.code) || (server().chat && !tool.offered.chat));
                 return (
                   <li class="model-row mcp-tool">
                     <label class="field-check">
                       <input type="checkbox" role="switch" class="switch" checked={tool.enabled} onChange={(e) => toggleTool(e.currentTarget, tool.name)} />
                       <span class="field-check-text">
-                        <span>{tool.title ?? tool.name} <code class="model-id">{tool.exposed}</code><Show when={left()}> <span class="key-tag">{t("Over grensen")}</span></Show></span>
+                        <span>{tool.title ?? tool.name} <Show when={!props.acp}><code class="model-id">{tool.exposed}</code></Show><Show when={left()}> <span class="key-tag">{t("Over grensen")}</span></Show></span>
                         <Show when={tool.description}><span class="muted">{tool.description}</span></Show>
                       </span>
                     </label>
@@ -248,7 +250,7 @@ function PairList(props: { label: string; kind: "env" | "header"; pairs: PairDra
   );
 }
 
-function ServerForm(props: { draft: Draft; onDone: () => void }) {
+function ServerForm(props: { draft: Draft; acp?: boolean; onDone: () => void }) {
   const [draft, setDraft] = createSignal<Draft>(structuredClone(props.draft));
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
@@ -296,17 +298,19 @@ function ServerForm(props: { draft: Draft; onDone: () => void }) {
       </Show>
       <label class="field-check">
         <input type="checkbox" role="switch" class="switch" checked={draft().code} onChange={(e) => set({ code: e.currentTarget.checked })} />
-        <span class="field-check-text"><span>{t("Bruk i Kode")}</span><span class="muted">{t("Spør før hvert kall i modusene «Spør» og «Godta redigeringer», med «Tillat alltid» per verktøy.")}</span></span>
+        <span class="field-check-text"><span>{props.acp ? t("Bruk med ACP-agenter") : t("Bruk i Kode")}</span><span class="muted">{props.acp ? t("Gjør serveren tilgjengelig for videresending til kompatible ACP-agenter når kravene over er oppfylt.") : t("Spør før hvert kall i modusene «Spør» og «Godta redigeringer», med «Tillat alltid» per verktøy.")}</span></span>
       </label>
+      <Show when={!props.acp}>
       <label class="field-check">
         <input type="checkbox" role="switch" class="switch" checked={draft().chat} onChange={(e) => set({ chat: e.currentTarget.checked })} />
         <span class="field-check-text"><span>{t("Bruk i Chat")}</span><span class="muted">{t("Chat spør før hvert kall, eller for resten av samtalen.")}</span></span>
       </label>
+      </Show>
       <div class="field"><span>{t("Godkjenning")}</span>
         <Segmented label={t("Godkjenning")} value={draft().approval} options={[{ value: "ask", label: t("Spør") }, { value: "auto", label: t("Automatisk") }]} onChange={(approval) => set({ approval })} />
-        <Show when={draft().approval === "auto"}><span class="muted">{t("Verktøyene kjører uten å spørre, også i Chat. Bruk det bare for servere du stoler på.")}</span></Show>
+        <Show when={draft().approval === "auto"}><span class="muted">{props.acp ? t("Automatisk godkjenning tillater videresending til ACP. Agenten håndterer verktøykallene. Bruk det bare for servere du stoler på.") : t("Verktøyene kjører uten å spørre, også i Chat. Bruk det bare for servere du stoler på.")}</span></Show>
       </div>
-      <div class="field"><label for={ids.timeout}>{t("Tidsgrense per kall (sekunder)")}</label><input id={ids.timeout} class="input" inputmode="numeric" value={draft().timeoutSeconds} onInput={(e) => set({ timeoutSeconds: e.currentTarget.value })} /></div>
+      <Show when={!props.acp}><div class="field"><label for={ids.timeout}>{t("Tidsgrense per kall (sekunder)")}</label><input id={ids.timeout} class="input" inputmode="numeric" value={draft().timeoutSeconds} onInput={(e) => set({ timeoutSeconds: e.currentTarget.value })} /></div></Show>
       <Show when={error()}><p class="test-result bad" role="alert">{error()}</p></Show>
       <div class="form-actions">
         <button type="button" class="btn" onClick={props.onDone}>{t("Avbryt")}</button>
