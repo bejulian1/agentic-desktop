@@ -2,10 +2,13 @@ import { constants, realpathSync } from "node:fs";
 import { access, mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { sourceText } from "../../../../shared/i18n.ts";
 import type { CustomAcpAgentConfig, DriverAvailability, DriverCapabilities, PermissionMode } from "../../../../shared/protocol.ts";
+import { RunRedaction } from "../../agent/redact.ts";
 import type { EnvScrub } from "../../env.ts";
 import { sanitizedChildEnv } from "../../rpc/jsonrpc-stdio.ts";
 import { managedHarnessFile } from "../../updates/npm-harness.ts";
+import { classifyDriverFailure, DriverError } from "../failure.ts";
 import type { AgentDriver, DriverEventSink, DriverTurnRequest, DriverVerification } from "../types.ts";
 import { AcpClient, type AcpMcpServer, type AcpPeerInfo } from "./client.ts";
 
@@ -128,7 +131,11 @@ export class AcpAgentDriver implements AgentDriver {
 
   async startTurn(request: DriverTurnRequest, sink: DriverEventSink, runSignal: AbortSignal) {
     this.lifetime.signal.throwIfAborted();
-    if (this.runs.has(request.threadId)) throw new Error("This ACP thread already has a pending turn");
+    if (this.runs.has(request.threadId)) {
+      throw new DriverError({
+        kind: "busy", message: sourceText("Tråden har allerede en aktiv kjøring hos agenten."), retryable: false,
+      });
+    }
     const cwd = realpathSync(request.cwd);
     const workspace = this.workspaces.get(cwd) ?? { pending: 0, tail: this.retiring.get(cwd) ?? Promise.resolve() };
     this.workspaces.set(cwd, workspace);
@@ -144,7 +151,7 @@ export class AcpAgentDriver implements AgentDriver {
     const work = (async () => {
       try {
         await waitFor(prior, signal);
-        await this.run(workspace, { ...request, cwd }, sink, signal);
+        await this.runWithRecovery(workspace, { ...request, cwd }, sink, signal);
       } finally {
         release();
         this.runs.delete(request.threadId);
@@ -160,16 +167,36 @@ export class AcpAgentDriver implements AgentDriver {
     return {};
   }
 
+  private async runWithRecovery(workspace: Workspace, request: DriverTurnRequest, sink: DriverEventSink, signal: AbortSignal): Promise<void> {
+    try {
+      await this.run(workspace, request, sink, signal);
+      return;
+    } catch (error) {
+      if (signal.aborted || !(error instanceof DriverError) || !error.failure.retryable ||
+        (error.failure.kind !== "crashed" && error.failure.kind !== "protocol")) throw error;
+    }
+    // run() has reaped the failed client and the workspace is still held by this turn.
+    sink.onSessionState?.({ phase: "starting" });
+    sink.onNotice?.(sourceText("Agentprosessen stoppet. Starter den på nytt…"));
+    await this.run(workspace, request, sink, signal);
+  }
+
   private async run(workspace: Workspace, request: DriverTurnRequest, sink: DriverEventSink, signal: AbortSignal): Promise<void> {
     let client = workspace.client;
+    let scrub: EnvScrub | undefined;
     try {
       if (!client || client.signal.aborted) {
         await client?.close();
         signal.throwIfAborted();
-        const scrub = this.options.scrub();
+        scrub = this.options.scrub();
         const env = sanitizedChildEnv(this.adapter.env, scrub);
         const command = (await this.resolveCommand(env, signal))?.file;
-        if (!command) throw new Error("The configured ACP adapter executable is unavailable");
+        if (!command) {
+          throw new DriverError({
+            kind: "not-installed", message: sourceText("Fant ikke agentens program. Fullfør oppsettet."),
+            retryable: false, action: "setup",
+          });
+        }
         signal.throwIfAborted();
         client = workspace.client = new AcpClient({
           command, args: this.args, cwd: request.cwd, env: await this.spawnEnv(command, env, signal), scrub,
@@ -184,9 +211,21 @@ export class AcpAgentDriver implements AgentDriver {
       await client.turn(request, sink, signal, cap, mcp);
     } catch (error) {
       // Without an acknowledgement the peer may still be handling the request.
-      await client?.close();
+      await client?.close().catch(() => undefined);
       if (workspace.client === client) workspace.client = undefined;
-      throw error;
+      if (signal.aborted || (error instanceof DriverError && error.failure.detail)) throw error;
+      // Startup and session negotiation fail before client.turn() can classify the prompt outcome.
+      const redaction = new RunRedaction();
+      for (const value of (scrub ?? this.options.scrub()).values) redaction.add(value);
+      for (const [name, value] of Object.entries(this.adapter.env ?? {})) {
+        if (/key|token|secret|password|passwd|credential/i.test(name)) redaction.add(value);
+      }
+      const failure = classifyDriverFailure(error, {
+        stderrTail: client?.stderrTail(), redact: (value) => redaction.text(value),
+        aborted: signal.aborted, startedOutput: false,
+      });
+      if (error instanceof DriverError && failure === error.failure) throw error;
+      throw new DriverError(failure, { cause: error });
     }
     // A prompt that acknowledged cancellation leaves the connection reusable.
     signal.throwIfAborted();
