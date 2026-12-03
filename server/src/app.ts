@@ -14,6 +14,8 @@ import { localBrowserAddress } from "./browser-address.ts";
 import { EventLog } from "./agent/events.ts";
 import { Runner, type RunnerDeps } from "./agent/runner.ts";
 import { AcpCatalog, forwardableMcp } from "./drivers/acp/catalog.ts";
+import { AcpMcpBridge } from "./drivers/acp/mcp-bridge.ts";
+import { regenerateThreadTitle } from "./agent/title.ts";
 import { agentTerminalHub } from "./drivers/acp/terminal-hub.ts";
 import { DirectApiDriver } from "./drivers/direct.ts";
 import { DriverSetup } from "./drivers/setup.ts";
@@ -103,6 +105,7 @@ export interface App {
   preview: PreviewServer;
   childEnv: () => Record<string, string>;
   mcp: McpServers; // MCP servers (mcp/manager.ts)
+  acpMcpBridge: AcpMcpBridge; // Wave 5: the ACP agents' thread tools (drivers/acp/mcp-bridge.ts)
   close: () => Promise<void>;
 }
 
@@ -148,7 +151,17 @@ async function startAppWithClaim(
   const security = new Security(config.dataDir);
   const configDirs = new ConfigDirs(options.configDir ?? defaultGlobalConfigDir(), config.dataDir);
 
-  const knownSecrets = () => [security.token, ...secrets.values(), ...store.providers().flatMap(p => apiKeyFor(p, secrets) ?? [])];
+  // Wave 5: the ACP agents' own thread tools (drivers/acp/mcp-bridge.ts). Its tokens count as secrets.
+  let runnerRef: Runner | undefined;
+  let bridgeOrigin: string | undefined;
+  const acpMcpBridge = new AcpMcpBridge({
+    store,
+    collab: () => runnerRef!.collab,
+    runContext: (threadId) => runnerRef?.bridgeRun(threadId),
+    regenerateTitle: (threadId, signal) => regenerateThreadTitle({ store, provider: modelProvider, threadChanged, knownSecrets }, threadId, signal),
+    knownSecrets: () => knownSecrets(),
+  });
+  const knownSecrets = () => [security.token, ...secrets.values(), ...store.providers().flatMap(p => apiKeyFor(p, secrets) ?? []), ...acpMcpBridge.allTokens()];
   const scrub = () => ({
     names: store.providers().flatMap((p) => (p.apiKeyEnv ? [p.apiKeyEnv] : [])),
     values: knownSecrets(),
@@ -186,6 +199,7 @@ async function startAppWithClaim(
     }
   };
   const publish = (message: ServerMessage) => {
+    if (message.type === "thread.deleted") acpMcpBridge.revoke(message.threadId);
     if (message.type === "thread.reset" || message.type === "thread.deleted") {
       sideQuestions?.invalidateThread(message.threadId);
       acpSessions?.clear(message.threadId);
@@ -331,8 +345,13 @@ async function startAppWithClaim(
     scrub,
     planMode: (id) => store.thread(id)?.planMode === true,
     permissionCap: (id) => store.thread(id)?.permissionCap ?? null,
-    mcpServers: async (request, cap) => request.permissionMode === "full" && (!cap || cap === "full") && !request.planMode
-      ? forwardableMcp(mcp.snapshot().servers, scrub()) : [],
+    // The app's own thread tools for every project turn (the bridge enforces plan mode and the
+    // project itself); the user's MCP servers only with full access and outside plan mode.
+    mcpServers: async (request, cap) => [
+      ...(bridgeOrigin && request.projectId ? [acpMcpBridge.serverConfig(request.threadId, bridgeOrigin)] : []),
+      ...(request.permissionMode === "full" && (!cap || cap === "full") && !request.planMode
+        ? await forwardableMcp(mcp.snapshot().servers, scrub()) : []),
+    ],
     availabilityChanged: () => void refreshDrivers(true),
     harnessHome,
   });
@@ -418,6 +437,8 @@ async function startAppWithClaim(
     gitWorkspace: () => api.gitWorkspaces,
     schedules: () => api.schedules,
     knownSecrets,
+    // The bridge token is issued here, before the turn starts, so the turn's output masks it.
+    externalRunSecrets: (threadId) => [acpMcpBridge.tokenFor(threadId)],
     threadChanged,
     secretRequestsChanged: (requests) => publish({ type: "secret.requests", requests }),
     filesChanged: (projectId, paths) => {
@@ -433,6 +454,7 @@ async function startAppWithClaim(
     },
   });
   onFail(() => runner.shutdown());
+  runnerRef = runner;
 
   modBusy=id=>runner.isRunning(id);
 
@@ -465,6 +487,9 @@ async function startAppWithClaim(
   registerHarnessUpdates(updates, { home: harnessHome, env: harnessEnv, secrets: knownSecrets });
   api = new Api({
     drivers,
+    acpMcpBridge,
+    modelProvider,
+    knownSecrets,
     driverSetup,
     acpSessions,
     github,
@@ -557,6 +582,7 @@ async function startAppWithClaim(
   });
   const { port } = server.address() as AddressInfo;
   security.setPort(port);
+  bridgeOrigin = `http://127.0.0.1:${port}`;
   void refreshDrivers();
 
   // After listen, so a second server on a busy port cannot touch the first one's runs.
@@ -649,6 +675,7 @@ async function startAppWithClaim(
     preview,
     childEnv: env,
     mcp,
+    acpMcpBridge,
     close,
   };
 }

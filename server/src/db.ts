@@ -395,6 +395,8 @@ export class Store {
     add("projects", "fallback_model_id", "TEXT");
     add("projects", "default_acp_engine_id", "TEXT");
     add("projects", "default_acp_model_id", "TEXT");
+    // Wave 5: the agent a failed external turn moves to once.
+    add("projects", "fallback_acp_engine_id", "TEXT");
     add("threads", "pinned", "INTEGER NOT NULL DEFAULT 0");
     add("threads", "snoozed_until", "INTEGER");
     add("threads", "linked_pr", "TEXT");
@@ -500,6 +502,8 @@ export class Store {
     if (settings.promptAutocompleteModelId && !this.model(settings.promptAutocompleteModelId)) settings.promptAutocompleteModelId = null;
     // A fallback model that was deleted falls back to nothing.
     settings.fallbackModelId = typeof settings.fallbackModelId === "string" && this.model(settings.fallbackModelId) ? settings.fallbackModelId : null;
+    // Drivers register after the database opens, so an unknown agent id is kept here; the runner skips one that is gone.
+    settings.fallbackAcpEngineId = typeof settings.fallbackAcpEngineId === "string" && settings.fallbackAcpEngineId ? settings.fallbackAcpEngineId : null;
     // The demo model is preselected until another model is set up.
     if (!settings.defaultModelId || !this.model(settings.defaultModelId)) {
       const other = this.models().find((m) => m.id !== MOCK_MODEL_ID);
@@ -535,6 +539,7 @@ export class Store {
     fallbackModelId: row.fallback_model_id ?? null,
     defaultAcpEngineId: row.default_acp_engine_id ?? null,
     defaultAcpModelId: row.default_acp_model_id ?? null,
+    fallbackAcpEngineId: row.fallback_acp_engine_id ?? null,
     pinned: row.pinned === 1,
     agentBrowserAccess: row.agent_browser_access === null || row.agent_browser_access === undefined ? null : row.agent_browser_access === 1,
     archived: row.archived === 1,
@@ -569,7 +574,8 @@ export class Store {
     return this.project(id)!;
   }
 
-  updateProject(id: string, patch: { name?: string; permissionMode?: PermissionMode; color?: string | null; icon?: string | null; defaultModelId?: string | null; path?: string; pinned?: boolean; agentBrowserAccess?: boolean | null; archived?: boolean; defaultReasoningEffort?: ReasoningEffort | null; defaultWorkspaceMode?: WorkspaceMode; actions?: ProjectAction[]; fallbackModelId?: string | null; defaultAcpEngineId?: string | null; defaultAcpModelId?: string | null }): void {
+  updateProject(id: string, patch: { name?: string; permissionMode?: PermissionMode; color?: string | null; icon?: string | null; defaultModelId?: string | null; path?: string; pinned?: boolean; agentBrowserAccess?: boolean | null; archived?: boolean; defaultReasoningEffort?: ReasoningEffort | null; defaultWorkspaceMode?: WorkspaceMode; actions?: ProjectAction[]; fallbackModelId?: string | null; defaultAcpEngineId?: string | null; defaultAcpModelId?: string | null; fallbackAcpEngineId?: string | null }): void {
+    if (patch.fallbackAcpEngineId !== undefined) this.q("UPDATE projects SET fallback_acp_engine_id = ? WHERE id = ?").run(patch.fallbackAcpEngineId, id);
     if (patch.fallbackModelId !== undefined) this.q("UPDATE projects SET fallback_model_id = ? WHERE id = ?").run(patch.fallbackModelId, id);
     if (patch.defaultAcpEngineId !== undefined) this.q("UPDATE projects SET default_acp_engine_id = ? WHERE id = ?").run(patch.defaultAcpEngineId, id);
     if (patch.defaultAcpModelId !== undefined) this.q("UPDATE projects SET default_acp_model_id = ? WHERE id = ?").run(patch.defaultAcpModelId, id);

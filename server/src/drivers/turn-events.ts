@@ -23,6 +23,10 @@ interface Options {
   threadChanged(): void;
   usageChanged(): void;
   sessionChanged?(patch: AcpSessionPatch): void;
+  /** The driver showed the user something or asked for something: a fallback may no longer start over. */
+  onOutput?(): void;
+  /** False for a fallback agent's turn: its session ID belongs to another agent than the thread's. */
+  persistSession?: boolean;
   bridges: Pick<DriverEventSink, "onRequestSecret"> & {
     [K in keyof CallBridges]: (input: Parameters<CallBridges[K]>[0], localCallId: string) => ReturnType<CallBridges[K]>;
   };
@@ -70,8 +74,10 @@ export function driverTurnEvents(options: Options) {
     if (type === "thinking") append({ type: "thinking.done", runId, blockId: id, durationMs: Date.now() - startedAt });
     if (text) store.appendMessage(threadId, { role: "assistant", content: [{ type, text }] });
   };
+  const output = () => options.onOutput?.();
   const delta = (type: "text" | "thinking", text: string) => {
     if (!valid() || !text) return;
+    output();
     options.acknowledge();
     if (stream?.type !== type) {
       flush();
@@ -111,6 +117,7 @@ export function driverTurnEvents(options: Options) {
   };
   const session = (id: string | null) => {
     if (id !== null && (!id || id.length > 4096 || redact.text(id) !== id)) throw new Error("Invalid external session ID");
+    if (options.persistSession === false) return;
     store.updateThread(threadId, { externalSessionId: id });
     options.threadChanged();
   };
@@ -120,6 +127,7 @@ export function driverTurnEvents(options: Options) {
     onToolStart: ({ id, name, summary, input, status = "running" }) => {
       if (!valid() || started.has(id)) return;
       started.add(id);
+      output();
       flush();
       options.acknowledge();
       const callId = localId(id);
@@ -159,11 +167,13 @@ export function driverTurnEvents(options: Options) {
     },
     onPlanUpdate: (plan) => {
       if (!valid()) return;
+      output();
       store.updateThread(threadId, { plan: plan === null ? null : redact.text(plan).slice(0, 8000) });
       options.threadChanged();
     },
     onPlanEntries: (entries: AcpPlanEntry[] | null) => {
       if (!valid()) return;
+      output();
       const safe = entries === null ? null : clean(entries);
       append({ type: "plan.updated", runId, entries: safe });
       const markdown = safe?.length
@@ -192,9 +202,9 @@ export function driverTurnEvents(options: Options) {
       append({ type: "usage", runId, usage, ...(step && { delta: step }) });
       options.usageChanged();
     },
-    onRequestApproval: async (input) => { check(); return bridges.onRequestApproval(clean(input), localId(input.callId)); },
-    onRequestUserInput: async (input) => { check(); return bridges.onRequestUserInput(clean(input), localId(input.callId)); },
-    onRequestSecret: async (input) => { check(); return bridges.onRequestSecret(clean(input)); },
+    onRequestApproval: async (input) => { check(); output(); return bridges.onRequestApproval(clean(input), localId(input.callId)); },
+    onRequestUserInput: async (input) => { check(); output(); return bridges.onRequestUserInput(clean(input), localId(input.callId)); },
+    onRequestSecret: async (input) => { check(); output(); return bridges.onRequestSecret(clean(input)); },
     onExternalSessionId: (id) => { if (valid()) session(id); },
     onError: (failure) => { if (valid()) error ??= redact.text(failure.message); },
     onSecretValues: (values) => {

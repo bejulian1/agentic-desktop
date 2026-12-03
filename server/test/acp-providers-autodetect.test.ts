@@ -54,7 +54,7 @@ async function isolatedDrivers(t: TestContext) {
 
 type Detection = AutoDetectResult & { drivers: DriverListing[]; enabledIds: string[] };
 
-test("auto-detect reports all eight built-ins and enables only confirmed ready drivers when requested", async (t) => {
+test("auto-detect reports all nine built-ins and enables only confirmed ready drivers when requested", async (t) => {
   const { h, bin, trace, piTrace } = await isolatedDrivers(t);
   cli(bin, trace, "agent", { "--version": [0, "cursor-agent 1.2.3"], status: [0, "Logged in as test"] });
   cli(bin, trace, "copilot", { "--version": [0, "1.2.3"], "auth status": [2, "Unknown subcommand"] });
@@ -73,7 +73,7 @@ test("auto-detect reports all eight built-ins and enables only confirmed ready d
   assert.deepEqual(scan.detectedIds, ["pi", "acp:cursor", "acp:copilot", "acp:kiro"]);
   assert.deepEqual(scan.readyIds, ["pi", "acp:cursor"]);
   assert.deepEqual(scan.needsAuthIds, ["acp:kiro"]);
-  assert.deepEqual(scan.missingIds, ["acp:claude-code", "acp:codex", "acp:gemini", "acp:opencode"]);
+  assert.deepEqual(scan.missingIds, ["acp:claude-code", "acp:codex", "acp:gemini", "acp:opencode", "acp:antigravity"]);
   assert.deepEqual(scan.enabledIds, ["acp:opencode"]);
   assert.equal(resume.mock.callCount(), 0);
   assert.equal(scan.drivers.find(({ id }) => id === "acp:cursor")?.setup?.cli.binaries[0]?.name, "agent");

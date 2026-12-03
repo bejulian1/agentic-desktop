@@ -108,7 +108,9 @@ test("Runner streams ACP text, thoughts, tools and plans, resumes without replay
   await message(h, thread, "third");
   assert.equal(textOf(await h.finished(thread.id, 3)), "ACP answer".repeat(3));
   const loaded = traceOf(trace).find(({ method: methodName }) => methodName === "session/load");
-  assert.deepEqual(loaded?.params, { cwd, sessionId, mcpServers: [] });
+  // Wave 5: the app's own thread tools (the ACP MCP bridge) go with every project session; the
+  // user's MCP servers would only follow with full access.
+  assert.deepEqual(loaded?.params, { cwd, sessionId, mcpServers: [h.app.acpMcpBridge.serverConfig(thread.id, h.app.url)] });
   assert.notEqual(loaded?.pid, first.pid);
   const third = traceOf(trace).filter(({ method: methodName }) => methodName === "session/prompt")[2];
   assert.equal(third.params.sessionId, sessionId);

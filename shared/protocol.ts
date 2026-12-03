@@ -83,6 +83,7 @@ export interface DrawerTerminal {
 
 /** Project.fallbackModelId: no fallback model for this project, even when Settings names one. */
 export const NO_FALLBACK_MODEL = "none";
+export const DIRECT_API_FALLBACK_ENGINE = "direct";
 
 export interface Project {
   id: string;
@@ -97,6 +98,7 @@ export interface Project {
   fallbackModelId?: string | null; // null/undefined = inherit global, "none" = disabled for project, else model id
   defaultAcpEngineId?: string | null; // default external ACP/Pi driver id for new ACP threads in this project
   defaultAcpModelId?: string | null; // default model id for defaultAcpEngineId in this project
+  fallbackAcpEngineId?: string | null; // null/undefined = inherit global, "none" = disabled, "direct" = Direct API fallback, else ACP/Pi driver id
   pinned: boolean; // shown under Festede prosjekter in the sidebar
   agentBrowserAccess?: boolean | null; // null/unset follows Settings.agentBrowserAccess
   folderMissing?: boolean; // round 9: the folder is gone or moved; set only when true, checked on every read
@@ -642,6 +644,7 @@ export interface Settings {
   theme: ThemeSetting;
   defaultModelId: string | null;
   fallbackModelId?: string | null; // global fallback Direct API model when primary fails with retryable error
+  fallbackAcpEngineId?: string | null; // global fallback ACP/Pi driver id or "direct" when primary ACP agent fails before output
   defaultPermissionMode: PermissionMode;
   autoOpenAgentThreads: boolean; // open threads made by an agent in a new pane
   autoCompact?: boolean; // shorten old context automatically, default true; manual /compact is always available
@@ -2307,4 +2310,9 @@ export interface ChatMemoryReview {
   scope: string;
   proposals: ChatMemoryProposal[];
   memories: ChatProjectMemory[];
+}
+
+export interface RegenerateTitleResult {
+  title: string;
+  source: "model" | "local";
 }
