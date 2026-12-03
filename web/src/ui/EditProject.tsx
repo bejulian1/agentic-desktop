@@ -160,6 +160,7 @@ function Dialog(props: { project: Project; tab: ProjectTab }) {
   const [fallback, setFallback] = createSignal<string | null>(props.project.fallbackModelId ?? null);
   const [acpEngine, setAcpEngine] = createSignal<string | null>(props.project.defaultAcpEngineId ?? null);
   const [acpModel, setAcpModel] = createSignal<string | null>(props.project.defaultAcpModelId ?? null);
+  const [acpFallback, setAcpFallback] = createSignal<string | null>(props.project.fallbackAcpEngineId ?? null);
   const [permission, setPermission] = createSignal<PermissionMode>(props.project.permissionMode);
   const [browserAccess, setBrowserAccess] = createSignal<boolean | null>(props.project.agentBrowserAccess ?? null);
   const [instructions, setInstructions] = createSignal<string | null>(null); // null: unchanged
@@ -217,6 +218,7 @@ function Dialog(props: { project: Project; tab: ProjectTab }) {
         body.defaultAcpEngineId = acpEngine();
         body.defaultAcpModelId = acpModel();
       }
+      if (isAcpWorkspace() && acpFallback() !== (project().fallbackAcpEngineId ?? null)) body.fallbackAcpEngineId = acpFallback();
       if (permission() !== project().permissionMode) body.permissionMode = permission();
       if (!isAcpWorkspace() && browserAccess() !== (project().agentBrowserAccess ?? null)) body.agentBrowserAccess = browserAccess();
       await patch(`/api/projects/${props.project.id}`, body);
@@ -307,6 +309,8 @@ function Dialog(props: { project: Project; tab: ProjectTab }) {
             acpEngine={acpEngine()}
             acpModel={acpModel()}
             onAcp={(engine, chosen) => { setAcpEngine(engine); setAcpModel(chosen); }}
+            acpFallback={acpFallback()}
+            onAcpFallback={setAcpFallback}
             permission={permission()}
             onPermission={setPermission}
             browserAccess={browserAccess()}

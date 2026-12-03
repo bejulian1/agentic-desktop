@@ -18,6 +18,8 @@ import { ProviderIcon, providerBrand } from "../ProviderIcon";
 import { Choice, Group, Page, Row, Segmented, Toggle, save } from "./parts";
 import { Select } from "../Select";
 import { LocalModelAdvisor } from "./local-model-advisor";
+import { AcpFallbackPicker } from "./project-parts";
+import { drivers } from "../../state/workspace-kind";
 
 import { lookupMessage, plural, t } from "../../lib/i18n";
 const MOCK_PROVIDER = (p: ProviderConfig) => p.kind === "mock";
@@ -374,6 +376,11 @@ function ModelDefaults(props: { active?: boolean }) {
       <Group title={t("Standard")}>
         <DefaultModelRow active={props.active} />
         <FallbackModelRow active={props.active} />
+        <Show when={drivers().length > 0}>
+          <Row label={t("Reserveagent (ACP)")} text={t("Brukes automatisk én gang hvis en ACP-agent treffer bruksgrense, tidsavbrudd eller krasjer før svaret har startet.")}>
+            <AcpFallbackPicker engineId={app.settings.fallbackAcpEngineId ?? null} onEngine={(fallbackAcpEngineId) => save({ fallbackAcpEngineId })} testid="global-acp-fallback" />
+          </Row>
+        </Show>
       </Group>
       <Group title={t("Agenten")}>
         <Toggle label={t("Komprimering")} text={t("Når dette er på, kortes gamle verktøyresultater og bilder ned ved 80 % av kontekstvinduet, og eldre samtale oppsummeres ved behov. Av beholder historikken til leverandørens kontekstgrense; bruk /compact ved behov. Gjelder nye turer.")}

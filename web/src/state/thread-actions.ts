@@ -1,9 +1,9 @@
 import { language, t } from "../lib/i18n.ts";
 // What the thread menu does, shared by the sidebar, the smart sidebar and the shortcuts: pin,
 // side chat, branches, copy, snooze, a new window and archive.
-import type { Thread, ThreadEventEnvelope } from "../../../shared/protocol";
+import type { RegenerateTitleResult, Thread, ThreadEventEnvelope } from "../../../shared/protocol";
 import { get, patch, post } from "../lib/api";
-import { app, archiveThread, report, scopeOf, toast } from "./app";
+import { app, archiveThread, report, scopeOf, setApp, toast } from "./app";
 import { forkThread } from "./actions";
 import { gridFor } from "./grid";
 import { openThread } from "./navigate";
@@ -16,6 +16,20 @@ export async function setPinned(thread: Thread, pinned: boolean): Promise<void> 
     toast(pinned ? t("Festet tråden.") : t("Løsnet tråden."), "info");
   } catch (err) {
     report(err);
+  }
+}
+
+// A new title from the conversation so far. The title is set here too, in case the update over the
+// socket comes later; the server falls back to a local summary when no model can be reached.
+export async function regenerateThreadTitle(thread: Thread): Promise<string | null> {
+  try {
+    const result = await post<RegenerateTitleResult>(`/api/threads/${thread.id}/regenerate-title`, {});
+    if (app.threads[thread.id]) setApp("threads", thread.id, "title", result.title);
+    toast(t("Oppdaterte tittelen."), "info");
+    return result.title;
+  } catch (err) {
+    report(err);
+    return null;
   }
 }
 

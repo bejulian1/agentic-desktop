@@ -91,6 +91,7 @@ const driverColors = new Map([
   ["acp:cursor", "#64748B"],
   ["acp:copilot", "#3B82F6"],
   ["acp:kiro", "#7C3AED"],
+  ["acp:antigravity", "#1A73E8"],
 ]);
 const fallbackColors = ["#0D9488", "#BE185D", "#A16207", "#4D7C0F", "#C2410C", "#0369A1", "#9333EA", "#B91C1C"];
 

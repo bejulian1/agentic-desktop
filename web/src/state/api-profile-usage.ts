@@ -27,6 +27,7 @@ const BRAND_ACCENT_COLORS = {
   cursor: "#64748B",
   copilot: "#3B82F6",
   kiro: "#7C3AED",
+  antigravity: "#1A73E8",
   acp: "#14B8A6",
   local: "#16A34A",
   demo: "#F59E0B",

@@ -8,10 +8,10 @@ import { app, deleteThread, moveToSection, report, sectionsFor, sortedChatProjec
 import { patch } from "../lib/api";
 import { finished, markSeen, markUnread } from "../state/home";
 import { newChatProject } from "./chat-projects";
-import { chooseSnoozeTime, copyThread, forkFromLast, forkWhole, openInPane, openInWindow, setPinned, setSnoozed, sideChat, snoozeTimes, toggleArchived } from "../state/thread-actions";
+import { chooseSnoozeTime, copyThread, forkFromLast, forkWhole, openInPane, openInWindow, regenerateThreadTitle, setPinned, setSnoozed, sideChat, snoozeTimes, toggleArchived } from "../state/thread-actions";
 import { confirmDialog } from "./dialogs";
 import { newSection } from "./sidebar-sections";
-import { IconArchive, IconAt, IconDownload, IconEye, IconBranch, IconClose, IconCode, IconCopy, IconFile, IconFolder, IconGlobe, IconPin, IconPlus, IconPlusCircle, IconSection, IconSplitRight, IconTrash } from "./icons";
+import { IconArchive, IconAt, IconDownload, IconEye, IconBranch, IconClose, IconCode, IconCopy, IconFile, IconFolder, IconGlobe, IconPin, IconPlus, IconPlusCircle, IconReload, IconSection, IconSplitRight, IconTrash } from "./icons";
 import type { MenuEntry } from "./ContextMenu";
 import { IconPencil, IconSnooze, IconWindow } from "./nav-icons";
 
@@ -68,6 +68,7 @@ export function threadMenuEntries(thread: Thread, startRename: () => void): Menu
   const snoozed = !!thread.snoozedUntil && thread.snoozedUntil > Date.now();
   return [
     { label: t("Gi nytt navn"), icon: IconPencil, keys: "thread.rename", run: startRename },
+    ...(!thread.temporary ? [{ label: t("Regenerer tittel"), icon: IconReload, title: t("Lager en ny tittel ut fra samtalen så langt"), run: () => void regenerateThreadTitle(thread) } as MenuEntry] : []),
     { label: thread.pinned ? t("Løsne") : t("Fest"), icon: IconPin, keys: "thread.pin", run: () => setPinned(thread, !thread.pinned) },
     ...(!thread.temporary ? [{ label: finished().includes(thread.id) ? t("Merk som lest") : t("Merk som ulest"), icon: IconEye, keys: "thread.unread", run: () => finished().includes(thread.id) ? markSeen(thread.id, true) : markUnread(thread.id) } as MenuEntry] : []),
     ...moveEntries(thread),

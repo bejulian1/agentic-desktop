@@ -6,9 +6,9 @@ import { t } from "../lib/i18n";
 import { For, Show } from "solid-js";
 import { NO_FALLBACK_MODEL, type PermissionMode, type ProjectConfig } from "../../../shared/protocol";
 import { app } from "../state/app";
-import { isAcpWorkspace } from "../state/workspace-kind";
+import { drivers, isAcpWorkspace } from "../state/workspace-kind";
 import { Select } from "./Select";
-import { AcpProjectDefaultsPicker, fallbackModelChoices } from "./settings/project-parts";
+import { AcpFallbackPicker, AcpProjectDefaultsPicker, fallbackModelChoices } from "./settings/project-parts";
 
 export { openProjectSettings } from "./dialog-state";
 
@@ -32,6 +32,8 @@ export function AgentTab(props: {
   acpEngine?: string | null;
   acpModel?: string | null;
   onAcp?: (engine: string | null, model: string | null) => void;
+  acpFallback?: string | null;
+  onAcpFallback?: (id: string | null) => void;
   permission: PermissionMode;
   onPermission: (mode: PermissionMode) => void;
   browserAccess: boolean | null;
@@ -72,6 +74,10 @@ export function AgentTab(props: {
       <Show when={isAcpWorkspace() && props.onAcp}><div class="project-agent-row">
         <div class="setting-text"><strong>{t("Standard ACP-agent")}</strong><span class="muted">{t("Agenten og modellen nye tråder i dette prosjektet starter med i ACP & Pi-arbeidsflaten.")}</span></div>
         <AcpProjectDefaultsPicker engine={props.acpEngine ?? null} model={props.acpModel ?? null} onChange={(engine, model) => props.onAcp?.(engine, model)} />
+      </div></Show>
+      <Show when={isAcpWorkspace() && props.onAcpFallback && drivers().length > 0}><div class="project-agent-row">
+        <div class="setting-text"><strong>{t("Reserveagent (ACP)")}</strong><span class="muted">{t("Overstyrer appens reserveagent for ACP-tråder i dette prosjektet.")}</span></div>
+        <AcpFallbackPicker engineId={props.acpFallback ?? null} inheritLabel={t("Appens standard")} onEngine={(id) => props.onAcpFallback?.(id)} testid="edit-project-acp-fallback" />
       </div></Show>
       <div class="project-agent-row">
         <div class="setting-text"><strong>{t("Tillatelser")}</strong><span class="muted">{PERMISSION_TEXT[props.permission]}</span></div>

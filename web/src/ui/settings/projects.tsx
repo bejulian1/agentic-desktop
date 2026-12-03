@@ -21,7 +21,7 @@ import { IconArchive, IconBranch, IconChevronDown, IconFolder, IconImage, IconIn
 import { ProjectGlyph } from "../ProjectGlyph";
 import { Select } from "../Select";
 import { Group, Page, reset, Row, save, Segmented, Toggle } from "./parts";
-import { AcpProjectDefaultsPicker, ActionsCard, ChatIconDialog, FallbackModelPicker, InstructionsEditor, ModelEffortPicker, ProjectIconDialog } from "./project-parts";
+import { AcpFallbackPicker, AcpProjectDefaultsPicker, ActionsCard, ChatIconDialog, FallbackModelPicker, InstructionsEditor, ModelEffortPicker, ProjectIconDialog } from "./project-parts";
 import { drivers } from "../../state/workspace-kind";
 import "../../styles/projects-settings.css";
 
@@ -370,6 +370,14 @@ function ProjectSections(props: { project: Project; onRemoved: () => void }) {
               engine={project().defaultAcpEngineId ?? null}
               model={project().defaultAcpModelId ?? null}
               onChange={(defaultAcpEngineId, defaultAcpModelId) => void change({ defaultAcpEngineId, defaultAcpModelId })}
+            />
+          </Row>
+          <Row label={t("Reserveagent (ACP)")} text={t("Overstyrer appens reserveagent for ACP-tråder i dette prosjektet.")}>
+            <AcpFallbackPicker
+              engineId={project().fallbackAcpEngineId ?? null}
+              inheritLabel={t("Appens standard")}
+              onEngine={(fallbackAcpEngineId) => void change({ fallbackAcpEngineId })}
+              testid="project-acp-fallback"
             />
           </Row>
         </Show>
