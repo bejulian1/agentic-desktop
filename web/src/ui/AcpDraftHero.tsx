@@ -1,5 +1,5 @@
-import { createMemo, createResource, createUniqueId, For, onCleanup, Show } from "solid-js";
-import type { GitWorkspaceState, Project } from "../../../shared/protocol";
+import { createMemo, createResource, createSignal, createUniqueId, For, onCleanup, Show } from "solid-js";
+import type { DriverListing, GitWorkspaceState, Project } from "../../../shared/protocol";
 import { get } from "../lib/api";
 import { relativeTime } from "../lib/format";
 import { t } from "../lib/i18n";
@@ -9,16 +9,20 @@ import { openAcpSetup } from "../state/acp-views";
 import { app, listed, report, setFolderPickerOpen, sortedProjects } from "../state/app";
 import { openThread } from "../state/navigate";
 import { openProjectPicker } from "../state/project-picker";
+import { splitAcpDrivers } from "../state/provider-tiers";
 import { groupByProjectId } from "../state/repo-groups";
 import { draftExternalFor, driverEnabled, driverFor, drivers, readyDrivers, selectDraftExternal, threadWorkspaceKind } from "../state/workspace-kind";
-import { IconBranch, IconFolder, IconLaptop, IconSettings, IconWorktree } from "./icons";
+import { IconBranch, IconChevron, IconFolder, IconLaptop, IconSettings, IconWorktree } from "./icons";
 import { AgentIcon } from "./ModelMenu";
 import { IconFolderPlus } from "./nav-icons";
 import { ProjectGlyph } from "./ProjectGlyph";
 import "../styles/acp-draft.css";
+import "../styles/provider-disclosure.css";
 
 export function AcpDraftHero(props: { project?: Project; paneKey: string; onPick: (text: string) => void }) {
   const branchHintId = createUniqueId();
+  const moreId = createUniqueId();
+  const [showMore, setShowMore] = createSignal(false);
   const existing = () => app.threads[props.paneKey];
   // The same choice as the composer below: the pick for this draft, else the project's own agent.
   const activeEngineId = () => existing()?.engineId ?? draftExternalFor(props.paneKey, props.project)?.engineId;
@@ -48,6 +52,37 @@ export function AcpDraftHero(props: { project?: Project; paneKey: string; onPick
     return drivers().map((driver, index) => ({ driver, index, tone: readinessOf(driver, driverEnabled(driver.id)).tone }))
       .sort((a, b) => rank[a.tone] - rank[b.tone] || a.index - b.index).map(({ driver }) => driver);
   });
+  const agentTiers = createMemo(() => {
+    const promoted = new Set(app.settings.enabledExternalDrivers);
+    const active = activeEngineId();
+    if (active) promoted.add(active);
+    return splitAcpDrivers(agents(), promoted);
+  });
+  const agentChip = (driver: DriverListing) => {
+    const status = () => readinessOf(driver, driverEnabled(driver.id));
+    const chip = () => <>
+      <AgentIcon driver={driver} engineId={driver.id} size={16} />
+      <span title={driver.name}>{driver.name}</span>
+      <span class="acp-draft-status" data-tone={status().tone}>{status().label}</span>
+    </>;
+    return (
+      <Show when={status().action} fallback={
+        <button type="button" class="acp-draft-chip" aria-pressed={driver.id === activeEngineId()}
+          onClick={() => selectDraftExternal(props.paneKey, props.project?.id, { engineId: driver.id, modelId: null })}>
+          {chip()}
+        </button>
+      }>
+        {(action) => <div class="acp-draft-chip">
+          {chip()}
+          <button type="button" class="acp-draft-setup"
+            aria-label={action() === "login" ? t("Logg inn på {agent}", { agent: driver.name }) : t("Sett opp {agent}", { agent: driver.name })}
+            onClick={() => openAcpSetup(driver.id)}>
+            {action() === "login" ? t("Logg inn") : t("Sett opp")}
+          </button>
+        </div>}
+      </Show>
+    );
+  };
 
   const recent = createMemo(() => {
     const projectId = props.project?.id;
@@ -91,31 +126,18 @@ export function AcpDraftHero(props: { project?: Project; paneKey: string; onPick
             <span class="acp-draft-label">{t("Agent")}</span>
             <div class="acp-draft-agent-controls">
               <div class="acp-draft-agent-list">
-                <For each={agents()}>{(driver) => {
-                  const status = () => readinessOf(driver, driverEnabled(driver.id));
-                  const chip = () => <>
-                    <AgentIcon driver={driver} engineId={driver.id} size={16} />
-                    <span title={driver.name}>{driver.name}</span>
-                    <span class="acp-draft-status" data-tone={status().tone}>{status().label}</span>
-                  </>;
-                  return (
-                    <Show when={status().action} fallback={
-                      <button type="button" class="acp-draft-chip" aria-pressed={driver.id === activeEngineId()}
-                        onClick={() => selectDraftExternal(props.paneKey, props.project?.id, { engineId: driver.id, modelId: null })}>
-                        {chip()}
-                      </button>
-                    }>
-                      {(action) => <div class="acp-draft-chip">
-                        {chip()}
-                        <button type="button" class="acp-draft-setup"
-                          aria-label={action() === "login" ? t("Logg inn på {agent}", { agent: driver.name }) : t("Sett opp {agent}", { agent: driver.name })}
-                          onClick={() => openAcpSetup(driver.id)}>
-                          {action() === "login" ? t("Logg inn") : t("Sett opp")}
-                        </button>
-                      </div>}
-                    </Show>
-                  );
-                }}</For>
+                <For each={agentTiers().primary}>{agentChip}</For>
+                <Show when={agentTiers().extra.length}>
+                  <button type="button" class="acp-draft-chip provider-disclosure provider-disclosure-compact" data-testid="acp-draft-more-agents"
+                    aria-expanded={showMore()} aria-controls={moreId}
+                    title={showMore() ? undefined : t("Flere agenter ({count})", { count: agentTiers().extra.length })}
+                    onClick={() => setShowMore((open) => !open)}>
+                    <IconChevron size={14} />{showMore() ? t("Skjul ekstra agenter") : t("+{count} flere", { count: agentTiers().extra.length })}
+                  </button>
+                  <div id={moreId} class="provider-disclosure-content" hidden={!showMore()}>
+                    <Show when={showMore()}><For each={agentTiers().extra}>{agentChip}</For></Show>
+                  </div>
+                </Show>
               </div>
               <button type="button" class="btn btn-small acp-draft-setup-link" classList={{ "btn-primary": readyDrivers().length === 0 }}
                 onClick={() => openAcpSetup()}>

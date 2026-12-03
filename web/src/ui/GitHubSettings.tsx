@@ -2,8 +2,10 @@ import { createResource, createSignal, Show } from "solid-js";
 import type { GitHubCliStatus, GitHubScope, GitHubStatus, Settings } from "../../../shared/protocol";
 import { ApiError, del, get, put } from "../lib/api";
 import { t } from "../lib/i18n";
-import { app, currentProject, report, saveSettings, toast } from "../state/app";
+import { app, currentProject, report, saveSettings, setSettingsOpen, toast } from "../state/app";
+import { detectedGitHostFor } from "../state/git-host";
 import { confirmDialog } from "./dialogs";
+import { GitHostIcon } from "./GitHostIcon";
 import { resetText } from "./GitHubShared";
 import { IconGitHub } from "./icons";
 import { Choice, Group, Page, Rich, Row, Toggle } from "./settings/parts";
@@ -15,6 +17,10 @@ export function GitHubSettings() {
   const [scopes] = createResource(() => get<GitHubScope[]>("/api/github/projects").catch(report));
   const project = currentProject;
   const repo = () => scopes()?.find(scope => scope.id === project()?.id)?.repo;
+  const otherHost = () => {
+    const host = detectedGitHostFor(project()?.id);
+    return host && host.hostId !== "github" ? host : null;
+  };
   const [token, setToken] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
@@ -155,8 +161,11 @@ export function GitHubSettings() {
       </Group>
       <Group title={t("Dette prosjektet")}>
         <Show when={project()} fallback={<Row label={t("Ingen prosjekt valgt")} text={t("Velg et prosjekt i Kode for å se repoet.")} />}>
-          <Row label={repo() ?? project()!.name} text={scopes.loading ? t("Leser .git/config…") : repo() ? t("GitHub-fanen i panelet til høyre viser dette repoet i Kode.") : t("Ingen remote peker til GitHub.")} />
+          <Row label={repo() ?? project()!.name} text={scopes.loading ? t("Leser .git/config…") : repo() ? t("GitHub-fanen i panelet til høyre viser dette repoet i Kode.") : otherHost() ? t("Repoet ligger på {host}. GitHub-fanen gjelder bare GitHub-repoer.", { host: otherHost()!.hostName }) : t("Ingen remote peker til GitHub.")} />
         </Show>
+        <Row label={t("Andre Git-leverandører")} icon={(p) => <GitHostIcon host={otherHost()?.icon ?? "gitlab"} size={p.size} />} text={t("GitLab, Bitbucket, Codeberg, Azure DevOps, Gitea, Forgejo og selvdriftede instanser settes opp under Git.")}>
+          <button type="button" class="btn btn-small" onClick={() => setSettingsOpen("git")}>{t("Åpne Git-leverandører")}</button>
+        </Row>
       </Group>
     </Page>
   );

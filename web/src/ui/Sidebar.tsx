@@ -1,7 +1,7 @@
 import { isAcpWorkspace, threadInWorkspace, threadWorkspaceKind } from "../state/workspace-kind";
 import { acpView, closeAcpView } from "../state/acp-views";
 import { AcpInboxRows, AcpInboxTriage, AcpSidebarNav, ApiSidebarNav, partitionInboxAttention } from "./AcpSidebarNav";
-import { AcpRowMeta } from "./sidebar-acp-meta";
+import { AcpRowMeta, LinkedPrChip } from "./sidebar-acp-meta";
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 import { NewThreadProjectButton, SidebarProjectsButton } from "./SidebarProjectPicker";
 import { GitHubNavigation } from "./GitHubNavigation";
@@ -71,7 +71,6 @@ import { forkSourceTitle } from "../state/fork";
 import { archiveMany, openArchive } from "../state/archive";
 import { IconArchive, IconCopy, IconFolder } from "./icons";
 import { showPanel } from "../state/panel";
-import { IconPullRequest } from "./GitHubShared";
 import { Portal } from "solid-js/web";
 import { sidebarSimple, sidebarToolsSlot } from "../state/workspace-look";
 import { groupByProjectId } from "../state/repo-groups";
@@ -313,7 +312,7 @@ function ThreadItem(props: { thread: Thread; active: boolean; depth?: number; sh
                   {(name) => <span class="thread-branch" title={t("Gren: {name}", { name: name() })}><IconBranch size={10} /><span>{name()}</span></span>}
                 </Show>
                 <Show when={thread.linkedPr}>
-                  {(pr) => <span class="thread-pr" data-testid="thread-pr" title={t("Pull request {repo}#{number}", { repo: pr().repo, number: pr().number })}><IconPullRequest size={11} /><span>#{pr().number}</span></span>}
+                  {(pr) => <LinkedPrChip pr={pr()} />}
                 </Show>
                 <Show when={provider()}>
                   {(info) => <span class="thread-provider" title={`${info().label} · ${modelName(thread.modelId)}`}><ProviderGlyph family={info().family} size={12} /></span>}

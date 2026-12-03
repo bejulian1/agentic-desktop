@@ -9,6 +9,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import type { ServerMessage } from "../../shared/protocol.ts";
+import { isGitHubLinkedPr } from "../../shared/linked-pr.ts";
 import { localFolder, LOCAL_PANEL } from "./paths.ts";
 import { localBrowserAddress } from "./browser-address.ts";
 import { EventLog } from "./agent/events.ts";
@@ -407,7 +408,9 @@ async function startAppWithClaim(
     prWatches,
     pullLinked: (threadId) => {
       threadChanged(threadId);
-      if (store.settings().autoSettleOnPrClose) void threadInbox.checkThreadPull(threadId);
+      if (isGitHubLinkedPr(store.thread(threadId)?.linkedPr) && store.settings().autoSettleOnPrClose) {
+        void threadInbox.checkThreadPull(threadId);
+      }
     },
     uiMods,
     hooks,

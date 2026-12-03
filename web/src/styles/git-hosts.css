@@ -1,0 +1,87 @@
+/* Innstillinger → Git → Git-leverandører, and the small host marks used around the app.
+   Only the theme's own tokens, so every colour theme keeps its contrast. */
+.git-host-icon { display: inline-block; flex: none; vertical-align: middle; }
+
+.git-hosts { display: flex; flex-direction: column; }
+.git-hosts-intro { margin: 0; padding: var(--space-3) var(--space-4); font-size: var(--text-sm); }
+.git-hosts > p[role="status"] { margin: 0; padding: var(--space-3) var(--space-4); }
+
+.git-host-row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border);
+}
+.git-host-mark {
+  display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px;
+  border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); color: var(--text);
+}
+.git-host-text { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.git-host-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); }
+.git-host-head strong { color: var(--text); font-weight: var(--weight-semibold); }
+.git-host-review { font-size: var(--text-xs); }
+.git-host-pills { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.git-host-pills .pill { height: 20px; padding: 0 7px; }
+.git-host-configured { height: 20px; padding: 0 7px; }
+
+.git-host-status { display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-1); }
+.git-host-badge {
+  display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+  padding: 2px 8px; border: 1px solid var(--border); border-radius: var(--radius-full);
+  background: var(--surface); color: var(--text-2); font-size: var(--text-xs); font-family: var(--font-mono);
+}
+.git-host-badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); }
+.git-host-badge[data-state="ok"]::before { background: var(--ok); }
+.git-host-badge[data-state="missing"]::before { background: var(--warn); }
+.git-host-badge[data-state="none"]::before { background: transparent; border: 1px solid var(--text-3); }
+
+/* Instances and their form lie under the name and the status, across both columns: beside the
+   status badge a narrow window left the form half its width and cut an instance to "T. g…". */
+.git-host-instances { display: flex; grid-column: 2 / -1; flex-direction: column; align-items: flex-start; gap: var(--space-1); min-width: 0; container-type: inline-size; }
+.git-host-instance {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); width: 100%; min-width: 0;
+  padding: var(--space-1) var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2);
+}
+.git-host-instance > .git-host-icon { flex: none; }
+/* The name and the address keep their width and the buttons move to a line of their own before either is cut. */
+.git-host-instance-name { overflow: hidden; max-width: 100%; color: var(--text); text-overflow: ellipsis; white-space: nowrap; }
+.git-host-instance code { overflow: hidden; max-width: 100%; font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
+.git-host-instance-actions { display: inline-flex; flex: none; gap: var(--space-1); margin-inline-start: auto; }
+.git-host-add { gap: var(--space-1); }
+
+.git-host-form {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2) var(--space-3); width: 100%;
+  padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2);
+}
+.git-host-form label { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; color: var(--text-2); font-size: var(--text-xs); }
+.git-host-form label:first-child { grid-column: 1 / -1; }
+.git-host-form .field-error { grid-column: 1 / -1; margin: 0; }
+.git-host-form-actions { display: flex; grid-column: 1 / -1; justify-content: flex-end; gap: var(--space-2); }
+
+.git-hosts-more {
+  display: flex; align-items: center; gap: var(--space-2); width: 100%;
+  padding: var(--space-3) var(--space-4); border: 0; border-top: 1px solid var(--border);
+  background: none; color: var(--text-2); font: inherit; font-size: var(--text-sm); text-align: start; cursor: pointer;
+}
+.git-hosts-more:hover { background: var(--hover); color: var(--text); }
+.git-hosts-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.git-hosts-more .icon { transition: transform 120ms ease; }
+.git-hosts-more[aria-expanded="true"] .icon { transform: rotate(90deg); }
+.git-hosts-extra[hidden] { display: none; }
+
+/* The detected repository in the Git workspace, and the compare button in the action bar. */
+.git-workspace-host { display: flex; align-items: center; gap: var(--space-2); min-width: 0; color: var(--text-2); font-size: var(--text-sm); }
+.git-workspace-host a { overflow: hidden; color: var(--accent-text); text-overflow: ellipsis; white-space: nowrap; }
+.git-workspace-host .pill { height: 20px; }
+.topbar-git-host { display: inline-flex; align-items: center; flex: none; color: var(--text-3); }
+.linked-pr-host { display: inline-flex; align-items: center; gap: 5px; }
+
+@media (max-width: 640px) {
+  .git-host-row { grid-template-columns: auto minmax(0, 1fr); }
+  .git-host-status { grid-column: 2; flex-flow: row wrap; align-items: center; }
+}
+/* The form follows the room it has, not the window: beside the settings menu two fields a row
+   are too narrow for an address long before the window is. */
+@container (max-width: 440px) { .git-host-form { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .git-hosts-more .icon { transition: none; } }
+@media (forced-colors: active) { .git-host-badge::before { border: 1px solid; } }
+/* The top bar stays uncluttered on narrow windows. */
+@media (max-width: 760px) { .topbar-git-host { display: none; } }

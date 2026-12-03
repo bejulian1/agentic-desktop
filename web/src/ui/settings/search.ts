@@ -98,6 +98,7 @@ export const ENTRIES: Entry[] = [
   { page: "providers", get label() { return t("Modellanbefaling"); }, get words() { return t("anbefal modell maskinvare ram gpu ledig minne"); } },
   { page: "providers", get label() { return t("Egendefinert oppsett"); }, get words() { return t("openai-kompatibel anthropic adresse egen lokal modellserver"); } },
   { page: "git", get label() { return t("Grener og arbeidstrær"); }, get words() { return t("git branch main gren bytt opprett arbeidstre worktree lokalt repo"); } },
+  { page: "git", get label() { return t("Git-leverandører"); }, get words() { return t("gitlab bitbucket codeberg gitea forgejo azure devops gerrit github enterprise gitlab self-managed selvdriftet merge request pull request vert instans glab tea az"); } },
   { page: "github", get label() { return t("Åpne pull request-lenker i Agentic Desktop"); } },
   { page: "github", get label() { return t("Konto"); }, get words() { return t("github token tilgangstoken personlig pull request issues koble til gh cli"); } },
   { page: "github", get label() { return t("Agenttilgang til GitHub"); }, get words() { return t("github agent kode lese skrive klone ci godkjenning"); } },

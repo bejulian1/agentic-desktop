@@ -38,6 +38,40 @@ export const BUILT_IN_ACP_ADAPTERS: readonly AcpAdapter[] = [
     id: "acp:antigravity", name: "Antigravity", command: "agy", args: ["acp"],
     authHint: "Sign in with Antigravity CLI on this machine.", verifySession: false,
   },
+  // Wave 6: further agents from the official ACP Registry
+  // (cdn.agentclientprotocol.com/registry/v1/latest/registry.json), each with its own sign-in.
+  {
+    id: "acp:goose", name: "Goose", command: "goose", args: ["acp"],
+    authHint: "Configure a provider in Goose on this machine.", verifySession: false,
+  },
+  {
+    id: "acp:qwen-code", name: "Qwen Code", command: "qwen", args: ["--acp"],
+    authHint: "Sign in with Qwen Code on this machine.", verifySession: false,
+  },
+  {
+    id: "acp:mistral-vibe", name: "Mistral Vibe", command: "vibe-acp",
+    authHint: "Sign in with Mistral Vibe on this machine.", verifySession: false,
+  },
+  {
+    id: "acp:auggie", name: "Auggie", command: "auggie", args: ["--acp"],
+    authHint: "Sign in with Augment (Auggie) on this machine.", verifySession: false,
+  },
+  {
+    id: "acp:cline", name: "Cline", command: "cline", args: ["--acp"],
+    authHint: "Sign in with Cline CLI on this machine.", verifySession: false,
+  },
+  {
+    id: "acp:kilo", name: "Kilo", command: "kilo", fallbackCommands: ["kilocode"], args: ["acp"],
+    authHint: "Sign in with Kilo CLI on this machine.", verifySession: false,
+  },
+  {
+    id: "acp:junie", name: "Junie", command: "junie", args: ["--acp=true"],
+    authHint: "Sign in with JetBrains Junie on this machine.", verifySession: false,
+  },
+  {
+    id: "acp:kimi-code", name: "Kimi Code", command: "kimi", args: ["acp"],
+    authHint: "Sign in with Kimi Code on this machine.", verifySession: false,
+  },
 ];
 
 export class AcpCatalog {

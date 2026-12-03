@@ -3,8 +3,10 @@ import type { HookEvent, HookOutcome, HooksState } from "./hooks.ts";
 import type { McpState } from "./mcp.ts";
 import type { UserAnswer, UserInputCloseReason, UserQuestion } from "./user-input.ts";
 import type { AcpPlanEntry, AcpSessionState, AcpToolDetail, ApprovalPreview, DriverFailure } from "./acp-session.ts";
+import type { CustomGitHostConfig, DetectedGitHost, LinkedPr } from "./git-hosts.ts";
 export type * from "./acp-session.ts";
 export type * from "./repo-groups.ts";
+export type * from "./git-hosts.ts";
 // Contract between server and web. Change it here first, then on both sides.
 
 export type Mode = "chat" | "code";
@@ -84,6 +86,8 @@ export interface DrawerTerminal {
 /** Project.fallbackModelId: no fallback model for this project, even when Settings names one. */
 export const NO_FALLBACK_MODEL = "none";
 export const DIRECT_API_FALLBACK_ENGINE = "direct";
+/** The six ACP agents shown first; the other built-in agents follow them. */
+export const PRIMARY_ACP_DRIVER_IDS = ["acp:claude-code", "acp:codex", "acp:gemini", "acp:opencode", "acp:cursor", "acp:copilot"] as const;
 
 export interface Project {
   id: string;
@@ -239,6 +243,7 @@ export interface GitWorkspaceState {
   worktrees: Array<{ path: string; branch: string | null; detached: boolean; locked: boolean; prunable: boolean }>;
   suggestedParent: string;
   message?: string;
+  gitHost?: DetectedGitHost | null;
 }
 
 // Round 9 (SPEC 21.2): a project in Chat, to gather chats. It has no folder on disk, so it is not a
@@ -638,6 +643,7 @@ export interface Settings {
   agentGitHubAccess?: "off" | "read" | "read-write";
   githubOpenLinks?: boolean;
   githubViews?: GitHubView[];
+  customGitHosts?: CustomGitHostConfig[];
   language?: import("./i18n.ts").LanguageSetting;
   welcomeDone?: boolean;
   dictation?: { providerId: string; model: string } | null;
@@ -1099,6 +1105,7 @@ export interface ProviderPreset {
   checked: boolean; // base URL confirmed in the provider's own docs
   beta?: boolean; // not yet tried with a real key
   note?: string;
+  tier?: "primary" | "extra"; // primary presets are shown first; "custom" has none
 }
 
 export interface ListedModel {
@@ -1800,12 +1807,6 @@ export type ServerMessage =
   | { type: "error"; message: string };
 
 // GitHub integration. The token stays on the server, like the provider keys.
-export interface LinkedPr {
-  repo: string;
-  number: number;
-  url?: string;
-}
-
 export interface PullWatchStatus extends LinkedPr {
   title: string;
   url: string;

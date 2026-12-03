@@ -484,7 +484,7 @@ test("a failing agent falls back to a Direct API model with \"direct\"; never af
 test("Antigravity is a built-in ACP agent with the official CLI, a display-only installer and its own sign-in", async (t) => {
   const adapter = BUILT_IN_ACP_ADAPTERS.find(({ id }) => id === "acp:antigravity");
   assert.deepEqual(adapter && { command: adapter.command, args: adapter.args, name: adapter.name }, { command: "agy", args: ["acp"], name: "Antigravity" });
-  assert.equal(BUILT_IN_ACP_ADAPTERS.length, 8);
+  assert.equal(BUILT_IN_ACP_ADAPTERS.length, 16, "16 ACP adapters; Pi is the 17th built-in agent");
   const plan = SETUP_PLANS["acp:antigravity"];
   assert.deepEqual([plan.cli, plan.login, plan.auth, plan.packages], [["agy"], ["agy"], "discovery", []]);
   assert.equal(installCommand(plan), "curl -fsSL https://antigravity.google/cli/install.sh | bash");

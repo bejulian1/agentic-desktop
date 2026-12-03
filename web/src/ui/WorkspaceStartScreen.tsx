@@ -2,9 +2,13 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import type { DriverListing, WorkspaceKind } from "../../../shared/protocol";
 import { t } from "../lib/i18n";
 import { app } from "../state/app";
+import { splitAcpDrivers } from "../state/provider-tiers";
 import { chooseWorkspace, drivers, driverReady, driverStatus, saveWorkspaceSettings, switchingWorkspace, workspaceKind } from "../state/workspace-kind";
-import { IconCode, IconTerminal } from "./icons";
+import { IconChevron, IconCode, IconTerminal } from "./icons";
 import { AgentIcon } from "./ModelMenu";
+import "../styles/provider-disclosure.css";
+
+const START_SCREEN_DRIVER_LIMIT = 6;
 
 function driverPriority(driver: DriverListing): number {
   if (driverReady(driver)) return 0;
@@ -18,6 +22,7 @@ export function WorkspaceStartScreen(props: { dismiss?: () => void; disabled?: b
   const [launch, setLaunch] = createSignal(app.settings.showStartScreenOnLaunch ?? false);
   const [saving, setSaving] = createSignal(0);
   const [error, setError] = createSignal("");
+  const [showMore, setShowMore] = createSignal(false);
   const select = async (kind: WorkspaceKind) => {
     setError("");
     try {
@@ -47,7 +52,16 @@ export function WorkspaceStartScreen(props: { dismiss?: () => void; disabled?: b
     });
   };
   const busy = () => switchingWorkspace() || saving() > 0 || props.disabled;
-  const shownDrivers = createMemo(() => [...drivers()].sort((a, b) => driverPriority(a) - driverPriority(b)).slice(0, 5));
+  const orderedDrivers = createMemo(() => {
+    const ordered = [...drivers()].sort((a, b) => driverPriority(a) - driverPriority(b));
+    const { primary, extra } = splitAcpDrivers(ordered, new Set(app.settings.enabledExternalDrivers));
+    return [...primary, ...extra];
+  });
+  const shownDrivers = () => orderedDrivers().slice(0, START_SCREEN_DRIVER_LIMIT);
+  const extraCount = () => Math.max(0, orderedDrivers().length - START_SCREEN_DRIVER_LIMIT);
+  const driverChip = (driver: DriverListing) => (
+    <li data-state={driver.availability?.authState}><AgentIcon driver={driver} size={14} /><strong>{driver.name}</strong><span>{driverStatus(driver)}</span></li>
+  );
   const current = (kind: WorkspaceKind) => !!props.dismiss && workspaceKind() === kind;
   const active = (kind: WorkspaceKind) => <Show when={current(kind)}><span class="pill pill-accent">{t("Aktiv")}</span></Show>;
   return (
@@ -65,9 +79,17 @@ export function WorkspaceStartScreen(props: { dismiss?: () => void; disabled?: b
           <p class="workspace-description">{t("Jobb med Claude Code, Codex, Gemini CLI, OpenCode og Pi med innloggingen i hver agent. Administrer agentene i egne innstillinger.")}</p>
           <Show when={shownDrivers().length} fallback={<p class="workspace-driver-status" role="status">{t("Ingen eksterne agenter funnet.")}</p>}>
             <ul class="workspace-driver-status" aria-live="polite">
-              <For each={shownDrivers()}>{(driver) =>
-                <li data-state={driver.availability?.authState}><AgentIcon driver={driver} size={14} /><strong>{driver.name}</strong><span>{driverStatus(driver)}</span></li>
-              }</For>
+              <For each={shownDrivers()}>{driverChip}</For>
+              <Show when={extraCount()}>
+                <li class="workspace-driver-more">
+                  <button type="button" class="provider-disclosure provider-disclosure-compact" data-testid="workspace-start-more-agents" aria-expanded={showMore()}
+                    title={showMore() ? undefined : t("Flere agenter ({count})", { count: extraCount() })}
+                    onClick={() => setShowMore((open) => !open)}>
+                    <IconChevron size={12} />{showMore() ? t("Skjul ekstra agenter") : t("+{count} flere", { count: extraCount() })}
+                  </button>
+                </li>
+                <Show when={showMore()}><For each={orderedDrivers().slice(START_SCREEN_DRIVER_LIMIT)}>{driverChip}</For></Show>
+              </Show>
             </ul>
           </Show>
           <button type="button" class="btn btn-primary" disabled={busy()} onClick={() => void select("acp")}>{t("Åpne ACP & Pi")}</button>

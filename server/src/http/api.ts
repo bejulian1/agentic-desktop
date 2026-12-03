@@ -1,6 +1,7 @@
 import { languages } from "../../../shared/i18n.ts";
 import { BUILTIN_COMMANDS } from "../../../shared/slash-commands.ts";
-import { parsePullUrl, pullKey, validPullReference } from "../../../shared/linked-pr.ts";
+import { isGitHubLinkedPr, parseLinkedPr } from "../../../shared/linked-pr.ts";
+import { resolveGitReviewReference, validGitReviewNumber, type CustomGitHostConfig } from "../../../shared/git-hosts.ts";
 import { validateSnoozedUntil, type ThreadInbox } from "../thread-inbox.ts";
 import type { PrReviewGuides } from "../pr-guide.ts";
 import type { PrWatches } from "../pr-watch.ts";
@@ -12,6 +13,7 @@ import type {ChatWorkspace} from '../chat-workspace.ts';
 import type { PromptCompletions } from "../prompt-completion.ts";
 import { cleanContextText, lookupModelContextLocation, modelContextPatch, type ModelContextLookup } from "../model-context.ts";
 import { GitWorkspace } from "../git-workspace.ts";
+import { customGitHostsPatch } from "../git-hosts.ts";
 import { driverRoutes, workspaceSettings } from "./driver-routes.ts";
 import { acpUsageRoutes } from "./acp-usage-routes.ts";
 import type { DriverSetup } from "../drivers/setup.ts";
@@ -19,6 +21,7 @@ import type { DriverRegistry } from "../drivers/registry.ts";
 import type { AcpSessionStore } from "../drivers/session-state.ts";
 import { handoffWorktreeRoute } from "./worktree-handoff-routes.ts";
 import { gitWorkspaceRoutes } from "./git-workspace-routes.ts";
+import { gitHostRoutes } from "./git-host-routes.ts";
 import { gitCommitRoutes } from "./git-commit-routes.ts";
 import { cleanName } from "../names.ts";
 import { NativeFolderPicker } from "../native-folder.ts";
@@ -234,7 +237,11 @@ export class Api {
       } catch (error) { deps.store.deleteThread(thread.id); throw error; }
       deps.threadChanged(thread.id);
     });
-    this.gitWorkspaces = new GitWorkspace({ dataDir: deps.dataDir, env: deps.env, rewinding: () => deps.runner.rewindingCheckpoint, activeProjects: () => deps.store.projects().filter((project) => deps.store.projectThreads(project.id).some((thread) => thread.running)) });
+    this.gitWorkspaces = new GitWorkspace({
+      dataDir: deps.dataDir, env: deps.env, rewinding: () => deps.runner.rewindingCheckpoint,
+      activeProjects: () => deps.store.projects().filter((project) => deps.store.projectThreads(project.id).some((thread) => thread.running)),
+      customGitHosts: () => deps.store.settings().customGitHosts ?? [],
+    });
     this.folderPicker = new NativeFolderPicker({ env: deps.env });
     this.artifacts = new Artifacts(deps.store, deps.preview, deps.publish);
     this.registerRoutes();
@@ -568,6 +575,7 @@ export class Api {
 
     handoffWorktreeRoute(this.route.bind(this), this.deps, this.gitWorkspaces);
     gitWorkspaceRoutes((method, spec, handler) => this.route(method, spec, handler), this.deps, this.gitWorkspaces, (id) => this.project(id), (id) => this.invalidateFiles(id));
+    gitHostRoutes((method, spec, handler) => this.route(method, spec, handler), this.deps, this.gitWorkspaces, (id) => this.project(id));
     gitCommitRoutes((method, spec, handler) => this.route(method, spec, handler), this.deps, this.gitWorkspaces, (id) => this.project(id), (id) => this.invalidateFiles(id));
 
     // Projects
@@ -999,7 +1007,7 @@ export class Api {
 
     this.route("PATCH", "/api/threads/:id", ({ params, body }) => {
       const current = this.thread(params.id);
-      const changes = threadPatch(body, current.mode);
+      const changes = threadPatch(body, current.mode, body.linkedPr === undefined ? [] : store.settings().customGitHosts ?? []);
       if (changes.linkedPr && current.temporary) throw new HttpError(400, "Midlertidige chatter kan ikke knyttes til en PR");
       if (body.chatProjectId !== undefined) {
         // Only chats move between Chat projects. A Kode thread has a folder, or is Denne datamaskinen.
@@ -1034,7 +1042,7 @@ export class Api {
       store.updateThread(params.id, changes);
       if (direct && body.modelId !== undefined) runner.recordModelChange(params.id, current.modelId);
       threadChanged(params.id);
-      if (changes.linkedPr && store.settings().autoSettleOnPrClose) void this.deps.threadInbox.checkThreadPull(params.id);
+      if (isGitHubLinkedPr(changes.linkedPr) && store.settings().autoSettleOnPrClose) void this.deps.threadInbox.checkThreadPull(params.id);
       return this.thread(params.id);
     });
 
@@ -1281,6 +1289,7 @@ export class Api {
 
     this.route("PATCH", "/api/settings", ({ body }) => {
       const patch = { ...inboxSettings(body), ...workspaceSettings(body) };
+      if (body.customGitHosts !== undefined) patch.customGitHosts = customGitHostsPatch(body.customGitHosts);
       if (body.agentGitHubAccess !== undefined) {
         if (body.agentGitHubAccess !== "off" && body.agentGitHubAccess !== "read" && body.agentGitHubAccess !== "read-write") {
           throw new HttpError(400, "Velg et gyldig nivå for agenttilgang til GitHub.");
@@ -1835,7 +1844,7 @@ function validShortcuts(value: unknown): Record<string, string> {
 const MAX_GOAL = 2000;
 const MAX_CHAPTER = 80;
 
-function threadPatch(body: any, mode: Thread["mode"]): ThreadPatch {
+function threadPatch(body: any, mode: Thread["mode"], customHosts: readonly CustomGitHostConfig[]): ThreadPatch {
   if (body.settled !== undefined && (typeof body.settled !== "boolean" || (body.archived !== undefined && body.archived !== body.settled))) {
     throw new HttpError(400, "Ugyldig settled");
   }
@@ -1864,20 +1873,34 @@ function threadPatch(body: any, mode: Thread["mode"]): ThreadPatch {
   }
   if (body.pinned !== undefined) patch.pinned = body.pinned === true;
   if (body.snoozedUntil !== undefined) patch.snoozedUntil = validateSnoozedUntil(body.snoozedUntil);
-  if (body.linkedPr !== undefined) patch.linkedPr = linkedPrPatch(body.linkedPr);
+  if (body.linkedPr !== undefined) patch.linkedPr = linkedPrPatch(body.linkedPr, customHosts);
   return patch;
 }
 
-function linkedPrPatch(value: unknown): LinkedPr | null {
+function linkedPrPatch(value: unknown, customHosts: readonly CustomGitHostConfig[]): LinkedPr | null {
   if (value === null) return null;
-  if (!value || typeof value !== "object") throw new HttpError(400, "Bruk et gyldig GitHub-repo og PR-nummer.");
-  const { repo, number, url } = value as LinkedPr;
-  if (!validPullReference(repo, number)) throw new HttpError(400, "Bruk et gyldig GitHub-repo og PR-nummer.");
-  const pull = { repo, number };
-  if (url === undefined) return pull;
-  const parsed = typeof url === "string" && parsePullUrl(url);
-  if (!parsed || pullKey(parsed) !== pullKey(pull)) throw new HttpError(400, "GitHub-lenken må peke til den tilknyttede PR-en.");
-  return { ...pull, url: parsed.url };
+  const invalid = () => new HttpError(400, "Bruk en gyldig lenke eller referanse til en kodegjennomgang.");
+  const reference = typeof value === "string" ? { url: value } : value;
+  if (!reference || typeof reference !== "object" || Array.isArray(reference)) throw invalid();
+  const { hostId, instance, repo, number, url } = reference as Partial<LinkedPr>;
+  if (instance !== undefined && (typeof instance !== "string" || !instance)) throw invalid();
+  if (url !== undefined) {
+    const parsed = typeof url === "string" && parseLinkedPr(url, customHosts);
+    if (!parsed) throw invalid();
+    const parsedHostId = parsed.hostId ?? "github";
+    const sameInstance = instance === undefined || !!resolveGitReviewReference(parsedHostId, instance, parsed.repo, parsed.number, customHosts);
+    const sameRepo = repo === undefined || (typeof repo === "string" &&
+      (isGitHubLinkedPr(parsed) ? repo.toLowerCase() === parsed.repo.toLowerCase() : repo === parsed.repo));
+    if ((hostId !== undefined && hostId !== parsedHostId) || !sameInstance || !sameRepo ||
+      (number !== undefined && number !== parsed.number)) {
+      throw new HttpError(400, "Lenken må peke til den tilknyttede kodegjennomgangen.");
+    }
+    return isGitHubLinkedPr(parsed) && repo !== undefined ? { ...parsed, repo } : parsed;
+  }
+  if (typeof repo !== "string" || !validGitReviewNumber(number)) throw invalid();
+  const parsed = resolveGitReviewReference(hostId === undefined ? "github" : hostId, instance, repo, number, customHosts);
+  if (!parsed) throw invalid();
+  return parsed.hostId === "github" ? { repo, number } : parsed;
 }
 
 export function agentsTemplate(name: string): string {

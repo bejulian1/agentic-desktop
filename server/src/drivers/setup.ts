@@ -81,6 +81,35 @@ export const SETUP_PLANS: Readonly<Record<string, SetupPlan>> = {
     login: ["agy"], auth: "discovery",
     customInstallCommand: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
   },
+  // Wave 6: agents from the official ACP Registry. A native installer is only shown, never run;
+  // sign-in status comes from the agent itself.
+  "acp:goose": {
+    id: "acp:goose", packages: [], prefix: "goose", cli: ["goose"], login: ["goose", "configure"], auth: "discovery",
+    customInstallCommand: "curl -fsSL https://github.com/block/goose/releases/download/stable/download_cli.sh | bash",
+  },
+  "acp:qwen-code": {
+    id: "acp:qwen-code", packages: ["@qwen-code/qwen-code"], prefix: "qwen", cli: ["qwen"], login: ["qwen"], auth: "discovery",
+  },
+  "acp:mistral-vibe": {
+    id: "acp:mistral-vibe", packages: [], prefix: "vibe-acp", cli: ["vibe-acp"], login: ["vibe"], auth: "discovery",
+    customInstallCommand: "pip install mistral-vibe",
+  },
+  "acp:auggie": {
+    id: "acp:auggie", packages: ["@augmentcode/auggie"], prefix: "auggie", cli: ["auggie"], login: ["auggie", "login"], auth: "discovery",
+  },
+  "acp:cline": {
+    id: "acp:cline", packages: ["cline"], prefix: "cline", cli: ["cline"], login: ["cline", "auth"], auth: "discovery",
+  },
+  "acp:kilo": {
+    id: "acp:kilo", packages: ["@kilocode/cli"], prefix: "kilo", cli: ["kilo", "kilocode"], login: ["kilo", "auth"], auth: "discovery",
+  },
+  "acp:junie": {
+    id: "acp:junie", packages: [], prefix: "junie", cli: ["junie"], login: ["junie", "login"], auth: "discovery",
+    customInstallCommand: "curl -fsSL https://junie.jetbrains.com/install.sh | bash",
+  },
+  "acp:kimi-code": {
+    id: "acp:kimi-code", packages: ["@moonshot-ai/kimi-code"], prefix: "kimi", cli: ["kimi"], login: ["kimi"], auth: "discovery",
+  },
   pi: {
     id: "pi", packages: ["@earendil-works/pi-coding-agent"], npmFlags: ["--ignore-scripts"], prefix: "pi", cli: ["pi"],
     login: ["pi"], auth: "discovery",

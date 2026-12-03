@@ -116,7 +116,7 @@ const loaded = (image: Locator) => image.evaluate((element) => (element as HTMLI
 // The text of an element that ends in an ellipsis is cut; one that fits is not.
 const cut = (locator: Locator) => locator.evaluate((element) => element.scrollWidth > element.clientWidth);
 
-test("ACP setup: eight providers with their brand marks, three steps by mouse and keyboard, activation, projects and the way back", { timeout: 120_000 }, async (context) => {
+test("ACP setup: eight providers with their brand marks, Flere agenter, three steps by mouse and keyboard, activation, projects and the way back", { timeout: 120_000 }, async (context) => {
   const { h, main } = await workspace(context, { pi: "ready", "acp:claude-code": "ready", "acp:codex": "ready", "acp:gemini": "needs-auth" }, ["acp:codex"]);
   const browser = await launchChrome();
   const errors: string[] = [];
@@ -141,10 +141,25 @@ test("ACP setup: eight providers with their brand marks, three steps by mouse an
     assert.deepEqual(await steps.evaluateAll((buttons) => buttons.map((button) => button.querySelector("span")!.textContent)),
       ["1. Oppdag CLI-er", "2. Logg inn og aktiver", "3. Prosjekter og start"]);
     const cards = wizard.locator(".acp-wizard-card");
-    await waitFor(async () => await cards.count() === 8, "eight provider cards");
     const card = (name: string) => wizard.getByRole("article", { name, exact: true });
     const status = (name: string) => text(card(name).locator(".acp-wizard-status"));
     await waitFor(async () => await status("Pi") === "Funnet · klar til aktivering", "the automatic search has finished");
+    // The six primary agents and Pi, which was found, are shown at once. Kiro is neither, so it
+    // waits behind Flere agenter, which opens and closes by mouse and by keyboard.
+    const more = wizard.getByTestId("acp-wizard-more-agents");
+    assert.deepEqual(await cards.getByRole("heading", { level: 2 }).allTextContents(),
+      ["Pi", "Claude Code", "Codex", "Gemini CLI", "OpenCode", "Cursor", "GitHub Copilot"]);
+    assert.equal(await text(more), "Flere agenter (1)");
+    assert.equal(await more.getAttribute("aria-expanded"), "false");
+    await more.focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await more.getAttribute("aria-expanded"), "true");
+    await waitFor(async () => await cards.count() === 8, "eight provider cards");
+    assert.ok(await focused(more), "the focus stays on Flere agenter");
+    await more.click();
+    await waitFor(async () => await cards.count() === 7, "Flere agenter closes again");
+    await more.click();
+    await waitFor(async () => await cards.count() === 8, "eight provider cards again");
     assert.deepEqual(await cards.getByRole("heading", { level: 2 }).allTextContents(),
       ["Pi", "Claude Code", "Codex", "Gemini CLI", "OpenCode", "Cursor", "GitHub Copilot", "Kiro"]);
     assert.deepEqual(await cards.evaluateAll((list) => list.map((item) => item.querySelector(".acp-wizard-glyph svg.provider-icon")?.getAttribute("data-brand"))),
@@ -162,13 +177,18 @@ test("ACP setup: eight providers with their brand marks, three steps by mouse an
     await card("Kiro").getByRole("button", { name: "Kopier kommandoen" }).waitFor();
     assert.deepEqual(await steps.locator(".acp-wizard-chip").allTextContents(), ["4", "1", "1"]);
 
-    // Two columns of cards and one row of steps, all inside the page: nothing is cut or left alone.
+    // Two columns of cards and one row of steps, all inside the page: nothing is cut. Flere
+    // agenter has a row of its own between the agents shown at once and the extra one.
     const grid = await box(wizard.locator(".acp-wizard-grid"));
     const cardBoxes = await Promise.all((await cards.all()).map(box));
     for (const [index, item] of cardBoxes.entries()) {
       assert.ok(inside(item, grid), `card ${index} is inside the grid`);
-      if (index % 2) assert.equal(item.top, cardBoxes[index - 1].top, `cards ${index - 1} and ${index} share a row`);
+      if (index % 2 && index < 7) assert.equal(item.top, cardBoxes[index - 1].top, `cards ${index - 1} and ${index} share a row`);
     }
+    const moreBox = await box(more);
+    assert.ok(inside(moreBox, grid) && moreBox.left === cardBoxes[0].left, "Flere agenter starts at the cards' edge");
+    assert.ok(moreBox.top >= cardBoxes[6].bottom && moreBox.bottom <= cardBoxes[7].top, "Flere agenter stands between the two groups");
+    assert.deepEqual([cardBoxes[7].left, cardBoxes[7].width], [cardBoxes[0].left, cardBoxes[0].width], "the extra card keeps the first column");
     assert.equal(new Set((await Promise.all((await steps.all()).map(box))).map((item) => item.top)).size, 1);
     assert.ok(!await cut(wizard.locator(".acp-wizard-inner")), "the page does not scroll sideways");
 
@@ -177,7 +197,14 @@ test("ACP setup: eight providers with their brand marks, three steps by mouse an
     await page.keyboard.press("ArrowRight");
     assert.equal(await step(2).getAttribute("aria-current"), "step");
     assert.ok(await focused(step(2)));
-    await waitFor(async () => await cards.count() === 4, "step 2 lists the four found agents");
+    // Step 2 keeps the list and what was opened: the four found agents get their login and
+    // activation, and the four missing ones keep the command that installs them.
+    await card("Codex").getByRole("button", { name: "Test og aktiver", exact: true }).waitFor();
+    assert.equal(await more.getAttribute("aria-expanded"), "true");
+    assert.equal(await cards.count(), 8);
+    assert.equal(await wizard.getByRole("button", { name: "Test og aktiver", exact: true }).count(), 4);
+    assert.equal(await card("Kiro").locator(".acp-wizard-command code").textContent(), "acp-fixture");
+    assert.equal(await card("Kiro").getByRole("button", { name: "Test og aktiver", exact: true }).count(), 0);
     await page.keyboard.press("End");
     assert.ok(await focused(step(3)));
     await wizard.getByRole("heading", { level: 2, name: "Standardagent" }).waitFor();
@@ -202,7 +229,8 @@ test("ACP setup: eight providers with their brand marks, three steps by mouse an
     await waitFor(() => step(2).getAttribute("aria-current").then((current) => current === "step"), "step 2 opens");
     await waitFor(() => focused(card("Gemini CLI")), "the focus is on the agent that needs a login");
     assert.equal(await card("Gemini CLI").getAttribute("data-focused"), "true");
-    assert.deepEqual(await cards.getByRole("heading", { level: 2 }).allTextContents(), ["Pi", "Claude Code", "Codex", "Gemini CLI"]);
+    assert.deepEqual(await cards.getByRole("heading", { level: 2 }).allTextContents(),
+      ["Pi", "Claude Code", "Codex", "Gemini CLI", "OpenCode", "Cursor", "GitHub Copilot", "Kiro"]);
     assert.ok(await card("Gemini CLI").getByRole("button", { name: "Test og aktiver", exact: true }).isDisabled(), "no activation before the login");
     assert.deepEqual(await card("Codex").getByRole("list", { name: "Tilgjengelige modeller" }).getByRole("listitem").allTextContents(), ["Fixture Model"]);
 
@@ -264,11 +292,17 @@ test("ACP setup: eight providers with their brand marks, three steps by mouse an
     await wizard.waitFor();
     await sidebar.waitFor({ state: "detached" });
     await step(1).click();
+    // The page was opened anew, so Flere agenter is closed again.
+    await waitFor(async () => await cards.count() === 7, "the agents shown at once in the narrow window");
+    assert.equal(await more.getAttribute("aria-expanded"), "false");
+    await more.click();
     await waitFor(async () => await cards.count() === 8, "all providers in the narrow window");
+    const narrowMore = await box(more);
     const narrow = await Promise.all((await cards.all()).map(box));
     const page620 = await box(wizard.locator(".acp-wizard-inner"));
     assert.equal(new Set(narrow.map((item) => item.left)).size, 1, "one column of cards");
     for (const item of narrow) assert.ok(item.left >= page620.left && item.right <= page620.right + 0.5, "no card is wider than the page");
+    assert.ok(narrowMore.left === narrow[0].left && narrowMore.right <= page620.right && !await cut(more), "Flere agenter fits the narrow page");
     assert.ok(!await cut(wizard), "the narrow page does not scroll sideways");
     await page.keyboard.press("Escape");
     await wizard.waitFor({ state: "detached" });

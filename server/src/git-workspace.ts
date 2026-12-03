@@ -5,8 +5,9 @@ import { constants, existsSync, realpathSync, statSync } from "node:fs";
 import { open } from "node:fs/promises";
 import path from "node:path";
 import { lineChangeCounts } from "../../shared/line-diff.ts";
-import type { GitDiffFile, GitDiffResponse, GitWorkspaceState, Project } from "../../shared/protocol.ts";
+import type { CustomGitHostConfig, DetectedGitHost, GitDiffFile, GitDiffResponse, GitWorkspaceState, Project } from "../../shared/protocol.ts";
 import { withProjectChanges } from "./worktree-handoff.ts";
+import { readGitHost } from "./git-hosts.ts";
 import { HttpError } from "./errors.ts";
 import { MAX_TEXT_FILE } from "./files.ts";
 import { guardPath, guardProjectRoot, isInside, PathError } from "./paths.ts";
@@ -76,6 +77,7 @@ interface GitWorkspaceOptions {
   dataDir: string;
   env: () => Record<string, string>;
   activeProjects: () => Project[];
+  customGitHosts?: () => readonly CustomGitHostConfig[];
   rewinding?: () => boolean;
 }
 
@@ -272,9 +274,20 @@ export class GitWorkspace {
       throw err;
     }
   }
+  // A project whose folder is gone has no remote to read. The app shows that state itself (a mark
+  // in the sidebar and a line over the message field), and the top bar asks for the host of every
+  // project it names: an error here was a failed request in the console for each of them.
+  gitHost(project: Project): Promise<DetectedGitHost | null> {
+    const root = guardProjectRoot(project.path, this.options.dataDir);
+    if (!statSync(root, { throwIfNoEntry: false })?.isDirectory()) return Promise.resolve(null);
+    return this.detectGitHost(root);
+  }
+  private detectGitHost(root: string): Promise<DetectedGitHost | null> {
+    return readGitHost(this, root, this.options.customGitHosts?.() ?? [], this.options.env().PATH);
+  }
   async status(project: Project): Promise<GitWorkspaceState> {
     if (!existsSync(project.path) || !statSync(project.path).isDirectory()) throw new HttpError(404, "Prosjektmappen finnes ikke");
-    const empty: GitWorkspaceState = { repository: false, root: project.path, commonDir: null, branch: null, detached: false, hasCommits: false, dirty: false, branches: [], worktrees: [], suggestedParent: path.join(path.dirname(project.path), ".agentic-worktrees") };
+    const empty: GitWorkspaceState = { repository: false, root: project.path, commonDir: null, branch: null, detached: false, hasCommits: false, dirty: false, branches: [], worktrees: [], suggestedParent: path.join(path.dirname(project.path), ".agentic-worktrees"), gitHost: null };
     const rootText = await this.git(project.path, ["rev-parse", "--show-toplevel"], true);
     if (!rootText) return { ...empty, message: "Mappen er ikke et Git-arbeidsområde. Initialiser og lag første commit i Git for å bruke grener og arbeidstrær." };
     const root = guardProjectRoot(rootText.replace(/\r?\n$/, ""), this.options.dataDir);
@@ -285,13 +298,13 @@ export class GitWorkspace {
     const branches = (await this.git(root, ["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"]))!.split("\n").filter(Boolean);
     const dirty = !!(await this.git(root, ["status", "--porcelain=v1", "-z", "--untracked-files=normal"]))?.length;
     const worktrees: GitWorkspaceState["worktrees"] = [];
-    const raw = (await this.git(root, ["worktree", "list", "--porcelain", "-z"]))!;
-    for (const block of raw.split("\0\0")) {
+    const [raw, gitHost] = await Promise.all([this.git(root, ["worktree", "list", "--porcelain", "-z"]), this.detectGitHost(root)]);
+    for (const block of raw!.split("\0\0")) {
       const fields = block.split("\0"), folder = fields.find((field) => field.startsWith("worktree "))?.slice(9);
       if (!folder) continue;
       worktrees.push({ path: folder, branch: fields.find((field) => field.startsWith("branch refs/heads/"))?.slice(18) ?? null, detached: fields.includes("detached"), locked: fields.some((field) => field === "locked" || field.startsWith("locked ")), prunable: fields.some((field) => field === "prunable" || field.startsWith("prunable ")) });
     }
-    return { ...empty, repository: true, root, commonDir, branch, detached: hasCommits && !branch, hasCommits, branches, dirty, worktrees, suggestedParent: path.join(path.dirname(root), ".agentic-worktrees") };
+    return { ...empty, repository: true, root, commonDir, branch, detached: hasCommits && !branch, hasCommits, branches, dirty, worktrees, gitHost, suggestedParent: path.join(path.dirname(root), ".agentic-worktrees") };
   }
   async branchName(root: string, value: unknown): Promise<string> {
     if (typeof value !== "string" || !/^[^-\s\x00-\x1f\x7f][^\s\x00-\x1f\x7f]{0,119}$/u.test(value)) throw new HttpError(400, "Bruk et grennavn på 1–120 tegn uten mellomrom eller kontrolltegn");

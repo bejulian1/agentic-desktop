@@ -186,7 +186,8 @@ flow("leverandører: de opprinnelige valgene, tilkoblingstest, Koble til med nø
     await page.locator(".settings-nav").getByRole("button", { name: "Modeller og leverandører", exact: true }).click();
     const popular = page.getByRole("list", { name: "Leverandører i katalogen" });
     await popular.locator(".setting").nth(3).waitFor();
-    assert.deepEqual((await popular.locator(".setting-text strong").allTextContents()).slice(0, 4), ["OpenRouter", "abliteration.ai", "Anthropic", "OpenAI"]);
+    // 1.5.0: the six primary providers are listed; the others are behind Flere leverandører and the search.
+    assert.deepEqual(await popular.locator(".setting-text strong").allTextContents(), ["Anthropic", "OpenAI", "Google Gemini", "OpenRouter", "xAI (Grok)", "Ollama"]);
     await page.locator(".settings-group", { hasText: "Tilkoblede leverandører" }).getByText("Demo-modell").waitFor();
     await page.getByRole("button", { name: /^Egendefinert/ }).waitFor();
 
@@ -201,6 +202,8 @@ flow("leverandører: de opprinnelige valgene, tilkoblingstest, Koble til med nø
     await page.getByRole("button", { name: "Tilbake til leverandørene" }).click();
     await popular.waitFor();
 
+    const search = page.getByRole("searchbox", { name: "Søk etter leverandør" });
+    await search.fill("abliteration");
     await page.getByRole("button", { name: "Koble til abliteration.ai" }).click();
     const view = page.getByRole("region", { name: "Koble til abliteration.ai" });
     assert.equal(await view.locator(".beta-tag, .beta-note").count(), 0);
@@ -236,7 +239,9 @@ flow("leverandører: de opprinnelige valgene, tilkoblingstest, Koble til med nø
     await row.getByRole("button", { name: "Koble fra abliteration.ai" }).click();
     await page.locator("dialog[open]").getByRole("button", { name: "Koble fra" }).click();
     await row.waitFor({ state: "detached" });
-    await popular.getByText("abliteration.ai", { exact: true }).waitFor();
+    // No longer connected, it is one of the extra providers again, found by the search.
+    await search.fill("abliteration");
+    await popular.getByRole("button", { name: "Koble til abliteration.ai", exact: true }).waitFor();
   } finally {
     fake.close();
   }

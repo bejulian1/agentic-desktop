@@ -7,7 +7,7 @@ import { getJson, normalizeProviderBaseUrl, redactModelValue, reflectsKey } from
 import { fetchLocalModels, probeLocalModels } from "./local.ts";
 import { ProviderError } from "./types.ts";
 
-export const PROVIDER_PRESETS: ProviderPreset[] = [
+const NAMED_PRESETS: ProviderPreset[] = [
   // The user confirmed live OpenRouter (436 models) and abliteration.ai connections on
   // 2026-11-14 and requested removing provider Beta labels. This is not evidence of live
   // OpenAI/Anthropic testing; connection checks remain available for each saved provider.
@@ -23,6 +23,34 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
   { id: "openai", name: "OpenAI", kind: "openai-compatible", category: "cloud", modelDiscovery: "auto", baseUrl: "https://api.openai.com/v1", apiKeyEnv: "OPENAI_API_KEY", keyRequired: true, docsUrl: "https://developers.openai.com/api/docs/models", checked: true, beta: false, note: sourceText("Direkte tilgang til modellene fra OpenAI") },
   { id: "azure-openai", name: "Azure OpenAI", kind: "openai-compatible", category: "cloud", modelDiscovery: "manual", authHeader: "api-key", baseUrl: "", keyRequired: true, docsUrl: "https://learn.microsoft.com/en-us/azure/foundry/openai/api-version-lifecycle", checked: true, note: sourceText("Bruk ressursens adresse med /openai/v1 og modellens deployment-navn.") },
   ...ADDITIONAL_PROVIDER_PRESETS,
+];
+
+/** The six Direct API providers shown first, in this order. */
+export const PRIMARY_PROVIDER_PRESET_IDS = ["anthropic", "openai", "gemini", "openrouter", "xai", "ollama"] as const;
+
+// The extras start with the model labs, then hosts and gateways. Every other cloud and gateway
+// preset follows in catalogue order, then the local servers with LM Studio first.
+const LEADING_EXTRA_IDS = [
+  "deepseek", "mistral", "groq", "perplexity", "moonshot", "zai", "alibaba", "minimax", "cohere", "cerebras",
+  "github-models", "venice", "together", "fireworks", "huggingface", "vercel", "nvidia", "cloudflare", "azure-openai", "bedrock",
+  "abliteration",
+];
+
+function presetRank(preset: ProviderPreset): number {
+  const primary = (PRIMARY_PROVIDER_PRESET_IDS as readonly string[]).indexOf(preset.id);
+  if (primary >= 0) return primary;
+  const leading = LEADING_EXTRA_IDS.indexOf(preset.id);
+  if (leading >= 0) return 100 + leading;
+  if (preset.category !== "local") return 1000;
+  return preset.id === "lm-studio" ? 2000 : 2001;
+}
+
+const isPrimary = (id: string) => (PRIMARY_PROVIDER_PRESET_IDS as readonly string[]).includes(id);
+
+export const PROVIDER_PRESETS: ProviderPreset[] = [
+  // Array.prototype.sort is stable, so presets with the same rank keep the catalogue order.
+  ...[...NAMED_PRESETS].sort((a, b) => presetRank(a) - presetRank(b))
+    .map((preset): ProviderPreset => ({ ...preset, tier: isPrimary(preset.id) ? "primary" : "extra" })),
   { id: "custom", name: "Egendefinert", kind: "openai-compatible", baseUrl: "", keyRequired: false, checked: false, note: sourceText("Alle tjenester med et OpenAI-kompatibelt API") },
 ];
 

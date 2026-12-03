@@ -33,6 +33,11 @@ export type ProviderBrand =
   | "copilot"
   | "kiro"
   | "antigravity"
+  | "goose"
+  | "auggie"
+  | "cline"
+  | "kilo"
+  | "junie"
   | "acp"
   | "local"
   | "demo"
@@ -101,6 +106,14 @@ const DRIVER_ID_BRANDS = [
   ["copilot", "copilot"],
   ["kiro", "kiro"],
   ["antigravity", "antigravity"],
+  ["goose", "goose"],
+  ["qwen-code", "qwen"],
+  ["mistral-vibe", "mistral"],
+  ["auggie", "auggie"],
+  ["cline", "cline"],
+  ["kilo", "kilo"],
+  ["junie", "junie"],
+  ["kimi-code", "moonshot"],
 ] as const;
 
 export function brandFromDriver(driver: { id?: string; name?: string; kind?: string } | string | undefined): ProviderBrand | null {
@@ -185,7 +198,7 @@ export const BRAND_NAMES: Record<ProviderBrand, () => string> = {
   perplexity: () => "Perplexity",
   cohere: () => "Cohere",
   qwen: () => "Qwen",
-  moonshot: () => "Moonshot AI",
+  moonshot: () => "Kimi / Moonshot",
   zhipu: () => "Zhipu AI",
   minimax: () => "MiniMax",
   nvidia: () => "NVIDIA",
@@ -201,6 +214,11 @@ export const BRAND_NAMES: Record<ProviderBrand, () => string> = {
   copilot: () => "GitHub Copilot",
   kiro: () => "Kiro",
   antigravity: () => "Antigravity",
+  goose: () => "Goose",
+  auggie: () => "Auggie",
+  cline: () => "Cline",
+  kilo: () => "Kilo",
+  junie: () => "Junie",
   acp: () => "ACP",
   local: () => t("Lokal modellserver"),
   demo: () => t("Demo-modell"),
@@ -236,6 +254,11 @@ export const BRAND_ACCENT_COLORS: Partial<Record<ProviderBrand, string>> = {
   copilot: "#3B82F6",
   kiro: "#7C3AED",
   antigravity: "#1A73E8",
+  goose: "#2563EB",
+  auggie: "#7351D8",
+  cline: "#1286A8",
+  kilo: "#C69800",
+  junie: "#249E3C",
   acp: "#14B8A6",
   local: "#16A34A",
   demo: "#F59E0B",
@@ -475,6 +498,36 @@ export function BrandSvg(props: {
           <rect x="0.75" y="0.75" width="14.5" height="14.5" rx="3.75" fill="#0B1020" stroke="rgba(255,255,255,0.24)" stroke-width="0.75" />
           <path d="M3.4 12.4C4.5 7.6 6.1 3.9 8 3.9s3.5 3.7 4.6 8.5" stroke={`url(#agy-${uid})`} stroke-width="1.9" stroke-linecap="round" />
           <path d="m6.4 10.6 1.6-1.65 1.6 1.65" stroke="#fff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+        </Match>
+        {/* Goose: white goose profile with an amber bill. */}
+        <Match when={props.brand === "goose"}>
+          <rect x="0.75" y="0.75" width="14.5" height="14.5" rx="3.75" fill="#2563EB" />
+          <path d="M3.2 12.6c3.5-1.3 2.7-4.8 3.9-7.4a2.7 2.7 0 0 1 4.9 2.3c-.5.8-1.8 1.1-2.3 2.1-.5 1 0 2.1 1.2 3H3.2Z" fill="#fff" />
+          <path d="m11.6 5.9 2 1.5-2.1.4Z" fill="#FBBF24" />
+          <circle cx="10.3" cy="5.9" r="0.55" fill="#142A57" />
+        </Match>
+        {/* Auggie: Augment's paired braces. */}
+        <Match when={props.brand === "auggie"}>
+          <rect x="0.75" y="0.75" width="14.5" height="14.5" rx="3.75" fill="#7351D8" />
+          <path d="M6.5 4H5.2c-.6 0-1 .4-1 1.1v1.4c0 .8-.4 1.3-1.1 1.5.7.2 1.1.7 1.1 1.5v1.4c0 .7.4 1.1 1 1.1h1.3m3-8h1.3c.6 0 1 .4 1 1.1v1.4c0 .8.4 1.3 1.1 1.5-.7.2-1.1.7-1.1 1.5v1.4c0 .7-.4 1.1-1 1.1H9.5" stroke="#fff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+        </Match>
+        {/* Cline: rounded robot face with a single antenna. */}
+        <Match when={props.brand === "cline"}>
+          <rect x="0.75" y="0.75" width="14.5" height="14.5" rx="3.75" fill="#0F3441" stroke="rgba(255,255,255,0.22)" stroke-width="0.75" />
+          <path d="m3.7 7.5-1 1.7 1 1.7h8.6l1-1.7-1-1.7Z" fill="#DDFBFF" />
+          <rect x="3.7" y="5.7" width="8.6" height="7" rx="2" fill="#DDFBFF" />
+          <path d="M6.2 8.2v2m3.6-2v2" stroke="#0F3441" stroke-width="1.4" stroke-linecap="round" />
+          <circle cx="8" cy="4.1" r="1.25" fill="#5EE1F4" />
+        </Match>
+        {/* Kilo: pixel glyphs on the signature yellow tile. */}
+        <Match when={props.brand === "kilo"}>
+          <rect x="0.75" y="0.75" width="14.5" height="14.5" rx="3.75" fill="#FFDD00" />
+          <path d="M3.4 3.4h1.3v1.3H6V6h1.3v1.3H6V6H4.7v1.3H3.4Zm5.3 0H10v1.3h1.3V6h1.3v1.3H8.7V6H10V4.7H8.7ZM3.4 8.7h1.3v2.6h2.6v1.3H3.4ZM10 8.7h2.6v3.9H8.7V10H10Zm0 1.3v1.3h1.3V10Z" fill="#18181B" fill-rule="evenodd" />
+        </Match>
+        {/* Junie: three green elements with a rounded lower stroke. */}
+        <Match when={props.brand === "junie"}>
+          <rect x="0.75" y="0.75" width="14.5" height="14.5" rx="3.75" fill="#161B19" stroke="rgba(255,255,255,0.22)" stroke-width="0.75" />
+          <path d="M6.45 3.35h3.1v3.1h-3.1Zm-3.1 3.1h3.1v3.1h-3.1Zm6.2 0h3.1v.7c0 3.75-1.9 5.5-5.5 5.5h-.7v-3.1h.7c1.65 0 2.4-.75 2.4-2.4Z" fill="#47E054" />
         </Match>
         {/* Custom ACP agents: a two-prong plug */}
         <Match when={props.brand === "acp"}>
