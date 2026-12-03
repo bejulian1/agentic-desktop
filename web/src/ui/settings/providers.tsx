@@ -13,13 +13,15 @@ import { DEFAULT_LOCAL_CONTEXT_WINDOW, modelAllowsTools } from "../../../../shar
 import type { KeyringStatus } from "../../../../shared/protocol";
 import { SecretInput } from "../SecretInput";
 import { confirmDialog } from "../dialogs";
-import { IconBack, IconCheck, IconClose, IconInfo, IconPlus, IconSearch } from "../icons";
+import { IconBack, IconCheck, IconChevron, IconClose, IconInfo, IconPlus, IconSearch } from "../icons";
 import { ProviderIcon, providerBrand } from "../ProviderIcon";
 import { Choice, Group, Page, Row, Segmented, Toggle, save } from "./parts";
 import { Select } from "../Select";
 import { LocalModelAdvisor } from "./local-model-advisor";
 import { AcpFallbackPicker } from "./project-parts";
+import { splitDirectPresets } from "../../state/provider-tiers";
 import { drivers } from "../../state/workspace-kind";
+import "../../styles/provider-disclosure.css";
 
 import { lookupMessage, plural, t } from "../../lib/i18n";
 const MOCK_PROVIDER = (p: ProviderConfig) => p.kind === "mock";
@@ -642,7 +644,6 @@ function DetectLocalRow(props: { detection: ReturnType<typeof localDetection>; o
 
 function ProviderCatalog(props: {
   presets: ProviderPreset[];
-  custom?: ProviderPreset;
   active?: boolean;
   saved: Map<string, ProviderConfig>;
   detection: ReturnType<typeof localDetection>;
@@ -653,28 +654,74 @@ function ProviderCatalog(props: {
   const [query, setQuery] = createSignal("");
   const [category, setCategory] = createSignal<CatalogCategory>("all");
   const [limit, setLimit] = createSignal(CATALOG_PAGE_SIZE);
+  const [showMore, setShowMore] = createSignal(false);
+  const moreId = createUniqueId();
   const detectedById = createMemo(() => new Map(props.detection.detected().map((match) => [match.presetId, match])));
+  const tiers = createMemo(() => splitDirectPresets(props.presets, new Set([...props.saved.keys(), ...detectedById().keys()])));
+  const searching = () => query().trim().length > 0;
+  const filteredView = () => searching() || category() !== "all";
+  const expanded = () => filteredView() || (showMore() && tiers().extra.length > 0);
+  const moreLabel = () => t("Flere leverandører ({count})", { count: tiers().extra.length });
   const categoryOf = (preset: ProviderPreset) => preset.category ?? (preset.local ? "local" : "cloud");
-  const filtered = createMemo(() => {
+  const results = createMemo(() => {
+    const { primary, extra } = tiers();
+    if (!filteredView()) return extra;
     const words = query().trim().toLowerCase().split(/\s+/);
-    return props.presets.filter((preset) => {
+    return [...primary, ...extra].filter((preset) => {
       const group = categoryOf(preset);
       if (category() !== "all" && group !== category()) return false;
       const text = [preset.name, preset.id, preset.baseUrl, lookupMessage(preset.note), categoryLabel(group)].join(" ").toLowerCase();
       return words.every((word) => text.includes(word));
     }).sort((left, right) => Number(detectedById().has(right.id)) - Number(detectedById().has(left.id)));
   });
+  const count = () => results().length + (filteredView() ? 0 : tiers().primary.length);
   let search!: HTMLInputElement;
   let list!: HTMLUListElement;
   const updateQuery = (value: string) => { setQuery(value); setLimit(CATALOG_PAGE_SIZE); };
+  const updateCategory = (value: CatalogCategory) => { setCategory(value); setLimit(CATALOG_PAGE_SIZE); };
   const clearSearch = () => { updateQuery(""); search.focus(); };
-  const showMore = () => {
+  const toggleMore = () => {
+    if (expanded()) {
+      updateCategory("all");
+      setShowMore(false);
+    } else setShowMore(true);
+  };
+  const showNextPage = () => {
     const firstNew = limit();
     setLimit(firstNew + CATALOG_PAGE_SIZE);
     list.children[firstNew]?.querySelector<HTMLButtonElement>("button")?.focus();
   };
+  const catalogRow = (preset: ProviderPreset) => {
+    const connected = () => props.saved.get(preset.id);
+    const detectedText = () => {
+      const match = detectedById().get(preset.id);
+      if (!match) return "";
+      return plural(match.modelCount, "Svarte på standardadressen ({count} modell)", "Svarte på standardadressen ({count} modeller)");
+    };
+    const open = (button: HTMLButtonElement) => {
+      const saved = connected();
+      if (saved) document.getElementById(`provider-card-${saved.id}`)?.focus();
+      else props.onConnect(preset, button);
+    };
+    return (
+      <li>
+        <Row
+          label={preset.name}
+          text={[categoryLabel(categoryOf(preset)), lookupMessage(preset.note), detectedText()].filter(Boolean).join(" · ")}
+          icon={(p) => <ProviderIcon brand={providerBrand({ kind: preset.kind, name: preset.name, presetId: preset.id, baseUrl: preset.baseUrl, localKind: preset.category === "local" })} size={p.size ?? 16} decorative />}
+        >
+          <button type="button" class="btn btn-small" aria-label={connected() ? t("Vis oppsett for {name}", { name: preset.name }) : t("Koble til {name}", { name: preset.name })} onClick={(e) => open(e.currentTarget)}>
+            <Show when={connected()} fallback={<><IconPlus size={14} /> {t("Koble til")}</>}>{t("Vis oppsett")}</Show>
+          </button>
+          <Show when={connected() && categoryOf(preset) === "local"}>
+            <button type="button" class="btn btn-small" aria-label={t("Legg til en annen server med {name}", { name: preset.name })} onClick={(e) => props.onConnect(preset, e.currentTarget)}>{t("Legg til en til")}</button>
+          </Show>
+        </Row>
+      </li>
+    );
+  };
   return (
-    <Group title={t("Leverandørkatalog")} action={<span class="provider-count" role="status">{plural(filtered().length, "{count} leverandør", "{count} leverandører")}</span>}>
+    <Group title={t("Leverandørkatalog")} action={<span class="provider-count" role="status">{plural(count(), "{count} leverandør", "{count} leverandører")}</span>}>
       <div class="provider-catalog-tools">
         <div class="settings-search">
           <IconSearch size={14} />
@@ -682,49 +729,38 @@ function ProviderCatalog(props: {
             on:keydown={(e) => { if (e.key === "Escape" && query()) { e.preventDefault(); e.stopPropagation(); clearSearch(); } }} />
           <Show when={query()}><button type="button" class="settings-search-clear" aria-label={t("Tøm leverandørsøket")} onClick={clearSearch}><IconClose size={12} /></button></Show>
         </div>
-        <Segmented<CatalogCategory> label={t("Leverandørtype")} options={categories()} value={category()} onChange={(value) => { setCategory(value); setLimit(CATALOG_PAGE_SIZE); }} />
       </div>
       <Show when={category() === "all" || category() === "local"}>
         <Show when={!props.hideDetection}><DetectLocalRow detection={props.detection} onMatches={() => { setCategory("local"); updateQuery(""); }} /></Show>
         <LocalModelAdvisor active={props.active} />
       </Show>
-      <ul class="provider-catalog-list" ref={list} aria-label={t("Leverandører i katalogen")}>
-        <For each={filtered().slice(0, limit())} fallback={<li class="provider-catalog-empty">{t("Ingen leverandører passer søket og filteret.")}</li>}>
-          {(preset) => {
-            const connected = () => props.saved.get(preset.id);
-            const detectedText = () => {
-              const match = detectedById().get(preset.id);
-              if (!match) return "";
-              return plural(match.modelCount, "Svarte på standardadressen ({count} modell)", "Svarte på standardadressen ({count} modeller)");
-            };
-            const open = (button: HTMLButtonElement) => {
-              const saved = connected();
-              if (saved) document.getElementById(`provider-card-${saved.id}`)?.focus();
-              else props.onConnect(preset, button);
-            };
-            return (
-              <li>
-                <Row
-                  label={preset.name}
-                  text={[categoryLabel(categoryOf(preset)), lookupMessage(preset.note), detectedText()].filter(Boolean).join(" · ")}
-                  icon={(p) => <ProviderIcon brand={providerBrand({ kind: preset.kind, name: preset.name, presetId: preset.id, baseUrl: preset.baseUrl, localKind: preset.category === "local" })} size={p.size ?? 16} decorative />}
-                >
-                  <button type="button" class="btn btn-small" aria-label={connected() ? t("Vis oppsett for {name}", { name: preset.name }) : t("Koble til {name}", { name: preset.name })} onClick={(e) => open(e.currentTarget)}>
-                    <Show when={connected()} fallback={<><IconPlus size={14} /> {t("Koble til")}</>}>{t("Vis oppsett")}</Show>
-                  </button>
-                  <Show when={connected() && categoryOf(preset) === "local"}>
-                    <button type="button" class="btn btn-small" aria-label={t("Legg til en annen server med {name}", { name: preset.name })} onClick={(e) => props.onConnect(preset, e.currentTarget)}>{t("Legg til en til")}</button>
-                  </Show>
-                </Row>
-              </li>
-            );
-          }}
-        </For>
-      </ul>
-      <Show when={filtered().length > limit()}>
-        <button type="button" class="provider-catalog-more link-button" onClick={showMore}>{t("Vis flere leverandører ({shown} av {total})", { shown: limit(), total: filtered().length })}</button>
+      <Show when={!filteredView() && tiers().primary.length}>
+        <ul class="provider-catalog-list" aria-label={t("Leverandører i katalogen")}>
+          <For each={tiers().primary}>{catalogRow}</For>
+        </ul>
       </Show>
-      <Show when={props.custom}>{(custom) => <button type="button" class="provider-catalog-more link-button" onClick={(e) => props.onConnect(custom(), e.currentTarget)}>{t("Egendefinert oppsett")}</button>}</Show>
+      <Show when={!searching() && (tiers().extra.length > 0 || filteredView())}>
+        <button type="button" class="provider-disclosure provider-disclosure-catalog" data-testid="direct-providers-more"
+          aria-expanded={expanded()} aria-controls={moreId} onClick={toggleMore}>
+          <IconChevron size={14} />{expanded() ? t("Skjul ekstra leverandører") : moreLabel()}
+        </button>
+      </Show>
+      <div id={moreId} hidden={!expanded()}>
+        <Show when={expanded()}>
+          <div class="provider-catalog-tools">
+            <Segmented<CatalogCategory> label={t("Leverandørtype")} options={categories()} value={category()} onChange={updateCategory} />
+          </div>
+          <ul class="provider-catalog-list" ref={list} aria-label={filteredView() ? t("Leverandører i katalogen") : moreLabel()}>
+            <For each={results().slice(0, limit())} fallback={<li class="provider-catalog-empty">{t("Ingen leverandører passer søket og filteret.")}</li>}>
+              {catalogRow}
+            </For>
+          </ul>
+          <Show when={results().length > limit()}>
+            <button type="button" class="provider-catalog-more link-button" onClick={showNextPage}>{t("Vis flere leverandører ({shown} av {total})", { shown: limit(), total: results().length })}</button>
+          </Show>
+        </Show>
+      </div>
+      <Show when={tiers().custom}>{(custom) => <button type="button" class="provider-catalog-more link-button" onClick={(e) => props.onConnect(custom(), e.currentTarget)}>{t("Egendefinert oppsett")}</button>}</Show>
     </Group>
   );
 }
@@ -741,7 +777,6 @@ export function Providers(props: { active?: boolean; welcome?: boolean } = {}) {
   const [connecting, setConnecting] = createSignal<ProviderPreset | null>(null);
   const [catalogOpen, setCatalogOpen] = createSignal(false);
   const detection = localDetection();
-  const named = () => (presets() ?? []).filter((p) => p.id !== "custom");
   const presetFor = (provider: ProviderConfig) => savedPreset(provider, presets.loading ? [] : presets.latest ?? []);
   const saved = createMemo(() => {
     const byPreset = new Map<string, ProviderConfig>();
@@ -763,8 +798,8 @@ export function Providers(props: { active?: boolean; welcome?: boolean } = {}) {
       <Show when={catalogError()}>
         <div class="provider-catalog-error" role="alert"><span>{t("Kunne ikke hente leverandører: {message}", { message: catalogError() })}</span><button type="button" class="btn btn-small" onClick={() => void refetch()}>{t("Prøv igjen")}</button></div>
       </Show>
-      <Show when={named().length}>
-        <ProviderCatalog presets={named()} custom={presets()?.find((preset) => preset.id === "custom")} saved={saved()}
+      <Show when={presets()?.length}>
+        <ProviderCatalog presets={presets() ?? []} saved={saved()}
           active={props.active !== false && !connecting()} detection={detection} hideDetection={props.welcome}
           searchRef={(input) => { catalogSearch = input; }} onConnect={connect} />
       </Show>
@@ -775,11 +810,13 @@ export function Providers(props: { active?: boolean; welcome?: boolean } = {}) {
     <Group>
       <DefaultModelRow welcome />
       <For each={app.providers.filter((provider) => !MOCK_PROVIDER(provider))}>{(provider) =>
-        <Row label={provider.name}>
-          <Show when={presetFor(provider)?.keyRequired && !provider.hasKey} fallback={ready(app.models.some((model) => model.providerId === provider.id))}>
-            <span class="muted">{t("Ingen nøkkel satt")}</span>
-          </Show>
-        </Row>
+        <div class="welcome-saved-provider" id={`provider-card-${provider.id}`} tabindex={-1}>
+          <Row label={provider.name}>
+            <Show when={presetFor(provider)?.keyRequired && !provider.hasKey} fallback={ready(app.models.some((model) => model.providerId === provider.id))}>
+              <span class="muted">{t("Ingen nøkkel satt")}</span>
+            </Show>
+          </Row>
+        </div>
       }</For>
       <DetectLocalRow detection={detection} />
       <For each={detection.detected()}>{(match) =>

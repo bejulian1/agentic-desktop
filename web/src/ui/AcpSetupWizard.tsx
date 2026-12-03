@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, lazy, Match, on, onCleanup, onMount, Show, Suspense, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, lazy, Match, on, onCleanup, onMount, Show, Suspense, Switch } from "solid-js";
 import type { DriverListing } from "../../../shared/protocol";
 import { lookupMessage, t } from "../lib/i18n";
 import { send } from "../lib/socket";
@@ -8,6 +8,7 @@ import {
 } from "../state/acp-views";
 import { app, report, setApp, setFolderPickerOpen, sortedProjects } from "../state/app";
 import { newThreadIn } from "../state/navigate";
+import { splitAcpDrivers } from "../state/provider-tiers";
 import {
   activateDriver, driverEnabled, driverFor, drivers, installDriver, openSetupTerminal,
   preferredExternal, probeDriver, readyDrivers, selectExternal,
@@ -17,6 +18,7 @@ import { AgentIcon } from "./ModelMenu";
 import { ProjectGlyph } from "./ProjectGlyph";
 import { IconCheck, IconChevron, IconClose, IconCopy, IconPlus, IconSearch, IconTerminal } from "./icons";
 import "../styles/acp-setup-wizard.css";
+import "../styles/provider-disclosure.css";
 
 const TerminalView = lazy(() => import("./TerminalDrawerView"));
 
@@ -71,6 +73,7 @@ function DriverCard(props: {
   const availability = () => props.driver.availability;
   const setup = () => props.driver.setup ?? availability()?.setup;
   const readiness = () => driverReadiness(props.driver, driverEnabled(id()));
+  const showCliSetup = () => props.step === 1 || readiness() === "missing";
   const binary = () => setup()?.cli.binaries.find((item) => item.installed);
   const version = () => binary()?.version ?? availability()?.version;
   const models = () => availability()?.authState === "ready" ? availability()?.models ?? [] : [];
@@ -131,7 +134,7 @@ function DriverCard(props: {
           {statusLabel()}
         </span>
       </div>
-      <Show when={props.step === 1}>
+      <Show when={showCliSetup()}>
         <Show when={readiness() === "missing" && setup()?.cli.installCommand}>{(command) => <Command value={command()} />}</Show>
         <div class="acp-wizard-actions">
           <Switch>
@@ -164,7 +167,7 @@ function DriverCard(props: {
           </Switch>
         </div>
       </Show>
-      <Show when={props.step === 2}>
+      <Show when={!showCliSetup()}>
         <Show when={setup()?.auth.loginCommand} fallback={<Show when={availability()?.authHint}>{(hint) => <p class="muted">{lookupMessage(hint())}</p>}</Show>}>
           {(command) => <Command value={command()} />}
         </Show>
@@ -188,7 +191,7 @@ function DriverCard(props: {
           </button>
         </div>
       </Show>
-      <Show when={props.error || cliError() || (props.step === 2 && (setup()?.auth.error || setup()?.probe.error))}>
+      <Show when={props.error || cliError() || (!showCliSetup() && (setup()?.auth.error || setup()?.probe.error))}>
         {(message) => <p class="acp-wizard-error" role="alert">{lookupMessage(message())}</p>}
       </Show>
     </article>
@@ -240,6 +243,8 @@ export function AcpSetupWizard() {
   const [step, setStep] = createSignal<Step>(acpSetupFocusDriver() ? 2 : lastAutoDetect()
     ? recommendedWizardStep(drivers(), enabled(), sortedProjects().length) : 1);
   const [focusedDriver, setFocusedDriver] = createSignal(acpSetupFocusDriver());
+  const [showMore, setShowMore] = createSignal(false);
+  const moreId = createUniqueId();
   const [busy, setBusy] = createSignal<{ id: string; action: DriverAction }>();
   const [errors, setErrors] = createSignal<Record<string, string>>({});
   const [terminal, setTerminal] = createSignal<SetupTerminal>();
@@ -282,12 +287,38 @@ export function AcpSetupWizard() {
       case 3: return sortedProjects().length;
     }
   };
-  // Step 1 lists what was found first, then what can be installed, each in the catalog's order.
-  const cardIds = createMemo(() => {
+  // Both steps list what was found first, in catalog order.
+  const cardDrivers = createMemo(() => {
     const found = installed();
-    const missing = step() === 1 ? drivers().filter((driver) => !found.includes(driver)) : [];
-    return [...found, ...missing].map((driver) => driver.id);
+    return [...found, ...drivers().filter((driver) => !found.includes(driver))];
   });
+  const cardTiers = createMemo(() => {
+    const promoted = new Set(enabled());
+    const focus = focusedDriver();
+    if (focus) promoted.add(focus);
+    return splitAcpDrivers(cardDrivers(), promoted);
+  });
+  const cardIds = createMemo(() => ({
+    primary: cardTiers().primary.map((driver) => driver.id),
+    extra: cardTiers().extra.map((driver) => driver.id),
+  }));
+  createEffect(on(() => {
+    const focus = acpSetupFocusDriver();
+    if (!focus) return;
+    const { extra } = splitAcpDrivers(cardDrivers(), new Set(enabled()));
+    return extra.some((driver) => driver.id === focus) ? focus : undefined;
+  }, (extraFocus) => {
+    if (extraFocus) setShowMore(true);
+  }));
+  const renderDriver = (id: string) => (
+    <Show when={driverFor(id)}>{(driver) =>
+      <DriverCard driver={driver()} step={step() === 2 ? 2 : 1} focused={focusedDriver() === id}
+        busy={busy()?.id === id ? busy()?.action : undefined} disabled={blocked()} error={errors()[id]}
+        onAction={(action, work) => void run(id, action, work)}
+        onSignIn={() => setFocusedDriver(id)}
+        onTerminal={(action) => void showTerminal(id, action)} />
+    }</Show>
+  );
   const goTo = (value: Step) => {
     setFocusedDriver(undefined);
     setStep(value);
@@ -404,15 +435,16 @@ export function AcpSetupWizard() {
           </Show>
           <Show when={step() === 1 || step() === 2}>
             <div class="acp-wizard-grid">
-              <For each={cardIds()}>{(id) =>
-                <Show when={driverFor(id)}>{(driver) =>
-                  <DriverCard driver={driver()} step={step() === 2 ? 2 : 1} focused={focusedDriver() === id}
-                    busy={busy()?.id === id ? busy()?.action : undefined} disabled={blocked()} error={errors()[id]}
-                    onAction={(action, work) => void run(id, action, work)}
-                    onSignIn={() => setFocusedDriver(id)}
-                    onTerminal={(action) => void showTerminal(id, action)} />
-                }</Show>
-              }</For>
+              <For each={cardIds().primary}>{renderDriver}</For>
+              <Show when={cardIds().extra.length}>
+                <button type="button" class="provider-disclosure acp-wizard-more" data-testid="acp-wizard-more-agents"
+                  aria-expanded={showMore()} aria-controls={moreId} onClick={() => setShowMore((open) => !open)}>
+                  <IconChevron size={14} />{t("Flere agenter ({count})", { count: cardIds().extra.length })}
+                </button>
+                <div id={moreId} class="provider-disclosure-content" hidden={!showMore()}>
+                  <Show when={showMore()}><For each={cardIds().extra}>{renderDriver}</For></Show>
+                </div>
+              </Show>
             </div>
           </Show>
           <Show when={step() === 3}>

@@ -123,6 +123,7 @@
 }
 
 .acp-wizard-grid:empty { display: none; }
+.acp-wizard-grid > .acp-wizard-more { grid-column: 1 / -1; justify-self: start; }
 
 .acp-wizard-card {
   display: flex;
