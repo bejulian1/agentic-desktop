@@ -63,3 +63,23 @@ export function acpFallbackOptions<D extends FallbackDriver>(engineId: string | 
   }
   return options;
 }
+
+/** The Direct API models a "direct" reserve can answer with, from the project and the app. */
+export interface DirectFallbackModels {
+  projectFallback?: string | null;
+  appFallback?: string | null;
+  projectDefault?: string | null;
+  appDefault?: string | null;
+}
+
+/**
+ * The model a "direct" reserve answers with, in the server's own order (runner.ts,
+ * directFallbackModel): the project's fallback model, the app's, the project's own model, and last
+ * the app's default model. Only the last may be the demo model; real says which models are not.
+ */
+export function directFallbackModelId(models: DirectFallbackModels, real: (id: string) => boolean): string | null {
+  for (const id of [models.projectFallback, models.appFallback, models.projectDefault]) {
+    if (id && id !== NO_FALLBACK_MODEL && real(id)) return id;
+  }
+  return models.appDefault ?? null;
+}

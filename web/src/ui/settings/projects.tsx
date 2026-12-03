@@ -375,6 +375,7 @@ function ProjectSections(props: { project: Project; onRemoved: () => void }) {
           <Row label={t("Reserveagent (ACP)")} text={t("Overstyrer appens reserveagent for ACP-tråder i dette prosjektet.")}>
             <AcpFallbackPicker
               engineId={project().fallbackAcpEngineId ?? null}
+              project={project()}
               inheritLabel={t("Appens standard")}
               onEngine={(fallbackAcpEngineId) => void change({ fallbackAcpEngineId })}
               testid="project-acp-fallback"

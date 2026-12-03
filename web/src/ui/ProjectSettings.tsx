@@ -77,7 +77,7 @@ export function AgentTab(props: {
       </div></Show>
       <Show when={isAcpWorkspace() && props.onAcpFallback && drivers().length > 0}><div class="project-agent-row">
         <div class="setting-text"><strong>{t("Reserveagent (ACP)")}</strong><span class="muted">{t("Overstyrer appens reserveagent for ACP-tråder i dette prosjektet.")}</span></div>
-        <AcpFallbackPicker engineId={props.acpFallback ?? null} inheritLabel={t("Appens standard")} onEngine={(id) => props.onAcpFallback?.(id)} testid="edit-project-acp-fallback" />
+        <AcpFallbackPicker engineId={props.acpFallback ?? null} project={{ fallbackModelId: props.fallback, defaultModelId: props.model }} inheritLabel={t("Appens standard")} onEngine={(id) => props.onAcpFallback?.(id)} testid="edit-project-acp-fallback" />
       </div></Show>
       <div class="project-agent-row">
         <div class="setting-text"><strong>{t("Tillatelser")}</strong><span class="muted">{PERMISSION_TEXT[props.permission]}</span></div>

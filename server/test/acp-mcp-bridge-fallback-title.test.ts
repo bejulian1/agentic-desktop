@@ -305,6 +305,31 @@ test("an ACP turn that echoes its bridge token shows it masked", async (t) => {
   assert.ok(!JSON.stringify(h.app.store.messages(thread.id)).includes(token));
 });
 
+test("an ACP agent's words are shown as they come, and a bridge token split over two chunks is still masked", async (t) => {
+  const h = await startHarness(t);
+  let token = "";
+  const release = Promise.withResolvers<void>();
+  h.app.drivers.register(mockDriver("acp:test", async (request, sink) => {
+    token = h.app.acpMcpBridge.tokenFor(request.threadId);
+    sink.onTextDelta("Jobber med saken.");
+    await release.promise;
+    sink.onTextDelta(` Nøkkel: ${token.slice(0, 20)}`);
+    sink.onTextDelta(`${token.slice(20)} ferdig`);
+    return {};
+  }));
+  const project = await h.project();
+  const thread = await acpThread(h, project.id, "acp:test");
+  await h.api("POST", `/api/threads/${thread.id}/messages`, { text: "start" });
+  // Watching for the token does not hold the agent's words back until the turn is over.
+  await until(async () => textOf((await h.events(thread.id)).map(({ event }) => event)) === "Jobber med saken.", "the first words while the turn runs");
+  assert.equal(h.app.store.thread(thread.id)!.running, true);
+  release.resolve();
+  const events = await h.finished(thread.id);
+  assert.equal(textOf(events), "Jobber med saken. Nøkkel: [skjult] ferdig");
+  assert.ok(!JSON.stringify(events).includes(token.slice(0, 20)), "no part of the token is shown before the rest arrives");
+  assert.ok(!JSON.stringify(h.app.store.messages(thread.id)).includes(token.slice(0, 20)));
+});
+
 test("the stdio side also runs from its own source text, as in the bundled app", async (t) => {
   const mcp = stdio(t, process.execPath, ["-e", `(${runMcpBridgeStdio.toString()})()`], { AD_BRIDGE_URL: "http://127.0.0.1:9/x", AD_BRIDGE_TOKEN: "a".repeat(64) });
   assert.equal((await mcp.request("initialize", {})).result.serverInfo.name, "agentic-desktop");
@@ -470,5 +495,7 @@ test("Antigravity is a built-in ACP agent with the official CLI, a display-only 
   const probed = await h.api<DriverListing>("POST", "/api/drivers/acp:antigravity/probe", { stage: "cli" });
   assert.equal(probed.setup?.cli.installCommand, "curl -fsSL https://antigravity.google/cli/install.sh | bash");
   assert.equal(probed.setup?.cli.canManagedInstall, false);
+  assert.equal(probed.setup?.cli.canTerminalInstall, false, "the installer is shown, never run in the app's terminal");
+  await assert.rejects(h.api("POST", "/api/drivers/acp:antigravity/setup-terminal", { action: "install" }), { status: 409 });
   await assert.rejects(h.api("POST", "/api/drivers/acp:antigravity/install"), { status: 409 });
 });

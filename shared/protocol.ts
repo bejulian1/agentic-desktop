@@ -433,7 +433,9 @@ export interface DriverSetupBinary {
 export interface DriverSetupStatus {
   /** Built-in harnesses have a fixed install and login plan; other agents only report their state. */
   guided: boolean;
-  cli: { ok: boolean; binaries: DriverSetupBinary[]; installCommand: string; canManagedInstall: boolean; installing?: boolean; error?: string };
+  // canTerminalInstall: the app can run the install in its own terminal. False for a vendor's own
+  // installer script, which is only shown for the user to copy and run.
+  cli: { ok: boolean; binaries: DriverSetupBinary[]; installCommand: string; canManagedInstall: boolean; canTerminalInstall?: boolean; installing?: boolean; error?: string };
   auth: { state: DriverSetupAuthState; loginCommand: string; detail?: string; checkedAt?: number | null; error?: string };
   probe: { ok: boolean; checkedAt?: number | null; modelCount: number; version?: string | null; error?: string };
   /** The first step that has not passed; null when the agent is set up and activated. */

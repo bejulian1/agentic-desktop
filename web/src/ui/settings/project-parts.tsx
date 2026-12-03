@@ -4,7 +4,7 @@
 import { createEffect, createMemo, createSignal, For, onMount, Show, type JSX } from "solid-js";
 import {
   ACTION_SHORTCUT, CHAT_PROJECT_ICONS, effortSteps, MAX_ACTION_COMMAND, MAX_ACTION_NAME, NO_FALLBACK_MODEL, PROJECT_COLORS,
-  type DriverListing, type ProjectAction, type ReasoningEffort,
+  type DriverListing, type Project, type ProjectAction, type ReasoningEffort,
 } from "../../../../shared/protocol";
 import { lookupMessage, t } from "../../lib/i18n";
 import { app, modelDisplayName, toast } from "../../state/app";
@@ -15,7 +15,7 @@ import { IconPicker } from "../EditProject";
 import { IconChevronDown, IconCircle, IconClose, IconGauge, IconPencil, IconPlay, IconPlus, IconTrash, IconWorktree } from "../icons";
 import { AgentIcon } from "../ModelMenu";
 import { driverFor, drivers, setupStep } from "../../state/workspace-kind";
-import { acpFallbackDisplayName, acpFallbackKind, acpFallbackOptions } from "../../state/acp-fallback";
+import { acpFallbackDisplayName, acpFallbackKind, acpFallbackOptions, directFallbackModelId } from "../../state/acp-fallback";
 import { iconFor, ProjectGlyph } from "../ProjectGlyph";
 import { modelProvider, ProviderGlyph } from "../ProviderGlyph";
 // The chips are also used in Rediger prosjekt, which can open before Innstillinger → Prosjekter has loaded.
@@ -34,7 +34,7 @@ function stepsFor(modelId: string | null | undefined): ReasoningEffort[] {
 }
 
 // A chip with a menu, like T3 Code's model and effort chips. label is the accessible name.
-function Chip(props: { label: string; testid?: string; icon: JSX.Element; text: string; entries: () => MenuEntry[] }) {
+function Chip(props: { label: string; testid?: string; icon: JSX.Element; text: string; entries: () => MenuEntry[]; menuClass?: string }) {
   const [anchor, setAnchor] = createSignal<MenuAnchor | null>(null);
   let button!: HTMLButtonElement;
   return (
@@ -53,7 +53,7 @@ function Chip(props: { label: string; testid?: string; icon: JSX.Element; text: 
         <span class="select-value">{props.text}</span>
         <IconChevronDown size={13} />
       </button>
-      <Show when={anchor()}>{(a) => <ContextMenu anchor={a()} label={props.label} class="select-menu" mount={button.closest("dialog") ?? undefined} onClose={() => setAnchor(null)} entries={props.entries()} />}</Show>
+      <Show when={anchor()}>{(a) => <ContextMenu anchor={a()} label={props.label} class={`select-menu project-chip-menu ${props.menuClass ?? ""}`} mount={button.closest("dialog") ?? undefined} onClose={() => setAnchor(null)} entries={props.entries()} />}</Show>
     </>
   );
 }
@@ -201,16 +201,29 @@ export function AcpFallbackPicker(props: {
   engineId: string | null | undefined;
   onEngine: (id: string | null) => void;
   inheritLabel?: string; // set: a project, where null follows the app's choice
+  /** The project's own Direct API models, which a "direct" reserve tries before the app's. */
+  project?: Pick<Project, "fallbackModelId" | "defaultModelId">;
   testid?: string;
 }) {
   const inherit = () => !!props.inheritLabel;
   const value = () => props.engineId ?? null;
-  const directModel = () => app.models.find((m) => m.id === app.settings.defaultModelId);
+  // The model that would answer, as the server picks it: a reserve model before the default model.
+  const directModel = () => {
+    const real = (id: string) => {
+      const model = app.models.find((m) => m.id === id);
+      return !!model && app.providers.find((p) => p.id === model.providerId)?.kind !== "mock";
+    };
+    const id = directFallbackModelId({
+      projectFallback: props.project?.fallbackModelId, appFallback: app.settings.fallbackModelId,
+      projectDefault: props.project?.defaultModelId, appDefault: app.settings.defaultModelId,
+    }, real);
+    return app.models.find((m) => m.id === id);
+  };
   const none = (size = 14) => <IconCircle size={size} />;
   const glyph = (engineId: string | null | undefined, size = 15): JSX.Element => {
     switch (acpFallbackKind(engineId, drivers())) {
       case "none": return none(size);
-      case "direct": return <ProviderGlyph family={modelProvider(app.settings.defaultModelId).family} size={size} />;
+      case "direct": return <ProviderGlyph family={modelProvider(directModel()?.id ?? app.settings.defaultModelId).family} size={size} />;
       default: return <AgentIcon driver={driverFor(engineId ?? undefined)} engineId={engineId ?? undefined} size={size} />;
     }
   };
@@ -228,7 +241,7 @@ export function AcpFallbackPicker(props: {
   }));
   return (
     <div class="project-chips">
-      <Chip label={t("Reserveagent (ACP)")} testid={props.testid} icon={glyph(effective())} text={text()} entries={entries} />
+      <Chip label={t("Reserveagent (ACP)")} testid={props.testid} icon={glyph(effective())} text={text()} entries={entries} menuClass="acp-fallback-menu" />
     </div>
   );
 }

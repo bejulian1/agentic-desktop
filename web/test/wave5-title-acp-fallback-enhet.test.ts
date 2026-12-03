@@ -6,7 +6,7 @@ import { renderToString } from "solid-js/web";
 import { runnerImport } from "vite";
 import solid from "vite-plugin-solid";
 import { DIRECT_API_FALLBACK_ENGINE, NO_FALLBACK_MODEL } from "../../shared/protocol.ts";
-import { acpFallbackDisplayName, acpFallbackKind, acpFallbackOptions } from "../src/state/acp-fallback.ts";
+import { acpFallbackDisplayName, acpFallbackKind, acpFallbackOptions, directFallbackModelId } from "../src/state/acp-fallback.ts";
 import { apiProviderColor } from "../src/state/api-profile-usage.ts";
 
 // The Node test tsconfig has JSX disabled. Vite loads the component at runtime.
@@ -114,4 +114,15 @@ test("en slettet eller manglende agent vises fortsatt som valgt, så valget kan 
   assert.equal(options.filter((o) => o.chosen).length, 1);
   // With no agents listed at all, the app still offers none and Direct API.
   assert.deepEqual(acpFallbackOptions(null, []).map((o) => o.kind), ["none", "direct"]);
+});
+
+test("directFallbackModelId: en reservemodell svarer før en standardmodell, og bare appens standard kan være demomodellen", () => {
+  const real = (id: string) => id !== "mock-demo" && id !== "gone";
+  assert.equal(directFallbackModelId({ appDefault: "main" }, real), "main");
+  assert.equal(directFallbackModelId({ appFallback: "reserve", appDefault: "main" }, real), "reserve");
+  assert.equal(directFallbackModelId({ projectFallback: "own", appFallback: "reserve", projectDefault: "project", appDefault: "main" }, real), "own");
+  // "Ingen" as the project's reserve model, a removed model and the demo model are passed over.
+  assert.equal(directFallbackModelId({ projectFallback: NO_FALLBACK_MODEL, appFallback: "gone", projectDefault: "project", appDefault: "main" }, real), "project");
+  assert.equal(directFallbackModelId({ appFallback: "mock-demo", projectDefault: "mock-demo", appDefault: "mock-demo" }, real), "mock-demo");
+  assert.equal(directFallbackModelId({}, real), null);
 });

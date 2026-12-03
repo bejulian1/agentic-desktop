@@ -199,7 +199,8 @@ export class DriverSetup {
       guided: !!plan,
       cli: {
         ok: cliOk, binaries, installCommand: plan ? installCommand(plan) : availability?.command ?? "",
-        canManagedInstall: !!plan?.packages.length && process.platform !== "win32", ...(cached.installing && { installing: true }),
+        canManagedInstall: !!plan?.packages.length && process.platform !== "win32", canTerminalInstall: !!plan?.packages.length,
+        ...(cached.installing && { installing: true }),
         ...(cached.cli?.error && { error: cached.cli.error }),
       },
       auth: {
