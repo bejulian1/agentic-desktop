@@ -54,7 +54,7 @@ async function isolatedDrivers(t: TestContext) {
 
 type Detection = AutoDetectResult & { drivers: DriverListing[]; enabledIds: string[] };
 
-test("auto-detect reports all nine built-ins and enables only confirmed ready drivers when requested", async (t) => {
+test("auto-detect reports all seventeen built-ins and enables only confirmed ready drivers when requested", async (t) => {
   const { h, bin, trace, piTrace } = await isolatedDrivers(t);
   cli(bin, trace, "agent", { "--version": [0, "cursor-agent 1.2.3"], status: [0, "Logged in as test"] });
   cli(bin, trace, "copilot", { "--version": [0, "1.2.3"], "auth status": [2, "Unknown subcommand"] });
@@ -73,7 +73,11 @@ test("auto-detect reports all nine built-ins and enables only confirmed ready dr
   assert.deepEqual(scan.detectedIds, ["pi", "acp:cursor", "acp:copilot", "acp:kiro"]);
   assert.deepEqual(scan.readyIds, ["pi", "acp:cursor"]);
   assert.deepEqual(scan.needsAuthIds, ["acp:kiro"]);
-  assert.deepEqual(scan.missingIds, ["acp:claude-code", "acp:codex", "acp:gemini", "acp:opencode", "acp:antigravity"]);
+  assert.deepEqual(scan.missingIds, [
+    "acp:claude-code", "acp:codex", "acp:gemini", "acp:opencode", "acp:antigravity",
+    "acp:goose", "acp:qwen-code", "acp:mistral-vibe", "acp:auggie", "acp:cline", "acp:kilo", "acp:junie", "acp:kimi-code",
+  ]);
+  assert.equal(scan.detectedIds.length + scan.missingIds.length, 17, "16 ACP adapters and Pi");
   assert.deepEqual(scan.enabledIds, ["acp:opencode"]);
   assert.equal(resume.mock.callCount(), 0);
   assert.equal(scan.drivers.find(({ id }) => id === "acp:cursor")?.setup?.cli.binaries[0]?.name, "agent");
@@ -115,7 +119,23 @@ test("native installers stay display-only and new providers support read-only ma
     assert.equal(driver.setup?.auth.state, state);
     assert.equal(driver.setup?.cli.installCommand, command);
     assert.equal(driver.setup?.cli.canManagedInstall, id === "acp:copilot" && process.platform !== "win32");
+    assert.equal(driver.setup?.cli.canTerminalInstall, id === "acp:copilot");
     if (id === "acp:copilot") continue;
+    for (const [suffix, body] of [["install", undefined], ["setup-terminal", { action: "install" }]] as const) {
+      await assert.rejects(h.api("POST", `/api/drivers/${id}/${suffix}`, body), { status: 409 });
+    }
+  }
+  for (const [id, command] of [
+    ["acp:goose", "curl -fsSL https://github.com/block/goose/releases/download/stable/download_cli.sh | bash"],
+    ["acp:mistral-vibe", "pip install mistral-vibe"],
+    ["acp:junie", "curl -fsSL https://junie.jetbrains.com/install.sh | bash"],
+    ["acp:antigravity", "curl -fsSL https://antigravity.google/cli/install.sh | bash"],
+  ]) {
+    const driver = await h.api<DriverListing>("POST", `/api/drivers/${id}/probe`, { stage: "cli" });
+    assert.equal(driver.setup?.cli.ok, false, id);
+    assert.equal(driver.setup?.cli.installCommand, command);
+    assert.equal(driver.setup?.cli.canManagedInstall, false, id);
+    assert.equal(driver.setup?.cli.canTerminalInstall, false, `${id}: the installer is shown, never run`);
     for (const [suffix, body] of [["install", undefined], ["setup-terminal", { action: "install" }]] as const) {
       await assert.rejects(h.api("POST", `/api/drivers/${id}/${suffix}`, body), { status: 409 });
     }

@@ -84,6 +84,8 @@ export interface DrawerTerminal {
 /** Project.fallbackModelId: no fallback model for this project, even when Settings names one. */
 export const NO_FALLBACK_MODEL = "none";
 export const DIRECT_API_FALLBACK_ENGINE = "direct";
+/** The six ACP agents shown first; the other built-in agents follow them. */
+export const PRIMARY_ACP_DRIVER_IDS = ["acp:claude-code", "acp:codex", "acp:gemini", "acp:opencode", "acp:cursor", "acp:copilot"] as const;
 
 export interface Project {
   id: string;
@@ -1099,6 +1101,7 @@ export interface ProviderPreset {
   checked: boolean; // base URL confirmed in the provider's own docs
   beta?: boolean; // not yet tried with a real key
   note?: string;
+  tier?: "primary" | "extra"; // primary presets are shown first; "custom" has none
 }
 
 export interface ListedModel {

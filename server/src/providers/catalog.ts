@@ -107,6 +107,14 @@ export const ADDITIONAL_PROVIDER_PRESETS: ProviderPreset[] = [
     checked: true, modelDiscovery: "auto", note: sourceText("Gemini-modeller med API-nøkkel fra Google AI Studio"),
   },
   {
+    // https://docs.github.com/en/github-models/use-github-models/prototyping-with-ai-models: the model
+    // catalogue lives at a different address than inference, so model IDs are typed in.
+    id: "github-models", name: "GitHub Models", category: "gateway", kind: "openai-compatible",
+    baseUrl: "https://models.github.ai/inference", apiKeyEnv: "GITHUB_TOKEN", keyRequired: true,
+    docsUrl: "https://docs.github.com/en/rest/models/inference",
+    checked: true, modelDiscovery: "manual", note: sourceText("Bruk et GITHUB_TOKEN med models:read-tilgang og modell-ID-er som openai/gpt-4.1"),
+  },
+  {
     id: "groq", name: "Groq", category: "cloud", kind: "openai-compatible",
     baseUrl: "https://api.groq.com/openai/v1", apiKeyEnv: "GROQ_API_KEY", keyRequired: true,
     docsUrl: "https://console.groq.com/docs/api-reference",
@@ -251,6 +259,13 @@ export const ADDITIONAL_PROVIDER_PRESETS: ProviderPreset[] = [
     checked: true, modelDiscovery: "manual", note: sourceText("Bruk AI Endpoints-token fra OVHcloud-prosjektet ditt"),
   },
   {
+    // https://docs.perplexity.ai: Chat Completions at the root of the API address, no model list.
+    id: "perplexity", name: "Perplexity", category: "cloud", kind: "openai-compatible",
+    baseUrl: "https://api.perplexity.ai", apiKeyEnv: "PERPLEXITY_API_KEY", keyRequired: true,
+    docsUrl: "https://docs.perplexity.ai/",
+    checked: true, modelDiscovery: "manual", note: sourceText("Sonar-modeller med nettsøk via Perplexity Sonar API (docs.perplexity.ai)"),
+  },
+  {
     id: "poe", name: "Poe", category: "gateway", kind: "openai-compatible",
     baseUrl: "https://api.poe.com/v1", apiKeyEnv: "POE_API_KEY", keyRequired: true,
     docsUrl: "https://creator.poe.com/api-reference/createChatCompletion",
@@ -327,6 +342,12 @@ export const ADDITIONAL_PROVIDER_PRESETS: ProviderPreset[] = [
     baseUrl: "https://api.together.ai/v1", apiKeyEnv: "TOGETHER_API_KEY", keyRequired: true,
     docsUrl: "https://docs.together.ai/docs/inference/openai-compatibility",
     checked: true, modelDiscovery: "auto", note: sourceText("Serverløs inferens for åpne modeller"),
+  },
+  {
+    id: "venice", name: "Venice", category: "cloud", kind: "openai-compatible",
+    baseUrl: "https://api.venice.ai/api/v1", apiKeyEnv: "VENICE_API_KEY", keyRequired: true,
+    docsUrl: "https://docs.venice.ai/",
+    checked: true, modelDiscovery: "auto", note: sourceText("Modeller via Venice sitt OpenAI-kompatible API"),
   },
   {
     id: "vercel", name: "Vercel AI Gateway", category: "gateway", kind: "openai-compatible",
