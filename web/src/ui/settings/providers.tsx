@@ -745,7 +745,7 @@ function ProviderCatalog(props: {
           <IconChevron size={14} />{expanded() ? t("Skjul ekstra leverandører") : moreLabel()}
         </button>
       </Show>
-      <div id={moreId} hidden={!expanded()}>
+      <div id={moreId} class="provider-catalog-extra" hidden={!expanded()}>
         <Show when={expanded()}>
           <div class="provider-catalog-tools">
             <Segmented<CatalogCategory> label={t("Leverandørtype")} options={categories()} value={category()} onChange={updateCategory} />

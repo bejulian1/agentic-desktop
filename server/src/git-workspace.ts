@@ -274,9 +274,12 @@ export class GitWorkspace {
       throw err;
     }
   }
+  // A project whose folder is gone has no remote to read. The app shows that state itself (a mark
+  // in the sidebar and a line over the message field), and the top bar asks for the host of every
+  // project it names: an error here was a failed request in the console for each of them.
   gitHost(project: Project): Promise<DetectedGitHost | null> {
     const root = guardProjectRoot(project.path, this.options.dataDir);
-    if (!statSync(root, { throwIfNoEntry: false })?.isDirectory()) throw new HttpError(404, "Prosjektmappen finnes ikke");
+    if (!statSync(root, { throwIfNoEntry: false })?.isDirectory()) return Promise.resolve(null);
     return this.detectGitHost(root);
   }
   private detectGitHost(root: string): Promise<DetectedGitHost | null> {

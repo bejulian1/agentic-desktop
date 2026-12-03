@@ -32,6 +32,10 @@
 }
 
 .provider-disclosure-catalog:focus-visible { outline-offset: -2px; }
+/* A search hides the › above the type filter. A line then sets the filter apart from the rows
+   before it, so it is not read as part of Modellanbefaling. */
+.provider-catalog-extra > .provider-catalog-tools { border-top: 1px solid var(--border); }
+.provider-disclosure-catalog + .provider-catalog-extra > .provider-catalog-tools { padding-top: var(--space-1); border-top: 0; }
 .settings-card > * + .welcome-saved-provider { border-top: 1px solid var(--border); }
 .welcome-saved-provider:focus-visible { outline-offset: -2px; }
 .provider-disclosure-content:not([hidden]) { display: contents; }

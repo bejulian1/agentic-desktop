@@ -82,7 +82,7 @@ export function WorkspaceStartScreen(props: { dismiss?: () => void; disabled?: b
               <For each={shownDrivers()}>{driverChip}</For>
               <Show when={extraCount()}>
                 <li class="workspace-driver-more">
-                  <button type="button" class="provider-disclosure provider-disclosure-compact" aria-expanded={showMore()}
+                  <button type="button" class="provider-disclosure provider-disclosure-compact" data-testid="workspace-start-more-agents" aria-expanded={showMore()}
                     title={showMore() ? undefined : t("Flere agenter ({count})", { count: extraCount() })}
                     onClick={() => setShowMore((open) => !open)}>
                     <IconChevron size={12} />{showMore() ? t("Skjul ekstra agenter") : t("+{count} flere", { count: extraCount() })}

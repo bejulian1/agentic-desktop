@@ -601,7 +601,7 @@ test("Reserveagent (ACP): the app's choice under Reservemodell, a project's own 
   }
 });
 
-test("ACP setup: Antigravity is the ninth agent, with its own mark and the official install command to copy, never run", { timeout: 120_000 }, async (context) => {
+test("ACP setup: Antigravity is the ninth agent, behind Flere agenter, with its own mark and the official install command to copy, never run", { timeout: 120_000 }, async (context) => {
   const agents: Agent[] = [
     { id: "pi", name: "Pi", kind: "pi" },
     CLAUDE,
@@ -632,10 +632,21 @@ test("ACP setup: Antigravity is the ninth agent, with its own mark and the offic
     await wizard.getByRole("heading", { level: 1, name: "Sett opp ACP-agenter" }).waitFor();
     await wizard.locator("#acp-wizard-step-1").click();
     const cards = wizard.locator(".acp-wizard-card");
-    await waitFor(async () => await cards.count() === 9, "nine agent cards");
     const card = (name: string) => wizard.getByRole("article", { name, exact: true });
     const status = async (name: string) => ((await card(name).locator(".acp-wizard-status").textContent()) ?? "").replace(/\s+/g, " ").trim();
     await waitFor(async () => await status("Pi") === "Funnet · klar til aktivering", "the automatic search has finished");
+
+    // The six primary agents and Pi, which was found, are listed at once. Kiro and Antigravity are
+    // neither primary nor installed here: they wait behind Flere agenter.
+    const more = wizard.getByTestId("acp-wizard-more-agents");
+    assert.deepEqual(await cards.getByRole("heading", { level: 2 }).allTextContents(),
+      ["Pi", "Claude fixture", "Codex fixture", "Gemini CLI", "OpenCode", "Cursor", "GitHub Copilot"]);
+    assert.equal((await more.textContent())?.trim(), "Flere agenter (2)");
+    assert.equal(await more.getAttribute("aria-expanded"), "false");
+    assert.equal(await card("Antigravity").count(), 0);
+    await more.click();
+    assert.equal(await more.getAttribute("aria-expanded"), "true");
+    await waitFor(async () => await cards.count() === 9, "nine agent cards");
 
     // Antigravity is one of the agents, last in the catalog's order, with a mark of its own.
     assert.deepEqual(await cards.getByRole("heading", { level: 2 }).allTextContents(),
@@ -667,8 +678,9 @@ test("ACP setup: Antigravity is the ninth agent, with its own mark and the offic
     assert.equal(await agy.locator(".acp-wizard-error").count(), 0);
     assert.equal(await status("Antigravity"), "Ikke installert", "copying installs nothing");
 
-    // Nine cards in two columns, in both window sizes and both themes: the mark at full size, the
-    // command inside its card and broken at a word or a slash, and nothing scrolling sideways.
+    // Nine cards in two columns with Flere agenter between the seventh and the eighth, in both
+    // window sizes and both themes: the mark at full size, the command inside its card and broken
+    // at a word or a slash, and nothing scrolling sideways.
     for (const viewport of SIZES) for (const theme of THEMES) {
       const where = `${viewport.width} px, ${theme}`;
       await page.setViewportSize(viewport);
@@ -677,11 +689,17 @@ test("ACP setup: Antigravity is the ninth agent, with its own mark and the offic
       const grid = await box(wizard.locator(".acp-wizard-grid"));
       const cardBoxes = await boxes(cards);
       assert.equal(new Set(cardBoxes.map((item) => Math.round(item.left))).size, 2, `two columns (${where})`);
+      // The agents shown at once fill their rows two and two, and so do the extra ones under the button.
       for (const [index, item] of cardBoxes.entries()) {
         assert.ok(inside(item, grid), `card ${index} is inside the grid (${where})`);
-        if (index % 2) assert.ok(same([item.top, cardBoxes[index - 1].top]) && same([item.height, cardBoxes[index - 1].height]), `cards ${index - 1} and ${index} share a row (${where})`);
+        const pair = index < 7 ? index % 2 === 1 : index === 8;
+        if (pair) assert.ok(same([item.top, cardBoxes[index - 1].top]) && same([item.height, cardBoxes[index - 1].height]), `cards ${index - 1} and ${index} share a row (${where})`);
       }
-      assert.ok(same([cardBoxes[8].left, cardBoxes[0].left]) && same([cardBoxes[8].width, cardBoxes[0].width]), `the ninth card keeps the first column's width (${where})`);
+      const moreBox = await box(more);
+      assert.ok(inside(moreBox, grid) && same([moreBox.left, cardBoxes[0].left]), `Flere agenter starts at the cards' edge (${where})`);
+      assert.ok(moreBox.top >= cardBoxes[6].bottom && moreBox.bottom <= cardBoxes[7].top, `Flere agenter stands between the two groups (${where})`);
+      assert.ok(!await cut(more) && await contrast(more) >= 4.5, `Flere agenter reads in full (${where})`);
+      assert.ok(same([cardBoxes[7].left, cardBoxes[0].left]) && same([cardBoxes[8].width, cardBoxes[0].width]), `the extra cards keep the columns of the first ones (${where})`);
       for (const icon of await cards.locator(".acp-wizard-glyph svg.provider-icon").all()) {
         const size = await box(icon);
         assert.deepEqual([size.width, size.height], [22, 22], `every mark is drawn at its full size (${where})`);
@@ -721,17 +739,33 @@ test("ACP setup: Antigravity is the ninth agent, with its own mark and the offic
     await page.setViewportSize(WIDE);
     await page.emulateMedia({ colorScheme: "dark" });
 
-    // Step 2 lists only what was found, so a missing Antigravity is not there, and the draft's
-    // agent row offers its setup with the same mark.
+    // Step 2 keeps the same list, still open: what was found gets its login and activation, and a
+    // missing Antigravity keeps its install command, with nothing to log in to or activate.
     await wizard.locator("#acp-wizard-step-2").click();
-    await waitFor(async () => await cards.count() === 4, "step 2 lists the four found agents");
+    await card("Claude fixture").getByRole("button", { name: "Test og aktiver", exact: true }).waitFor();
+    assert.equal(await more.getAttribute("aria-expanded"), "true");
+    assert.equal(await cards.count(), 9);
+    assert.equal(await status("Antigravity"), "Ikke installert");
+    assert.equal(await agy.locator(".acp-wizard-command code").textContent(), ANTIGRAVITY_INSTALL);
+    assert.deepEqual(await agy.getByRole("button").evaluateAll((list) => list.map((item) => item.getAttribute("aria-label") ?? item.textContent)), ["Kopier kommandoen"]);
+    await more.click();
+    assert.equal(await more.getAttribute("aria-expanded"), "false");
+    assert.equal(await cards.count(), 7);
     assert.equal(await card("Antigravity").count(), 0);
+
+    // The draft's agent row keeps Antigravity behind its own «+2 flere», and offers its setup with
+    // the same mark once that is opened.
     await page.keyboard.press("Escape");
     await wizard.waitFor({ state: "detached" });
     const hero = page.locator(".acp-draft-hero");
     await sidebar.getByRole("button", { name: "Ny tråd", exact: true }).click();
     await page.getByTestId("new-thread-project-picker").getByRole("option", { name: new RegExp(main.name) }).click();
     const offered = hero.getByRole("group", { name: "Agent" }).locator(".acp-draft-chip").filter({ hasText: "Antigravity" });
+    const moreChips = hero.getByTestId("acp-draft-more-agents");
+    await moreChips.waitFor();
+    assert.equal((await moreChips.textContent())?.trim(), "+2 flere");
+    assert.equal(await offered.count(), 0);
+    await moreChips.click();
     await offered.waitFor();
     assert.equal(await offered.locator('svg.provider-icon[data-brand="antigravity"]').count(), 1);
     assert.equal(await offered.locator(".acp-draft-status").textContent(), "Ikke installert");

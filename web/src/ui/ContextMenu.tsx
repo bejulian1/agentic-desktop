@@ -2,7 +2,7 @@
 // thread menu, the profile menu and the Browser panel's ⋯ menu. It lives in a portal, so no
 // scrolling parent clips it. Arrows, Enter, → and ← and Esc work, and the document listeners exist
 // only while it is open.
-import { createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { createEffect, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
 import { displayKeys, keysFor } from "../state/shortcuts";
 import { IconCheck, IconChevron } from "./icons";
@@ -88,6 +88,17 @@ function Level(props: { entries: MenuEntry[]; anchor: MenuAnchor; label: string;
     if (focus) requestAnimationFrame(() => document.querySelector<HTMLElement>(`.context-menu[data-depth="${props.depth + 1}"] .menu-item:not(:disabled)`)?.focus());
   };
 
+  // The entries can be made again while the menu is open (a label that waits for data, such as the
+  // Git host of a thread's project). The rows are then new elements and the one with the focus is
+  // gone: the focus would be left on the page behind the menu, where the arrow keys do nothing and
+  // Esc no longer gives it back to the button the menu came from. The row in the same place takes it.
+  let focusedRow = -1;
+  createEffect(on(() => props.entries, () => {
+    if (focusedRow < 0 || (document.activeElement && document.activeElement !== document.body)) return;
+    const list = items(el);
+    list[Math.min(focusedRow, list.length - 1)]?.focus({ preventScroll: true });
+  }, { defer: true }));
+
   onMount(() => {
     place(el, props.anchor);
     // The current choice when there is one (a Select), else the first row.
@@ -120,7 +131,8 @@ function Level(props: { entries: MenuEntry[]; anchor: MenuAnchor; label: string;
 
   return (
     <>
-      <div ref={el} class={`popover context-menu ${props.class ?? ""}`} role="menu" data-depth={props.depth} aria-label={props.label} onKeyDown={onKey}>
+      <div ref={el} class={`popover context-menu ${props.class ?? ""}`} role="menu" data-depth={props.depth} aria-label={props.label} onKeyDown={onKey}
+        onFocusIn={() => { focusedRow = items(el).indexOf(document.activeElement as HTMLButtonElement); }}>
         <For each={props.entries}>
           {(entry, i) => {
             if (entry === "sep") return <div class="menu-sep" role="separator" />;

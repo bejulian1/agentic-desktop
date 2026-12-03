@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import {
@@ -238,6 +238,10 @@ test("Git host API validates and saves instances and detects a project's origin 
   await h.api("PATCH", "/api/settings", { customGitHosts: [] });
   assert.deepEqual(await h.api("GET", `${endpoint}/host`), { host: null });
   const plain = await h.project();
+  assert.deepEqual(await h.api("GET", `/api/projects/${plain.id}/git/host`), { host: null });
+  // A project whose folder has been removed has no host, and asking is not an error: the top bar
+  // asks for every project it names. Only a project that does not exist is a 404.
+  rmSync(plain.path, { recursive: true });
   assert.deepEqual(await h.api("GET", `/api/projects/${plain.id}/git/host`), { host: null });
   await assert.rejects(h.api("GET", "/api/projects/missing/git/host"), { status: 404 });
 });

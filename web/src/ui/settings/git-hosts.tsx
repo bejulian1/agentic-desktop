@@ -63,7 +63,8 @@ export function GitHostsSettings() {
             <IconChevron size={13} />
             <span>{t("Flere Git-leverandører ({count})", { count: tiers().extra.length })}</span>
             <Show when={configuredExtra()}>
-              <span class="pill pill-accent git-host-configured">{t("{count} satt opp", { count: configuredExtra() })}</span>
+              {/* The space is for the button's name: without it a screen reader says «(3)1 satt opp». */}
+              {" "}<span class="pill pill-accent git-host-configured">{t("{count} satt opp", { count: configuredExtra() })}</span>
             </Show>
           </button>
           <div id="git-hosts-extra" class="git-hosts-extra" hidden={!more()}>
@@ -116,36 +117,6 @@ function GitHostRow(props: { host: HostOverview; customHosts: CustomGitHostConfi
           <Show when={host().capabilities.prStatusPolling}><span class="pill">{t("PR-status")}</span></Show>
           <Show when={selfHosted()}><span class="pill">{t("Selvdriftet")}</span></Show>
         </div>
-        <Show when={selfHosted()}>
-          <div class="git-host-instances">
-            <For each={instances()}>{(custom) =>
-              <div class="git-host-instance">
-                <GitHostIcon host={custom.iconVariant ?? host().icon} size={14} />
-                <span class="git-host-instance-name" title={custom.webBaseUrl}>{instanceName(custom)}</span>
-                <Show when={custom.name}><code class="muted">{custom.webBaseUrl.replace(/^https?:\/\//, "")}</code></Show>
-                <span class="git-host-instance-actions">
-                  <button type="button" class="btn btn-small btn-ghost" onClick={() => setEditing(custom)}>{t("Endre")}</button>
-                  <button type="button" class="btn btn-small btn-quiet-danger" onClick={() => void remove(custom)}>{t("Fjern")}</button>
-                </span>
-              </div>
-            }</For>
-            <Show when={editing()} keyed fallback={
-              <button type="button" class="btn btn-small git-host-add" onClick={() => setEditing("new")}><IconPlus size={13} />{t("Legg til instans")}</button>
-            }>{(current) =>
-              <InstanceForm
-                hostId={host().id as CustomHostId}
-                hostName={host().name}
-                initial={current === "new" ? undefined : current}
-                others={props.customHosts.filter(({ id }) => current === "new" || id !== current.id)}
-                cancel={() => setEditing(null)}
-                save={async (custom) => {
-                  const next = current === "new" ? [...props.customHosts, custom] : props.customHosts.map((item) => item.id === custom.id ? custom : item);
-                  if (await props.save(next)) setEditing(null);
-                }}
-              />
-            }</Show>
-          </div>
-        </Show>
       </div>
       <div class="git-host-status">
         <span class="git-host-badge" data-state={cli().state} title={t("Kommandolinjeverktøy")}>{cli().text}</span>
@@ -156,6 +127,37 @@ function GitHostRow(props: { host: HostOverview; customHosts: CustomGitHostConfi
           <button type="button" class="btn btn-small btn-ghost" onClick={() => setSettingsOpen("github")}>{t("GitHub-innstillinger")}</button>
         </Show>
       </div>
+      {/* Under the whole row, not in the text column: the form and the instance rows need the width. */}
+      <Show when={selfHosted()}>
+        <div class="git-host-instances">
+          <For each={instances()}>{(custom) =>
+            <div class="git-host-instance">
+              <GitHostIcon host={custom.iconVariant ?? host().icon} size={14} />
+              <span class="git-host-instance-name" title={custom.webBaseUrl}>{instanceName(custom)}</span>
+              <Show when={custom.name}><code class="muted">{custom.webBaseUrl.replace(/^https?:\/\//, "")}</code></Show>
+              <span class="git-host-instance-actions">
+                <button type="button" class="btn btn-small btn-ghost" onClick={() => setEditing(custom)}>{t("Endre")}</button>
+                <button type="button" class="btn btn-small btn-quiet-danger" onClick={() => void remove(custom)}>{t("Fjern")}</button>
+              </span>
+            </div>
+          }</For>
+          <Show when={editing()} keyed fallback={
+            <button type="button" class="btn btn-small git-host-add" onClick={() => setEditing("new")}><IconPlus size={13} />{t("Legg til instans")}</button>
+          }>{(current) =>
+            <InstanceForm
+              hostId={host().id as CustomHostId}
+              hostName={host().name}
+              initial={current === "new" ? undefined : current}
+              others={props.customHosts.filter(({ id }) => current === "new" || id !== current.id)}
+              cancel={() => setEditing(null)}
+              save={async (custom) => {
+                const next = current === "new" ? [...props.customHosts, custom] : props.customHosts.map((item) => item.id === custom.id ? custom : item);
+                if (await props.save(next)) setEditing(null);
+              }}
+            />
+          }</Show>
+        </div>
+      </Show>
     </div>
   );
 }

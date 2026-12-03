@@ -7,7 +7,7 @@
 .git-hosts > p[role="status"] { margin: 0; padding: var(--space-3) var(--space-4); }
 
 .git-host-row {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: var(--space-3);
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: var(--space-2) var(--space-3);
   padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border);
 }
 .git-host-mark {
@@ -33,14 +33,18 @@
 .git-host-badge[data-state="missing"]::before { background: var(--warn); }
 .git-host-badge[data-state="none"]::before { background: transparent; border: 1px solid var(--text-3); }
 
-.git-host-instances { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); margin-top: var(--space-1); }
+/* Instances and their form lie under the name and the status, across both columns: beside the
+   status badge a narrow window left the form half its width and cut an instance to "T. g…". */
+.git-host-instances { display: flex; grid-column: 2 / -1; flex-direction: column; align-items: flex-start; gap: var(--space-1); min-width: 0; container-type: inline-size; }
 .git-host-instance {
-  display: flex; align-items: center; gap: var(--space-2); width: 100%; min-width: 0;
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); width: 100%; min-width: 0;
   padding: var(--space-1) var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2);
 }
-.git-host-instance-name { overflow: hidden; color: var(--text); text-overflow: ellipsis; white-space: nowrap; }
-.git-host-instance code { overflow: hidden; min-width: 0; font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
-.git-host-instance-actions { display: inline-flex; gap: var(--space-1); margin-inline-start: auto; }
+.git-host-instance > .git-host-icon { flex: none; }
+/* The name and the address keep their width and the buttons move to a line of their own before either is cut. */
+.git-host-instance-name { overflow: hidden; max-width: 100%; color: var(--text); text-overflow: ellipsis; white-space: nowrap; }
+.git-host-instance code { overflow: hidden; max-width: 100%; font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
+.git-host-instance-actions { display: inline-flex; flex: none; gap: var(--space-1); margin-inline-start: auto; }
 .git-host-add { gap: var(--space-1); }
 
 .git-host-form {
@@ -73,8 +77,10 @@
 @media (max-width: 640px) {
   .git-host-row { grid-template-columns: auto minmax(0, 1fr); }
   .git-host-status { grid-column: 2; flex-flow: row wrap; align-items: center; }
-  .git-host-form { grid-template-columns: minmax(0, 1fr); }
 }
+/* The form follows the room it has, not the window: beside the settings menu two fields a row
+   are too narrow for an address long before the window is. */
+@container (max-width: 440px) { .git-host-form { grid-template-columns: minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) { .git-hosts-more .icon { transition: none; } }
 @media (forced-colors: active) { .git-host-badge::before { border: 1px solid; } }
 /* The top bar stays uncluttered on narrow windows. */
