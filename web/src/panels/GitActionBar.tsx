@@ -6,7 +6,11 @@ import { t } from "../lib/i18n";
 import { openExternalUrl } from "../lib/links";
 import { confirmDialog } from "../ui/dialogs";
 import { IconBranch, IconChevronDown, IconGitHub, IconSpark, IconTrash } from "../ui/icons";
+import { buildBranchUrl, buildCompareUrl, type DetectedGitHost } from "../../../shared/git-hosts";
+import { detectedGitHostFor } from "../state/git-host";
+import { GitHostIcon } from "../ui/GitHostIcon";
 import "../styles/git-action-bar.css";
+import "../styles/git-hosts.css";
 
 export function createGitActions(context: {
   projectId: () => string | null;
@@ -123,6 +127,7 @@ export function createGitActions(context: {
   };
   return {
     status, statusError, pending, error, notice, message, setMessage, staged, pull, retryPush,
+    projectId: context.projectId,
     disabled: () => loading() || !!statusError() || !!pending(),
     file: (name: string) => fileMap().get(name),
     stage: (value: boolean, file?: string) => send(value ? "stage" : "unstage", file === undefined ? { all: true } : { paths: [file] }),
@@ -273,6 +278,18 @@ function PullDialog(props: { git: Actions; initial: GitPrDraft; close: () => voi
   </Portal>;
 }
 
+const BASE_BRANCHES = ["main", "master", "trunk", "develop"];
+
+// Where a branch on another host than GitHub can be looked at: a comparison with the usual base
+// branch, or the branch itself, or the repository. Null when the host has no web view for it.
+export function hostCompareTarget(host: DetectedGitHost, branch: string, branches: readonly string[]): { url: string; compare: boolean } | null {
+  const base = BASE_BRANCHES.find(name => name !== branch && branches.includes(name));
+  const compare = host.compareUrl ?? (base ? buildCompareUrl(host, base, branch) : null);
+  if (compare) return { url: compare, compare: true };
+  const page = buildBranchUrl(host, branch) ?? host.remoteWebUrl;
+  return page ? { url: page, compare: false } : null;
+}
+
 export function GitActionBar(props: { git: Actions }) {
   const [collapsed, setCollapsed] = createSignal(false);
   const [draft, setDraft] = createSignal<GitPrDraft>();
@@ -283,13 +300,23 @@ export function GitActionBar(props: { git: Actions }) {
   const showPush = () => canPush() && status()?.hasCommits &&
     (props.git.retryPush() || (!files().length && (!status()?.upstream || !!status()?.ahead)));
   const showPr = () => !!status()?.branch && status()?.hasGitHub && status()?.hasCommits;
+  // Another host than GitHub: no in-app PR, but a link to compare the branch there.
+  const otherHost = () => {
+    const host = detectedGitHostFor(props.git.projectId());
+    return host && host.hostId !== "github" && !status()?.hasGitHub ? host : null;
+  };
+  const compareTarget = createMemo(() => {
+    const host = otherHost(), branch = status()?.branch;
+    return host && branch && status()?.hasCommits && status()?.hasOrigin ? hostCompareTarget(host, branch, status()?.branches ?? []) : null;
+  });
+  const showCompare = () => !!compareTarget();
   const drafting = () => props.git.pending() === "pr-form";
   const openDraft = async () => {
     const result = await props.git.draft();
     if (result) setDraft(result);
   };
 
-  return <Show when={files().length || showPush() || showPr() || props.git.error() || props.git.notice() || props.git.pull()}>
+  return <Show when={files().length || showPush() || showPr() || showCompare() || props.git.error() || props.git.notice() || props.git.pull()}>
     <footer class="git-action-bar">
       <Show when={props.git.error() && !draft()}><div class="git-flow-error" role="alert">{props.git.error()}</div></Show>
       <Show when={props.git.notice()}><div class="git-flow-notice" role="status">{props.git.notice()}</div></Show>
@@ -314,7 +341,7 @@ export function GitActionBar(props: { git: Actions }) {
             maxlength={10_000} value={props.git.message()} onInput={event => props.git.setMessage(event.currentTarget.value)} />
         </Show>
       </Show>
-      <Show when={(files().length && !collapsed()) || showPush() || showPr() || props.git.pull()}>
+      <Show when={(files().length && !collapsed()) || showPush() || showPr() || showCompare() || props.git.pull()}>
         <div class="git-action-buttons">
           <Show when={files().length && !collapsed()}>
             <button type="button" class="btn btn-small git-ai" disabled={props.git.disabled()} onClick={() => void props.git.generate()}>
@@ -338,6 +365,13 @@ export function GitActionBar(props: { git: Actions }) {
             </Show>
           }>{pull =>
             <button type="button" class="btn btn-small" onClick={() => openExternalUrl(pull.url)}><IconGitHub size={14} />{t("Åpne PR #{number}", { number: pull.number })}</button>
+          }</Show>
+          <Show when={showCompare() && compareTarget()}>{target =>
+            <button type="button" class="btn btn-small" data-testid="git-host-compare" title={target().url}
+              onClick={() => window.open(target().url, "_blank", "noopener,noreferrer")}>
+              <GitHostIcon host={otherHost()?.icon} size={14} />
+              {target().compare ? t("Åpne sammenligning") : t("Åpne på {host}", { host: otherHost()?.hostName ?? "" })}
+            </button>
           }</Show>
         </div>
       </Show>
