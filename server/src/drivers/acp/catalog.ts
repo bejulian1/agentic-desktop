@@ -33,6 +33,11 @@ export const BUILT_IN_ACP_ADAPTERS: readonly AcpAdapter[] = [
     id: "acp:kiro", name: "Kiro", command: "kiro-cli", args: ["acp"],
     authHint: "Sign in with Kiro CLI on this machine.", verifySession: false,
   },
+  // Wave 5: Google's official Antigravity CLI and its own ACP mode, with its own sign-in.
+  {
+    id: "acp:antigravity", name: "Antigravity", command: "agy", args: ["acp"],
+    authHint: "Sign in with Antigravity CLI on this machine.", verifySession: false,
+  },
 ];
 
 export class AcpCatalog {

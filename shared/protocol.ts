@@ -83,6 +83,7 @@ export interface DrawerTerminal {
 
 /** Project.fallbackModelId: no fallback model for this project, even when Settings names one. */
 export const NO_FALLBACK_MODEL = "none";
+export const DIRECT_API_FALLBACK_ENGINE = "direct";
 
 export interface Project {
   id: string;
@@ -97,6 +98,7 @@ export interface Project {
   fallbackModelId?: string | null; // null/undefined = inherit global, "none" = disabled for project, else model id
   defaultAcpEngineId?: string | null; // default external ACP/Pi driver id for new ACP threads in this project
   defaultAcpModelId?: string | null; // default model id for defaultAcpEngineId in this project
+  fallbackAcpEngineId?: string | null; // null/undefined = inherit global, "none" = disabled, "direct" = Direct API fallback, else ACP/Pi driver id
   pinned: boolean; // shown under Festede prosjekter in the sidebar
   agentBrowserAccess?: boolean | null; // null/unset follows Settings.agentBrowserAccess
   folderMissing?: boolean; // round 9: the folder is gone or moved; set only when true, checked on every read
@@ -431,7 +433,9 @@ export interface DriverSetupBinary {
 export interface DriverSetupStatus {
   /** Built-in harnesses have a fixed install and login plan; other agents only report their state. */
   guided: boolean;
-  cli: { ok: boolean; binaries: DriverSetupBinary[]; installCommand: string; canManagedInstall: boolean; installing?: boolean; error?: string };
+  // canTerminalInstall: the app can run the install in its own terminal. False for a vendor's own
+  // installer script, which is only shown for the user to copy and run.
+  cli: { ok: boolean; binaries: DriverSetupBinary[]; installCommand: string; canManagedInstall: boolean; canTerminalInstall?: boolean; installing?: boolean; error?: string };
   auth: { state: DriverSetupAuthState; loginCommand: string; detail?: string; checkedAt?: number | null; error?: string };
   probe: { ok: boolean; checkedAt?: number | null; modelCount: number; version?: string | null; error?: string };
   /** The first step that has not passed; null when the agent is set up and activated. */
@@ -642,6 +646,7 @@ export interface Settings {
   theme: ThemeSetting;
   defaultModelId: string | null;
   fallbackModelId?: string | null; // global fallback Direct API model when primary fails with retryable error
+  fallbackAcpEngineId?: string | null; // global fallback ACP/Pi driver id or "direct" when primary ACP agent fails before output
   defaultPermissionMode: PermissionMode;
   autoOpenAgentThreads: boolean; // open threads made by an agent in a new pane
   autoCompact?: boolean; // shorten old context automatically, default true; manual /compact is always available
@@ -2307,4 +2312,9 @@ export interface ChatMemoryReview {
   scope: string;
   proposals: ChatMemoryProposal[];
   memories: ChatProjectMemory[];
+}
+
+export interface RegenerateTitleResult {
+  title: string;
+  source: "model" | "local";
 }

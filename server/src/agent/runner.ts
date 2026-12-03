@@ -37,6 +37,7 @@ import type {
 } from "../../../shared/protocol.ts";
 import { captureCheckpoint, listCheckpoints, pruneThreadCheckpoints, rewindToCheckpoint, type CheckpointRewind } from "./checkpoints.ts";
 import { driverFailureOf, recordDriverTurnChanges } from "./runner-external.ts";
+import { DriverError } from "../drivers/failure.ts";
 import type { DriverRegistry } from "../drivers/registry.ts";
 import { driverTurnEvents } from "../drivers/turn-events.ts";
 import type { AgentDriver, DriverPrompt, DriverTurnRequest } from "../drivers/types.ts";
@@ -46,7 +47,7 @@ import type { GitWorkspace } from "../git-workspace.ts";
 import type { Schedules } from "../schedules.ts";
 import { guardProjectRoot, isInside, LOCAL_PANEL, PathError } from "../paths.ts";
 import { ProviderError, type Block, type ImageData, type Message, type Provider, type StopReason, type ToolDef } from "../providers/types.ts";
-import { MAX_ATTACHMENTS, DEFAULT_MAX_STEPS_PER_TURN, NO_FALLBACK_MODEL, agentSettingsOf, effortSteps, modelContextOf } from "../../../shared/protocol.ts";
+import { MAX_ATTACHMENTS, DEFAULT_MAX_STEPS_PER_TURN, NO_FALLBACK_MODEL, DIRECT_API_FALLBACK_ENGINE, agentSettingsOf, effortSteps, modelContextOf } from "../../../shared/protocol.ts";
 import { discoverSkills, renderSkill, SkillChanges, SkillStore, PROJECT_DIRS, type Skill } from "../skills.ts";
 import { correctionIn, relatedMemory, temporaryNote, captureMemories, cleanMemory, looksSecret, MAX_MEMORIES, memoryId, Memories } from "../memory.ts";
 import { HarnessStore, type UpgradeOp, type UpgradeProposal } from "./harness.ts";
@@ -120,6 +121,15 @@ export function isFallbackEligibleError(err: unknown): boolean {
   if (err instanceof ProviderError) return err.retryable || (err.status !== undefined && FALLBACK_STATUSES.has(err.status));
   const code = (err as { code?: unknown }).code ?? (err.cause as { code?: unknown } | undefined)?.code;
   return (typeof code === "string" && NETWORK_CODES.has(code)) || NETWORK_MESSAGE.test(err.message);
+}
+
+// Wave 5: failures of an external agent where another agent may well answer: its usage limit, no
+// answer in time, a crash or a missing program. Never a login, a busy session or a bad reply.
+const ACP_FALLBACK_KINDS = new Set(["usage-limit", "timeout", "crashed", "not-installed"]);
+
+/** May an external agent's turn that failed with this error move once to the fallback agent? */
+export function isAcpFallbackEligibleError(err: unknown): boolean {
+  return err instanceof DriverError && ACP_FALLBACK_KINDS.has(err.failure.kind);
 }
 
 export interface SendInput {
@@ -253,6 +263,8 @@ export interface RunnerDeps {
   gitWorkspace?: () => GitWorkspace;
   schedules?: () => Schedules;
   knownSecrets?: () => string[];
+  /** Wave 5: values an ACP turn must never show that its client does not know: the thread's MCP bridge token. */
+  externalRunSecrets?: (threadId: string) => string[];
   env: () => Record<string, string>;
   threadChanged: (threadId: string) => void;
   secretRequestsChanged: (requests: SecretRequest[]) => void;
@@ -1243,13 +1255,85 @@ export class Runner {
     if (this.active.get(threadId)?.steeringId === messageId) throw new HttpError(409, "Tråden kjører");
   }
 
-  private async runExternal(active: ActiveRun, driver: AgentDriver): Promise<void> {
+  /** The thread's running turn for the ACP MCP bridge: its run, its message chain and its stop signal. */
+  bridgeRun(threadId: string): { runId: string; chainId: string; signal: AbortSignal } | undefined {
+    const active = this.active.get(threadId);
+    return active && { runId: active.runId, chainId: active.job.chainId, signal: active.abort.signal };
+  }
+
+  // Wave 5: when the thread's agent fails before it has shown or asked anything, with a failure
+  // another agent may not have, the turn runs once on the fallback agent (or a Direct API model).
+  // One hop only, and the thread keeps its own agent, model and session for the next turn.
+  private async runExternalWithFallback(active: ActiveRun, failedDriver: AgentDriver): Promise<void> {
+    try {
+      await this.runExternal(active, failedDriver);
+    } catch (err) {
+      if (active.abort.signal.aborted || active.emittedOutput || active.job.kind !== "message" || !isAcpFallbackEligibleError(err)) throw err;
+      const failure = (err as DriverError).failure;
+      const thread = this.store.thread(active.threadId);
+      const project = thread && this.projectOf(thread);
+      if (!thread || project?.fallbackAcpEngineId === NO_FALLBACK_MODEL) throw err;
+      const targetId = project?.fallbackAcpEngineId || this.store.settings().fallbackAcpEngineId || undefined;
+      if (!targetId || targetId === failedDriver.id) throw err;
+      const { threadId, runId } = active;
+      const reason = (name: string, kind: string) => active.secrets.redact.text(
+        `${failedDriver.name} feilet (${failure.message || "utilgjengelig"}). Bytter til ${kind}: ${name}.`);
+      if (targetId === DIRECT_API_FALLBACK_ENGINE) {
+        const model = this.directFallbackModel(thread, project);
+        if (!model) throw err;
+        this.assertRunContext(active);
+        this.deps.drivers?.markRunActive("direct", threadId);
+        this.deps.drivers?.markRunInactive(failedDriver.id, threadId);
+        active.driver = undefined;
+        active.model = model;
+        this.store.setRunModel(runId, model.id);
+        this.log.append(threadId, {
+          type: "model.changed", runId, fallback: true, to: this.store.answerModel(model),
+          from: { modelId: failedDriver.id, modelName: failedDriver.name, providerId: failedDriver.id, providerName: failedDriver.name },
+        });
+        this.log.append(threadId, { type: "run.retrying", runId, attempt: 1, maxAttempts: 1, waitMs: 0, reason: reason(model.name, "reservemodell") });
+        await this.loop(active, model);
+        return;
+      }
+      const fallback = this.deps.drivers?.get(targetId);
+      if (!fallback || fallback.kind === "direct" || this.harnessUpdating(fallback) || this.setupBlocked(fallback)) throw err;
+      this.assertRunContext(active);
+      // The registry counts the run on the agent that has it, so neither agent is retired mid-turn.
+      this.deps.drivers?.markRunActive(fallback.id, threadId);
+      this.deps.drivers?.markRunInactive(failedDriver.id, threadId);
+      active.driver = fallback;
+      this.log.append(threadId, { type: "run.retrying", runId, attempt: 1, maxAttempts: 1, waitMs: 0, reason: reason(fallback.name, "reserveagent") });
+      // The fallback agent gets neither the thread's model ID nor its session: both belong to the other agent.
+      await this.runExternal(active, fallback, { overrideModelId: null, overrideExternalSessionId: null });
+    }
+  }
+
+  /** The Direct API model for an external turn that falls back to "direct": a real one, never the demo. */
+  private directFallbackModel(thread: Thread, project: Project | undefined): ModelConfig | undefined {
+    const settings = this.store.settings();
+    const real = (id: string | null | undefined) => {
+      const model = id && id !== NO_FALLBACK_MODEL ? this.store.model(id) : undefined;
+      return model && this.store.provider(model.providerId)?.kind !== "mock" ? model : undefined;
+    };
+    const model = real(project?.fallbackModelId) ?? real(settings.fallbackModelId) ?? real(project?.defaultModelId)
+      ?? (settings.defaultModelId ? this.store.model(settings.defaultModelId) : undefined);
+    if (!model) return undefined;
+    const provider = this.store.provider(model.providerId);
+    return thread.reasoning && effortSteps(provider?.kind, model, provider?.baseUrl).includes(thread.reasoning)
+      ? { ...model, effort: thread.reasoning }
+      : model;
+  }
+
+  private async runExternal(active: ActiveRun, driver: AgentDriver, overrides?: { overrideModelId?: string | null; overrideExternalSessionId?: string | null }): Promise<void> {
     const { threadId, turnId, runId, job } = active;
     const thread = this.store.thread(threadId)!;
     const project = this.projectOf(thread);
     if (!project || project.folderMissing) throw new HttpError(409, "Ingen prosjektmappe er valgt");
     const signal = active.abort.signal;
     signal.throwIfAborted();
+    // ACP agents get the thread's MCP bridge token in their MCP config (their other secrets come from
+    // the client's scrub values). Pi gets none, and an empty redaction lets its deltas stream unbuffered.
+    if (driver.kind === "acp") for (const value of this.deps.externalRunSecrets?.(threadId) ?? []) if (value) active.secrets.redact.add(value);
     const finished = new AbortController();
     const bridgeSignal = AbortSignal.any([signal, finished.signal]);
     const scope = { threadId, runId, signal: bridgeSignal, assertCurrent: () => this.assertRunContext(active) };
@@ -1262,6 +1346,8 @@ export class Runner {
       threadChanged: () => this.deps.threadChanged(threadId),
       usageChanged: () => { if (active.projectId) this.deps.usageChanged(active.projectId); },
       sessionChanged: (patch) => this.deps.sessionChanged?.(threadId, driver.id, patch),
+      onOutput: () => { active.emittedOutput = true; },
+      ...(overrides ? { persistSession: false } : {}),
       bridges: {
         onRequestApproval: ({ title, detail, preview, canAllowAlways }, id) =>
           this.askApproval(active, id, title, detail, canAllowAlways ?? false, undefined, bridgeSignal, preview),
@@ -1271,9 +1357,10 @@ export class Runner {
     });
     const request: DriverTurnRequest = {
       ...this.driverPrompt(job), threadId, runId, turnId, projectId: thread.projectId, cwd: project.path,
-      modelId: thread.modelId, reasoning: thread.reasoning ?? null, planMode: thread.planMode,
+      modelId: overrides && "overrideModelId" in overrides ? overrides.overrideModelId ?? null : thread.modelId,
+      reasoning: thread.reasoning ?? null, planMode: thread.planMode,
       permissionMode: effectiveMode(project, thread),
-      externalSessionId: thread.externalSessionId ?? null,
+      externalSessionId: overrides && "overrideExternalSessionId" in overrides ? overrides.overrideExternalSessionId ?? null : thread.externalSessionId ?? null,
       history: job.modelText ? this.store.messages(threadId).slice(0, -1) : this.store.messages(threadId),
     };
     let cancellation: Promise<void> | undefined;
@@ -1281,6 +1368,7 @@ export class Runner {
       cancellation ??= Promise.resolve().then(() => driver.cancel?.(threadId)).catch(() => undefined);
     };
     let steering: Promise<void> | undefined;
+    let turnFailed = false;
     signal.addEventListener("abort", cancel, { once: true });
     try {
       const turn = driver.startTurn(request, events.sink, signal);
@@ -1292,6 +1380,9 @@ export class Runner {
       }
       const result = await turn;
       if (result.externalSessionId !== undefined) events.sink.onExternalSessionId(result.externalSessionId);
+    } catch (err) {
+      turnFailed = true;
+      throw err;
     } finally {
       active.dispatchSteering = undefined;
       finished.abort();
@@ -1303,7 +1394,10 @@ export class Runner {
           const live = driver.sessionInfo?.(threadId);
           this.deps.sessionChanged?.(threadId, driver.id, { phase: live ? "idle" : "closed", pid: live?.pid, startedAt: live?.startedAt });
         }
-        events.finish();
+        // The driver's own error (with its failure kind) wins over the same message from onError.
+        if (turnFailed) {
+          try { events.finish(); } catch { /* reported by the error already thrown */ }
+        } else events.finish();
       }
     }
   }
@@ -1421,7 +1515,7 @@ export class Runner {
       if (active.job.contextKey && active.job.contextKey !== active.contextKey) throw new HttpError(409, "Meldingens Chat-kontekst er endret. Send meldingen på nytt.");
       if (active.checkpointPath) active.abort.signal.throwIfAborted();
       if (active.promptBlocked) active.abort.signal.throwIfAborted();
-      else if (active.driver) await this.runExternal(active, active.driver);
+      else if (active.driver) await this.runExternalWithFallback(active, active.driver);
       else if (active.job.kind === "message") await this.loopWithFallback(active);
       else if (active.job.kind === "shell") await this.runShell(active);
       else await this.compactNow(active, active.model!);

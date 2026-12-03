@@ -32,6 +32,7 @@ export type ProviderBrand =
   | "cursor"
   | "copilot"
   | "kiro"
+  | "antigravity"
   | "acp"
   | "local"
   | "demo"
@@ -99,6 +100,7 @@ const DRIVER_ID_BRANDS = [
   ["cursor", "cursor"],
   ["copilot", "copilot"],
   ["kiro", "kiro"],
+  ["antigravity", "antigravity"],
 ] as const;
 
 export function brandFromDriver(driver: { id?: string; name?: string; kind?: string } | string | undefined): ProviderBrand | null {
@@ -198,6 +200,7 @@ export const BRAND_NAMES: Record<ProviderBrand, () => string> = {
   cursor: () => "Cursor",
   copilot: () => "GitHub Copilot",
   kiro: () => "Kiro",
+  antigravity: () => "Antigravity",
   acp: () => "ACP",
   local: () => t("Lokal modellserver"),
   demo: () => t("Demo-modell"),
@@ -232,6 +235,7 @@ export const BRAND_ACCENT_COLORS: Partial<Record<ProviderBrand, string>> = {
   cursor: "#64748B",
   copilot: "#3B82F6",
   kiro: "#7C3AED",
+  antigravity: "#1A73E8",
   acp: "#14B8A6",
   local: "#16A34A",
   demo: "#F59E0B",
@@ -456,6 +460,21 @@ export function BrandSvg(props: {
           <path d="M3.8 7.4a4.2 4.2 0 0 1 8.4 0v3.9c0 .6-.7.9-1.2.5l-1.2-1-1.3 1.1a.8.8 0 0 1-1 0l-1.3-1.1-1.2 1c-.5.4-1.2.1-1.2-.5Z" fill="#fff" />
           <circle cx="6.4" cy="7.4" r="0.72" fill="#6D28D9" />
           <circle cx="9.6" cy="7.4" r="0.72" fill="#6D28D9" />
+        </Match>
+        {/* Antigravity: a rising arch in Google's four colours with a white up-chevron, on an ink badge
+            that keeps its contrast on light and dark themes alike */}
+        <Match when={props.brand === "antigravity"}>
+          <defs>
+            <linearGradient id={`agy-${uid}`} x1="3.4" y1="12.4" x2="12.6" y2="4" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#4285F4" />
+              <stop offset="38%" stop-color="#34A853" />
+              <stop offset="68%" stop-color="#FBBC04" />
+              <stop offset="100%" stop-color="#EA4335" />
+            </linearGradient>
+          </defs>
+          <rect x="0.75" y="0.75" width="14.5" height="14.5" rx="3.75" fill="#0B1020" stroke="rgba(255,255,255,0.24)" stroke-width="0.75" />
+          <path d="M3.4 12.4C4.5 7.6 6.1 3.9 8 3.9s3.5 3.7 4.6 8.5" stroke={`url(#agy-${uid})`} stroke-width="1.9" stroke-linecap="round" />
+          <path d="m6.4 10.6 1.6-1.65 1.6 1.65" stroke="#fff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
         </Match>
         {/* Custom ACP agents: a two-prong plug */}
         <Match when={props.brand === "acp"}>

@@ -5485,5 +5485,17 @@
   "Reservemodell": "备用模型",
   "Sist brukte agent": "上次使用的代理",
   "Standard ACP-agent": "默认 ACP 代理",
-  "Ugyldig modell for agenten": "该代理的模型无效"
+  "Ugyldig modell for agenten": "该代理的模型无效",
+  "Brukes automatisk én gang hvis en ACP-agent treffer bruksgrense, tidsavbrudd eller krasjer før svaret har startet.": "当 ACP 代理在回复开始前达到使用上限、超时或崩溃时，自动改用一次。",
+  "Direct API (standardmodell)": "Direct API（默认模型）",
+  "Fant ikke reserveagenten": "未找到备用代理",
+  "Forbidden": "禁止访问",
+  "Lager en ny tittel ut fra samtalen så langt": "根据目前的对话生成新标题",
+  "Oppdaterte tittelen.": "标题已更新。",
+  "Overstyrer appens reserveagent for ACP-tråder i dette prosjektet.": "为此项目中的 ACP 会话覆盖应用的备用代理。",
+  "Regenerer tittel": "重新生成标题",
+  "Reserveagent (ACP)": "备用代理 (ACP)",
+  "Tråden har ingen meldinger ennå": "此会话尚无消息",
+  "Unauthorized": "未授权",
+  "{name} (finnes ikke lenger)": "{name}（已不可用）"
 }

@@ -37,7 +37,7 @@ export function gitWorkspaceRoutes(route:Route,deps:ApiDeps,git:GitWorkspace,pro
    // v1.3.0: a new worktree carries the source project's choices for new threads and its actions,
    // and runs the actions marked «Kjør når et arbeidstre opprettes» there (T3 Code's setup scripts).
    if(!known){
-    deps.store.updateProject(created.id,{icon:source.icon?.startsWith('file:')?null:source.icon,color:source.color,defaultModelId:source.defaultModelId,defaultReasoningEffort:source.defaultReasoningEffort??null,agentBrowserAccess:source.agentBrowserAccess??null,actions:source.actions??[],fallbackModelId:source.fallbackModelId??null,defaultAcpEngineId:source.defaultAcpEngineId??null,defaultAcpModelId:source.defaultAcpModelId??null});
+    deps.store.updateProject(created.id,{icon:source.icon?.startsWith('file:')?null:source.icon,color:source.color,defaultModelId:source.defaultModelId,defaultReasoningEffort:source.defaultReasoningEffort??null,agentBrowserAccess:source.agentBrowserAccess??null,actions:source.actions??[],fallbackModelId:source.fallbackModelId??null,defaultAcpEngineId:source.defaultAcpEngineId??null,defaultAcpModelId:source.defaultAcpModelId??null,fallbackAcpEngineId:source.fallbackAcpEngineId??null});
     created=deps.projectScripts.copyToWorktree(source, deps.store.project(created.id)!);
    }
    deps.publish({type:'project.changed',project:created});changed(result.state.root);

@@ -48,7 +48,10 @@ import type {
 } from "../../../shared/protocol.ts";
 import { ACP_LAYOUT_PREFIX, AUTO_SETTLE_HOURS, cleanProjectActions, CODE_FONTS, UI_FONTS, WORKSPACE_MODES, type ProjectAction } from "../../../shared/protocol.ts";
 import { CHAT_WIDTHS, UI_CONTRASTS, BROWSER_ZOOMS, modelContextOf, chatToolsOf, DEFAULT_CHAT_TOOLS, ARTIFACT_LANGS, MAX_ARTIFACT_HTML, chatPersonalityId, PERSONALITIES, PROJECT_COLORS, THEME_PRESETS, TOPBAR_LAYOUTS, COMPOSER_STYLES, isAppIcon, isProjectIcon, isMaxStepsPerTurn, MIN_STEPS_PER_TURN, MAX_STEPS_PER_TURN, threadNotificationsOf, type ProjectConfig } from "../../../shared/protocol.ts";
-import { DEFAULT_LOCAL_CONTEXT_WINDOW, LOCAL_MODEL_CONTEXT_OPTIONS, NO_FALLBACK_MODEL, type AllowRule } from "../../../shared/protocol.ts";
+import { DEFAULT_LOCAL_CONTEXT_WINDOW, DIRECT_API_FALLBACK_ENGINE, LOCAL_MODEL_CONTEXT_OPTIONS, NO_FALLBACK_MODEL, type AllowRule, type RegenerateTitleResult } from "../../../shared/protocol.ts";
+import { ACP_MCP_BRIDGE_PATH, type AcpMcpBridge } from "../drivers/acp/mcp-bridge.ts";
+import { regenerateThreadTitle } from "../agent/title.ts";
+import type { Provider } from "../providers/types.ts";
 import { parseLocalRule, readLocalRules, ruleLabel, writeLocalRules } from "../agent/permissions.ts";
 import { navRoutes } from "./nav-routes.ts";
 import { harnessRoutes } from "./harness-routes.ts";
@@ -133,6 +136,9 @@ export const HANDLED = Symbol("handled");
 
 export interface ApiDeps {
   drivers: DriverRegistry;
+  acpMcpBridge?: AcpMcpBridge; // Wave 5: the ACP agents' thread tools (drivers/acp/mcp-bridge.ts)
+  modelProvider?: (model: ModelConfig) => Provider; // Wave 5: the model that writes a new thread title
+  knownSecrets?: () => string[];
   driverSetup?: DriverSetup; // the three setup steps of the built-in agents (drivers/setup.ts)
   acpSessions?: AcpSessionStore;
   github: GitHub;
@@ -255,6 +261,7 @@ export class Api {
     const { security } = this.deps;
     const method = req.method ?? "GET";
     const mutating = method !== "GET" && method !== "HEAD";
+    if (url.pathname === ACP_MCP_BRIDGE_PATH) return this.handleBridge(req, res, method);
     try {
       if (!security.originAllowed(req, mutating)) throw new HttpError(403, "Ugyldig Origin");
       const exchange = url.pathname === "/api/auth/exchange";
@@ -298,6 +305,36 @@ export class Api {
     }
   }
 
+  // Wave 5: the ACP MCP bridge's own door. Only the stdio process an ACP agent started, from this
+  // machine, with a thread's bearer token; never a page in a browser (it always sends an Origin)
+  // and never a call without a token the bridge issued. The UI's cookie is not used here.
+  private async handleBridge(req: IncomingMessage, res: ServerResponse, method: string): Promise<void> {
+    const bridge = this.deps.acpMcpBridge;
+    const remote = req.socket.remoteAddress ?? "";
+    const loopback = remote === "127.0.0.1" || remote === "::1" || remote === "::ffff:127.0.0.1";
+    const auth = req.headers.authorization;
+    const token = typeof auth === "string" && /^Bearer [0-9a-f]{64}$/.test(auth) ? auth.slice(7) : undefined;
+    try {
+      if (!bridge || method !== "POST") throw new HttpError(404, "Fant ikke ressursen");
+      if (!loopback || req.headers.origin !== undefined) throw new HttpError(403, "Forbidden");
+      if (!token || !bridge.threadOf(token)) throw new HttpError(401, "Unauthorized");
+      if (!req.headers["content-type"]?.startsWith("application/json")) throw new HttpError(415, "Forventer JSON");
+      let body: unknown;
+      try {
+        body = JSON.parse(await readBody(req));
+      } catch (error) {
+        if (error instanceof HttpError) throw error;
+        throw new HttpError(400, "Ugyldig JSON");
+      }
+      const closed = new AbortController();
+      res.once("close", () => { if (!res.writableFinished) closed.abort(); });
+      const { status, body: answer } = await bridge.handleRequest(token, body, closed.signal);
+      if (!res.writableEnded && !res.destroyed) json(res, status, answer);
+    } catch (err) {
+      this.sendError(res, err);
+    }
+  }
+
   private sendError(res: ServerResponse, err: unknown): void {
     if (res.headersSent) return void res.destroy();
     if (err instanceof TurnConflict) return json(res, 409, { error: err.message, conflicts: err.conflicts });
@@ -311,6 +348,15 @@ export class Api {
     if (status) return json(res, status, { error: (err as Error).message });
     console.error("API-feil:", (err as Error).message);
     json(res, 500, { error: "Intern feil" });
+  }
+
+  /** "direct", or an external agent that is registered now. */
+  private fallbackAgent(value: unknown): string {
+    if (value === DIRECT_API_FALLBACK_ENGINE) return DIRECT_API_FALLBACK_ENGINE;
+    const id = typeof value === "string" ? value.trim() : "";
+    const driver = id && id.length <= 100 ? this.deps.drivers?.get(id) : undefined;
+    if (!driver || driver.kind === "direct") throw new HttpError(400, "Fant ikke reserveagenten");
+    return id;
   }
 
   private project(id: string): Project {
@@ -587,6 +633,13 @@ export class Api {
         // Another agent, or none: the old agent's model would not belong to it.
         defaultAcpModelId = null;
       }
+      // Wave 5: the agent a failed external turn moves to once ("none" turns the app's off here).
+      let fallbackAcpEngineId: string | null | undefined;
+      if (body.fallbackAcpEngineId !== undefined) {
+        if (body.fallbackAcpEngineId === null || body.fallbackAcpEngineId === "") fallbackAcpEngineId = null;
+        else if (body.fallbackAcpEngineId === NO_FALLBACK_MODEL) fallbackAcpEngineId = NO_FALLBACK_MODEL;
+        else fallbackAcpEngineId = this.fallbackAgent(body.fallbackAcpEngineId);
+      }
       let actions: ProjectAction[] | undefined;
       if (body.actions !== undefined) {
         const cleaned = cleanProjectActions(body.actions);
@@ -621,6 +674,7 @@ export class Api {
         fallbackModelId,
         defaultAcpEngineId,
         defaultAcpModelId,
+        fallbackAcpEngineId,
       });
       if (newPath) {
         await this.changeProjectFolder(params.id, () => {
@@ -1045,6 +1099,14 @@ export class Api {
       return { ids: changed.map((t) => t.id), running: running.length };
     });
 
+    // Wave 5: a new title from the conversation, by a Direct API model or else made here.
+    this.route("POST", "/api/threads/:id/regenerate-title", ({ params, req }): Promise<RegenerateTitleResult> => {
+      const thread = this.thread(params.id);
+      const closed = new AbortController();
+      req.once("close", () => { if (req.destroyed && !req.complete) closed.abort(); });
+      return regenerateThreadTitle({ store, provider: this.deps.modelProvider, threadChanged, knownSecrets: this.deps.knownSecrets }, thread.id, closed.signal);
+    });
+
     this.route("DELETE", "/api/threads/:id", ({ params }) => {
       const thread = this.thread(params.id);
       if (thread.running) throw new HttpError(409, "Tråden kjører");
@@ -1267,6 +1329,10 @@ export class Api {
         if (body.fallbackModelId === null || body.fallbackModelId === "") patch.fallbackModelId = null;
         else if (typeof body.fallbackModelId === "string" && store.model(body.fallbackModelId)) patch.fallbackModelId = body.fallbackModelId;
         else throw new HttpError(400, "Fant ikke reservemodellen");
+      }
+      // Wave 5: the agent (or "direct") a failed external turn moves to once, before it has answered.
+      if (body.fallbackAcpEngineId !== undefined) {
+        patch.fallbackAcpEngineId = body.fallbackAcpEngineId === null || body.fallbackAcpEngineId === "" ? null : this.fallbackAgent(body.fallbackAcpEngineId);
       }
       if (body.autoOpenAgentThreads !== undefined) patch.autoOpenAgentThreads = body.autoOpenAgentThreads === true;
       if (body.memories !== undefined) patch.memories = body.memories === true;

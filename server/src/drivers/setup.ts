@@ -75,6 +75,12 @@ export const SETUP_PLANS: Readonly<Record<string, SetupPlan>> = {
     id: "acp:kiro", packages: [], prefix: "kiro-cli", cli: ["kiro-cli"],
     login: ["kiro-cli", "login"], auth: "kiro", customInstallCommand: "curl -fsSL https://cli.kiro.dev/install | bash",
   },
+  // Wave 5: only Google's official installer and sign-in; the command is shown, never run for the user.
+  "acp:antigravity": {
+    id: "acp:antigravity", packages: [], prefix: "agy", cli: ["agy"],
+    login: ["agy"], auth: "discovery",
+    customInstallCommand: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+  },
   pi: {
     id: "pi", packages: ["@earendil-works/pi-coding-agent"], npmFlags: ["--ignore-scripts"], prefix: "pi", cli: ["pi"],
     login: ["pi"], auth: "discovery",
@@ -193,7 +199,8 @@ export class DriverSetup {
       guided: !!plan,
       cli: {
         ok: cliOk, binaries, installCommand: plan ? installCommand(plan) : availability?.command ?? "",
-        canManagedInstall: !!plan?.packages.length && process.platform !== "win32", ...(cached.installing && { installing: true }),
+        canManagedInstall: !!plan?.packages.length && process.platform !== "win32", canTerminalInstall: !!plan?.packages.length,
+        ...(cached.installing && { installing: true }),
         ...(cached.cli?.error && { error: cached.cli.error }),
       },
       auth: {

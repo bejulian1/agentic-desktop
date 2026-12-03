@@ -549,7 +549,7 @@ test("ACP & Pi: a project's own agent and model start its new threads, and a sta
 
     // Rediger prosjekt in ACP & Pi: the agent, then its model, as two chips with the agent's mark.
     const dialog = await editProject(page, first.name);
-    assert.deepEqual(await dialog.locator(".project-agent-row .setting-text strong").allTextContents(), ["Standard ACP-agent", "Tillatelser"]);
+    assert.deepEqual(await dialog.locator(".project-agent-row .setting-text strong").allTextContents(), ["Standard ACP-agent", "Reserveagent (ACP)", "Tillatelser"]);
     const engineChip = dialog.getByTestId("project-acp-engine");
     const modelChip = dialog.getByTestId("project-acp-model");
     assert.equal(await engineChip.locator(".select-value").textContent(), "Sist brukte agent");
@@ -566,7 +566,7 @@ test("ACP & Pi: a project's own agent and model start its new threads, and a sta
     // The two chips are laid out as chips here too (the dialog can open before Innstillinger has
     // loaded): air between them, beside or under each other, at the row's end, inside the dialog.
     const chipsLaidOut = async () => {
-      assert.deepEqual(await dialog.locator(".project-chips").evaluate((element) => [getComputedStyle(element).display, getComputedStyle(element).columnGap]), ["flex", "8px"]);
+      assert.deepEqual(await dialog.locator(".project-chips").filter({ has: page.getByTestId("project-acp-engine") }).evaluate((element) => [getComputedStyle(element).display, getComputedStyle(element).columnGap]), ["flex", "8px"]);
       const [engineBox, modelBox] = [await box(engineChip), await box(modelChip)];
       const apart = same([engineBox.top, modelBox.top]) ? modelBox.left - engineBox.right : modelBox.top - engineBox.bottom;
       assert.ok(apart >= 6, `the chips are apart: ${apart}`);

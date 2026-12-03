@@ -30,6 +30,9 @@ function Command(props: { value: string }) {
   const [copied, setCopied] = createSignal(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => clearTimeout(timer));
+  // A long address breaks after a slash of its path instead of in the middle of a word, and never
+  // right after «https://». The text itself is unchanged.
+  const parts = () => props.value.split(/(?<=[^:/\s]\/)(?=[^/\s])/);
 
   async function copy() {
     try {
@@ -44,7 +47,7 @@ function Command(props: { value: string }) {
 
   return (
     <div class="acp-wizard-command">
-      <code dir="ltr">{props.value}</code>
+      <code dir="ltr"><For each={parts()}>{(part, index) => <>{index() > 0 && <wbr />}{part}</>}</For></code>
       <button type="button" class="icon-button" aria-label={t("Kopier kommandoen")} title={copied() ? t("Kopiert") : t("Kopier kommandoen")} onClick={() => void copy()}>
         <Show when={copied()} fallback={<IconCopy size={14} />}><IconCheck size={14} /></Show>
       </button>
@@ -152,7 +155,8 @@ function DriverCard(props: {
                 {props.busy === "install" || setup()?.cli.installing ? t("Installerer…") : t("Installer")}
               </button>
             </Match>
-            <Match when={setup()?.guided && setup()?.cli.installCommand}>
+            {/* A vendor's own installer script is only shown, to copy and run: the app never runs it. */}
+            <Match when={setup()?.guided && setup()?.cli.canTerminalInstall && setup()?.cli.installCommand}>
               <button type="button" class="btn btn-small" disabled={props.disabled} onClick={() => props.onTerminal("install")}>
                 <IconTerminal size={14} />{t("Åpne i terminal")}
               </button>

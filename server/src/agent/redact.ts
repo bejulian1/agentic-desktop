@@ -23,6 +23,23 @@ function consume(text: string, limit: number, patterns: string[], mask: string):
   return { output: output + text.slice(cursor, length), length };
 }
 
+// How much of the end of the text could be the start of a secret that is still arriving: the
+// longest end that is the beginning of a pattern. Only that much has to wait for the next chunk.
+function pending(text: string, patterns: string[]): number {
+  let hold = 0;
+  for (const pattern of patterns) {
+    let start = Math.max(0, text.length - pattern.length + 1);
+    while ((start = text.indexOf(pattern[0], start)) >= 0 && text.length - start > hold) {
+      if (pattern.startsWith(text.slice(start))) {
+        hold = text.length - start;
+        break;
+      }
+      start++;
+    }
+  }
+  return hold;
+}
+
 // Each run keeps its own patterns. Match longer overlapping secrets first, in one pass
 // so the replacement text itself is never scanned for secrets.
 export class RunRedaction {
@@ -48,7 +65,8 @@ export class RunRedaction {
     return this.patterns.length ? consume(value, value.length, this.patterns, this.mask).output : value;
   }
 
-  // Retain enough of the unprocessed tail to recognize a match spanning two pipe chunks.
+  // Retain the end of the unprocessed text only while it may be the start of a secret, so a match
+  // spanning two chunks is recognized and everything else is passed on at once.
   stream(dynamic = false): (text: string, end?: boolean) => string {
     const initial = { patterns: this.patterns, mask: this.mask };
     let tail = "";
@@ -56,9 +74,8 @@ export class RunRedaction {
       const patterns = dynamic ? this.patterns : initial.patterns;
       const mask = dynamic ? this.mask : initial.mask;
       if (!patterns.length) return text;
-      const overlap = patterns[0].length - 1;
       tail += text;
-      const limit = end ? tail.length : tail.length - overlap;
+      const limit = end ? tail.length : tail.length - pending(tail, patterns);
       if (limit <= 0) return "";
       const { output, length } = consume(tail, limit, patterns, mask);
       tail = tail.slice(length);

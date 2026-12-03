@@ -5485,5 +5485,17 @@
   "Reservemodell": "Ausweichmodell",
   "Sist brukte agent": "Zuletzt verwendeter Agent",
   "Standard ACP-agent": "Standard-ACP-Agent",
-  "Ugyldig modell for agenten": "Ungültiges Modell für den Agenten"
+  "Ugyldig modell for agenten": "Ungültiges Modell für den Agenten",
+  "Brukes automatisk én gang hvis en ACP-agent treffer bruksgrense, tidsavbrudd eller krasjer før svaret har startet.": "Wird automatisch einmal verwendet, wenn ein ACP-Agent vor Antwortbeginn ein Nutzungslimit erreicht, eine Zeitüberschreitung hat oder abstürzt.",
+  "Direct API (standardmodell)": "Direct API (Standardmodell)",
+  "Fant ikke reserveagenten": "Ausweichagent nicht gefunden",
+  "Forbidden": "Verboten",
+  "Lager en ny tittel ut fra samtalen så langt": "Erstellt einen neuen Titel aus dem bisherigen Gespräch",
+  "Oppdaterte tittelen.": "Titel aktualisiert.",
+  "Overstyrer appens reserveagent for ACP-tråder i dette prosjektet.": "Überschreibt den Ausweichagenten der App für ACP-Threads in diesem Projekt.",
+  "Regenerer tittel": "Titel neu generieren",
+  "Reserveagent (ACP)": "Ausweichagent (ACP)",
+  "Tråden har ingen meldinger ennå": "Der Thread hat noch keine Nachrichten",
+  "Unauthorized": "Nicht autorisiert",
+  "{name} (finnes ikke lenger)": "{name} (nicht mehr verfügbar)"
 }

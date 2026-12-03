@@ -23,7 +23,7 @@ import { actions, focusedThread, focusedThreadId, forkThread } from "../state/ac
 import { chatProjectPageId, openPalette, profileOpen } from "../state/nav";
 import { openThread } from "../state/navigate";
 import { peekModel } from "../state/thread-model";
-import { openInWindow, setPinned, toggleArchived } from "../state/thread-actions";
+import { openInWindow, regenerateThreadTitle, setPinned, toggleArchived } from "../state/thread-actions";
 import { forkSource, forkSourceTitle, openForkSource } from "../state/fork";
 import { ContextMenu, type MenuAnchor, type MenuEntry } from "./ContextMenu";
 import { IconFullView, IconWindow } from "./nav-icons";
@@ -37,7 +37,7 @@ import { room } from "../state/artifacts";
 import { displayKeys, keysFor } from "../state/shortcuts";
 import {
   IconArchive, IconBack, IconBranch, IconChat, IconChevron, IconChevronDown, IconClose, IconCode, IconLaptop, IconDetach, IconDots, IconDownload, IconForward, IconKeyboard, IconPanel, IconPanelAdd,
-  IconPin, IconPlay, IconSearch, IconSidebar, IconSplitDown, IconSplitRight, IconStop, IconStudio, IconTerminal, IconVsCode,
+  IconPin, IconPlay, IconReload, IconSearch, IconSidebar, IconSplitDown, IconSplitRight, IconStop, IconStudio, IconTerminal, IconVsCode,
 } from "./icons";
 import { MainMenu } from "./MenuBar";
 import { WindowControls } from "./WindowControls";
@@ -171,6 +171,9 @@ function ThreadTitle() {
               </dl>
               <div class="title-card-actions">
                 <button type="button" class="btn btn-small" onClick={() => run(() => setPinned(itemThread(), !itemThread().pinned))}><IconPin size={13} />{itemThread().pinned ? t("Løsne") : t("Fest")}</button>
+                <Show when={!itemThread().temporary}>
+                  <button type="button" class="btn btn-small" data-testid="topbar-regenerate-title" title={t("Lager en ny tittel ut fra samtalen så langt")} onClick={() => run(() => regenerateThreadTitle(itemThread()))}><IconReload size={13} />{t("Regenerer tittel")}</button>
+                </Show>
                 <button type="button" class="btn btn-small" title={t("En ny tråd med hele historikken. Tråden her er som før.")} onClick={() => run(() => forkThread(itemThread().id))}><IconBranch size={13} />{t("Lag gaffel")}</button>
                 <button type="button" class="btn btn-small" onClick={() => run(() => openInWindow(itemThread()))}><IconWindow size={13} />{t("Åpne i nytt vindu")}</button>
                 <button type="button" class="btn btn-small" onClick={() => run(() => toggleArchived(itemThread()))}><IconArchive size={13} />{itemThread().archived ? t("Gjenopprett") : t("Arkiver")}</button>

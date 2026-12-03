@@ -21,6 +21,27 @@ test("redaction handles six maximum-length values and encoded output across chun
   assert.equal(stream(encoded.slice(10)) + stream("", true), "[skjult]");
 });
 
+test("a redacted stream passes text on at once and waits only for what may be the start of a secret", () => {
+  const redact = new RunRedaction();
+  const secret = "hemmelig-verdi-0123456789";
+  redact.add(secret);
+  const stream = redact.stream();
+  assert.equal(stream("Jobber med saken."), "Jobber med saken.", "nothing here can begin the secret");
+  // The end of a chunk that may be the secret's beginning waits; the rest of the chunk does not.
+  assert.equal(stream(" Nøkkel: hemmelig-"), " Nøkkel: ");
+  assert.equal(stream("verdi-01234"), "");
+  assert.equal(stream("56789 ferdig"), "[skjult] ferdig");
+  // A false start is passed on as soon as it can no longer be the secret.
+  assert.equal(stream("hem"), "");
+  assert.equal(stream("melig, sa hun"), "hemmelig, sa hun");
+  assert.equal(stream("hemmelig-verdi"), "");
+  assert.equal(stream("", true), "hemmelig-verdi", "the end of the stream lets a false start out");
+  // The encoded forms of a value are watched for in the same way.
+  const encoded = Buffer.from(secret).toString("base64");
+  assert.equal(stream(`x ${encoded.slice(0, 7)}`), "x ");
+  assert.equal(stream(encoded.slice(7)) + stream("!", true), "[skjult]!");
+});
+
 async function setup(t: TestContext, mode: "ask" | "accept-edits" | "full" = "ask") {
   const dataDir = tempDir(t);
   const h = await startHarness(t, { dataDir, homeDir: tempDir(t) });
