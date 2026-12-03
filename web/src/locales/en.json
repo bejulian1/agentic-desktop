@@ -5485,5 +5485,17 @@
   "Reservemodell": "Fallback model",
   "Sist brukte agent": "Last used agent",
   "Standard ACP-agent": "Default ACP agent",
-  "Ugyldig modell for agenten": "Invalid model for the agent"
+  "Ugyldig modell for agenten": "Invalid model for the agent",
+  "Brukes automatisk én gang hvis en ACP-agent treffer bruksgrense, tidsavbrudd eller krasjer før svaret har startet.": "Used automatically once if an ACP agent hits a usage limit, times out, or crashes before the response starts.",
+  "Direct API (standardmodell)": "Direct API (default model)",
+  "Fant ikke reserveagenten": "Fallback agent not found",
+  "Forbidden": "Forbidden",
+  "Lager en ny tittel ut fra samtalen så langt": "Creates a new title based on the conversation so far",
+  "Oppdaterte tittelen.": "Updated the title.",
+  "Overstyrer appens reserveagent for ACP-tråder i dette prosjektet.": "Overrides the app fallback agent for ACP threads in this project.",
+  "Regenerer tittel": "Regenerate title",
+  "Reserveagent (ACP)": "Fallback agent (ACP)",
+  "Tråden har ingen meldinger ennå": "The thread has no messages yet",
+  "Unauthorized": "Unauthorized",
+  "{name} (finnes ikke lenger)": "{name} (no longer available)"
 }

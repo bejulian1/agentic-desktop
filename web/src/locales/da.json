@@ -5485,5 +5485,17 @@
   "Reservemodell": "Reservemodel",
   "Sist brukte agent": "Sidst brugte agent",
   "Standard ACP-agent": "Standard ACP-agent",
-  "Ugyldig modell for agenten": "Ugyldig model til agenten"
+  "Ugyldig modell for agenten": "Ugyldig model til agenten",
+  "Brukes automatisk én gang hvis en ACP-agent treffer bruksgrense, tidsavbrudd eller krasjer før svaret har startet.": "Bruges automatisk én gang, hvis en ACP-agent rammer en brugsgrænse, får timeout eller går ned, før svaret er startet.",
+  "Direct API (standardmodell)": "Direct API (standardmodel)",
+  "Fant ikke reserveagenten": "Fandt ikke reserveagenten",
+  "Forbidden": "Forbudt",
+  "Lager en ny tittel ut fra samtalen så langt": "Laver en ny titel ud fra samtalen indtil nu",
+  "Oppdaterte tittelen.": "Opdaterede titlen.",
+  "Overstyrer appens reserveagent for ACP-tråder i dette prosjektet.": "Tilsidesætter appens reserveagent for ACP-tråde i dette projekt.",
+  "Regenerer tittel": "Regenerer titel",
+  "Reserveagent (ACP)": "Reserveagent (ACP)",
+  "Tråden har ingen meldinger ennå": "Tråden har ingen beskeder endnu",
+  "Unauthorized": "Ikke godkendt",
+  "{name} (finnes ikke lenger)": "{name} (findes ikke længere)"
 }

@@ -5485,5 +5485,17 @@
   "Reservemodell": "フォールバックモデル",
   "Sist brukte agent": "最後に使ったエージェント",
   "Standard ACP-agent": "既定の ACP エージェント",
-  "Ugyldig modell for agenten": "エージェントに対して無効なモデルです"
+  "Ugyldig modell for agenten": "エージェントに対して無効なモデルです",
+  "Brukes automatisk én gang hvis en ACP-agent treffer bruksgrense, tidsavbrudd eller krasjer før svaret har startet.": "ACP エージェントが応答開始前に使用上限に達した、タイムアウトした、またはクラッシュした場合に自動で1回使用されます。",
+  "Direct API (standardmodell)": "Direct API（既定モデル）",
+  "Fant ikke reserveagenten": "フォールバックエージェントが見つかりません",
+  "Forbidden": "アクセス拒否",
+  "Lager en ny tittel ut fra samtalen så langt": "これまでの会話から新しいタイトルを作成します",
+  "Oppdaterte tittelen.": "タイトルを更新しました。",
+  "Overstyrer appens reserveagent for ACP-tråder i dette prosjektet.": "このプロジェクトの ACP スレッドでアプリのフォールバックエージェントを上書きします。",
+  "Regenerer tittel": "タイトルを再生成",
+  "Reserveagent (ACP)": "フォールバックエージェント (ACP)",
+  "Tråden har ingen meldinger ennå": "スレッドにはまだメッセージがありません",
+  "Unauthorized": "認証されていません",
+  "{name} (finnes ikke lenger)": "{name}（利用できません）"
 }
