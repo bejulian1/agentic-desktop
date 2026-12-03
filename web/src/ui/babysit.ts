@@ -1,9 +1,10 @@
-import { parsePullUrl, pullKey } from "../../../shared/linked-pr";
+import { isGitHubLinkedPr, parseLinkedPr, pullKey, pullUrl } from "../../../shared/linked-pr";
 import type { GitHubScope, LinkedPr, PrWatch, RunStatus, RunWatchStatus, Thread } from "../../../shared/protocol";
 import { ApiError, get } from "../lib/api";
 import { lookupMessage, t } from "../lib/i18n";
 import { prWatchMode, prWatchStatus } from "../lib/pr-watch";
-import { toast } from "../state/app";
+import { app, toast } from "../state/app";
+import { linkedPrHostName, linkedPrTitle } from "../state/git-host";
 import { removePrWatch, savePrWatch } from "../state/pr-watch";
 
 type TaskWatch = {
@@ -86,9 +87,20 @@ function watchStatus(watches: PrWatch[]): Status {
   return { title: title(), rows, link: url ? { url, label: t("Åpne på GitHub") } : undefined };
 }
 
+// Only GitHub reviews can be watched. Others get a link instead of a request to /api/github.
+function otherHostStatus(pull: LinkedPr): Status {
+  const customHosts = app.settings.customGitHosts ?? [];
+  const url = pull.url ?? pullUrl(pull, customHosts);
+  return {
+    title: title(),
+    text: t("{review} kan ikke overvåkes her. Overvåking virker bare for GitHub-PR-er.", { review: linkedPrTitle(pull, customHosts) }),
+    link: url ? { url, label: t("Åpne på {host}", { host: linkedPrHostName(pull, customHosts) }) } : undefined,
+  };
+}
+
 async function pullTarget(arg: string, thread: Thread, projectId: string | null): Promise<LinkedPr | null> {
   if (!arg) return thread.linkedPr ?? null;
-  const pull = parsePullUrl(arg);
+  const pull = parseLinkedPr(arg, app.settings.customGitHosts ?? []);
   if (pull) return pull;
   const match = /^#?([1-9]\d{0,9})$/.exec(arg);
   if (!match) return null;
@@ -143,6 +155,7 @@ export async function babysit(arg: string, thread: Thread | undefined, projectId
         const reference = (autoWake ? rest.slice(0, -1) : rest).join(" ");
         const pull = await pullTarget(reference, savedThread, projectId);
         if (!pull) return { title: title(), text: t("Oppgi en GitHub-PR-lenke, eller bruk /babysit pr #14 i et Kode-prosjekt.") };
+        if (!isGitHubLinkedPr(pull)) return otherHostStatus(pull);
         return watchStatus([await savePrWatch(savedThread.id, pull, autoWake ? "auto-wake" : undefined)]);
       }
       case "":

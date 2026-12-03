@@ -1,8 +1,9 @@
 // The thread menu, on right-click and on ⋯ in the sidebar: one list of entries for both, and for
 // the cards in the smart sidebar.
 import { t } from "../lib/i18n";
-import { pullUrl } from "../../../shared/linked-pr";
-import { editThreadPull, updateThreadPull } from "./thread-pull";
+import { isGitHubLinkedPr, pullUrl } from "../../../shared/linked-pr";
+import { editThreadPull, threadPullLabel, updateThreadPull } from "./thread-pull";
+import { linkedPrHostName, linkedPrShortLabel } from "../state/git-host";
 import type { Thread } from "../../../shared/protocol";
 import { app, deleteThread, moveToSection, report, sectionsFor, sortedChatProjects } from "../state/app";
 import { patch } from "../lib/api";
@@ -126,18 +127,21 @@ export function threadMenuEntries(thread: Thread, startRename: () => void): Menu
 function pullEntries(thread: Thread): MenuEntry[] {
   const linked = thread.linkedPr;
   const link = {
-    label: linked ? t("Endre GitHub-PR…") : t("Knytt til GitHub-PR…"),
+    label: threadPullLabel(thread),
     icon: IconBranch,
     run: () => editThreadPull(thread),
   };
   if (!linked) return [link];
-  const openUrl = linked.url ?? pullUrl(linked);
+  const customHosts = app.settings.customGitHosts ?? [];
+  const github = isGitHubLinkedPr(linked);
+  const openUrl = linked.url ?? pullUrl(linked, customHosts);
+  const host = linkedPrHostName(linked, customHosts);
   return [{
-    label: t("Tilknyttet PR #{number}", { number: linked.number }),
-    title: linked.repo,
+    label: github ? t("Tilknyttet PR #{number}", { number: linked.number }) : t("Tilknyttet {review} #{number}", { review: linkedPrShortLabel(linked), number: linked.number }),
+    title: github ? linked.repo : `${host} · ${linked.repo}`,
     icon: IconBranch,
     children: [
-      { label: t("Åpne på GitHub"), icon: IconGlobe, run: () => { window.open(openUrl, "_blank", "noopener,noreferrer"); } },
+      ...(openUrl ? [{ label: github ? t("Åpne på GitHub") : t("Åpne på {host}", { host }), icon: IconGlobe, run: () => { window.open(openUrl, "_blank", "noopener,noreferrer"); } } as MenuEntry] : []),
       link,
       { label: t("Fjern PR-tilknytning"), run: () => updateThreadPull(thread.id, null) },
     ],

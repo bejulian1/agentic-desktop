@@ -1,6 +1,6 @@
 import { createResource, createSignal, Show } from "solid-js";
 import type { GitHubDetail, LinkedPr, Thread } from "../../../shared/protocol";
-import { pullKey, pullUrl } from "../../../shared/linked-pr";
+import { isGitHubLinkedPr, pullKey, pullUrl } from "../../../shared/linked-pr";
 import { get } from "../lib/api";
 import { lookupMessage, t } from "../lib/i18n";
 import { openExternalUrl } from "../lib/links";
@@ -9,7 +9,10 @@ import { githubReferenceUrl, githubStateTitle, IconPullRequest } from "./GitHubS
 import GitHubPrReviewGuide from "./GitHubPrReviewGuide";
 import GitHubPrWatch from "./GitHubPrWatch";
 import { IconGlobe, IconReload } from "./icons";
-import { editThreadPull, updateThreadPull } from "./thread-pull";
+import { editThreadPull, threadPullLabel, updateThreadPull } from "./thread-pull";
+import { GitHostIcon } from "./GitHostIcon";
+import { linkedPrHostIcon, linkedPrHostName, linkedPrShortLabel } from "../state/git-host";
+import "../styles/git-hosts.css";
 import "../styles/thread-panels.css";
 
 function PullCard(props: { pull: LinkedPr; thread: Thread }) {
@@ -66,6 +69,41 @@ function PullCard(props: { pull: LinkedPr; thread: Thread }) {
   </article>;
 }
 
+// A review on GitLab, Bitbucket, Codeberg, Azure DevOps, Gitea/Forgejo or Gerrit. The app has no
+// account there, so it never asks /api/github/*: the card shows where the review is and opens it.
+function HostPullCard(props: { pull: LinkedPr; thread: Thread }) {
+  const [saving, setSaving] = createSignal(false);
+  const customHosts = () => app.settings.customGitHosts ?? [];
+  const host = () => linkedPrHostName(props.pull, customHosts());
+  const url = () => props.pull.url ?? pullUrl(props.pull, customHosts());
+  const save = async (edit: boolean) => {
+    setSaving(true);
+    try {
+      if (edit) await editThreadPull(props.thread);
+      else await updateThreadPull(props.thread.id, null);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return <article class="thread-panel-card linked-pr-card" data-host={linkedPrHostIcon(props.pull, customHosts()) ?? undefined}>
+    <div class="thread-panel-content">
+      <div class="thread-panel-meta linked-pr-host">
+        <GitHostIcon host={linkedPrHostIcon(props.pull, customHosts())} size={15} label={`${host()} ${linkedPrShortLabel(props.pull)}`} />
+        <span>{props.pull.repo} #{props.pull.number}</span>
+      </div>
+      <span class="thread-panel-meta">{t("Status hentes bare for GitHub. Åpne gjennomgangen hos {host} for å se den.", { host: host() })}</span>
+      <div class="thread-panel-actions">
+        <Show when={url()}>
+          <button type="button" class="btn btn-small" onClick={() => openExternalUrl(url())}><IconGlobe size={14} />{t("Åpne på {host}", { host: host() })}</button>
+        </Show>
+        <button type="button" class="btn btn-small btn-ghost" disabled={saving()} onClick={() => void save(true)}>{threadPullLabel(props.thread)}</button>
+        <button type="button" class="btn btn-small btn-ghost" disabled={saving()} onClick={() => void save(false)}>{t("Fjern PR-tilknytning")}</button>
+      </div>
+    </div>
+  </article>;
+}
+
 export default function LinkedPullRequestsPanel(props: { threadId: () => string | null }) {
   const thread = () => app.threads[props.threadId() ?? ""];
   const key = () => {
@@ -77,9 +115,11 @@ export default function LinkedPullRequestsPanel(props: { threadId: () => string 
     <Show when={thread() && !thread()!.temporary} fallback={<div class="panel-empty">{t("Ingen tråd er valgt.")}</div>}>
       <Show when={key()} keyed fallback={<div class="panel-empty linked-pr-empty">
         <p>{t("Ingen pull request er knyttet til denne tråden.")}</p>
-        <button type="button" class="btn btn-small" onClick={() => void editThreadPull(thread()!)}>{t("Knytt til GitHub-PR…")}</button>
+        <button type="button" class="btn btn-small" onClick={() => void editThreadPull(thread()!)}>{threadPullLabel(thread()!)}</button>
       </div>}>
-        <PullCard thread={thread()!} pull={thread()!.linkedPr!} />
+        <Show when={isGitHubLinkedPr(thread()!.linkedPr)} fallback={<HostPullCard thread={thread()!} pull={thread()!.linkedPr!} />}>
+          <PullCard thread={thread()!} pull={thread()!.linkedPr!} />
+        </Show>
       </Show>
     </Show>
   </div>;

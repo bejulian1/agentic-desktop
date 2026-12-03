@@ -1,6 +1,7 @@
 import { createEffect, createMemo, on, onCleanup, Show } from "solid-js";
 import { createStore } from "solid-js/store";
-import type { Project, Thread } from "../../../shared/protocol";
+import type { LinkedPr, Project, Thread } from "../../../shared/protocol";
+import { isGitHubLinkedPr } from "../../../shared/linked-pr";
 import { t } from "../lib/i18n";
 import { formatShortElapsed, rowMeta } from "../state/acp-row-meta";
 import { lastFailure } from "../state/acp-session";
@@ -8,7 +9,8 @@ import { app } from "../state/app";
 import { useClock } from "../state/clock";
 import { groupByProjectId } from "../state/repo-groups";
 import { driverFor } from "../state/workspace-kind";
-import { IconPullRequest } from "./GitHubShared";
+import { GitHostIcon } from "./GitHostIcon";
+import { linkedPrHostIcon, linkedPrHostName, linkedPrShortLabel, linkedPrTitle } from "../state/git-host";
 import { IconBranch, IconMonitor } from "./icons";
 import { AgentIcon } from "./ModelMenu";
 import { ProjectGlyph } from "./ProjectGlyph";
@@ -21,6 +23,19 @@ interface RunningThread {
 }
 
 const [runningThreads, setRunningThreads] = createStore<Record<string, RunningThread | undefined>>({});
+
+// The linked review on a sidebar row: the host's mark and #number. GitHub keeps its old title.
+export function LinkedPrChip(props: { pr: LinkedPr }) {
+  const customHosts = () => app.settings.customGitHosts ?? [];
+  const github = () => isGitHubLinkedPr(props.pr);
+  const title = () => github()
+    ? t("Pull request {repo}#{number}", { repo: props.pr.repo, number: props.pr.number })
+    : `${linkedPrTitle(props.pr, customHosts())} · ${props.pr.repo}`;
+  return <span class="thread-pr" data-testid="thread-pr" data-host={linkedPrHostIcon(props.pr, customHosts()) ?? undefined} title={title()}>
+    <GitHostIcon host={linkedPrHostIcon(props.pr, customHosts())} size={11} label={`${linkedPrHostName(props.pr, customHosts())} ${linkedPrShortLabel(props.pr)}`} />
+    <span>#{props.pr.number}</span>
+  </span>;
+}
 
 export function AcpRowMeta(props: {
   thread: Thread;
@@ -91,7 +106,7 @@ export function AcpRowMeta(props: {
       {(name) => <span class="thread-branch" title={t("Gren: {name}", { name: name() })}><IconBranch size={10} /><span>{name()}</span></span>}
     </Show>
     <Show when={props.thread.linkedPr}>
-      {(pr) => <span class="thread-pr" data-testid="thread-pr" title={t("Pull request {repo}#{number}", { repo: pr().repo, number: pr().number })}><IconPullRequest size={11} /><span>#{pr().number}</span></span>}
+      {(pr) => <LinkedPrChip pr={pr()} />}
     </Show>
     <Show when={meta().status.text}>
       <span class="acp-row-status" data-kind={meta().status.kind} title={meta().status.title}>{statusText()}</span>

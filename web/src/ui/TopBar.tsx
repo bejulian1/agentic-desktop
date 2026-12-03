@@ -58,6 +58,9 @@ import { inStack, placement, setPlacement, stacking, stackTools } from "../state
 import { setSidebarToolsSlot, topbarMinimal, topbarPanes } from "../state/workspace-look";
 import { ChatProjectGlyph } from "./ChatProjectGlyph";
 import { IconMonitor } from "./icons";
+import { GitHostIcon } from "./GitHostIcon";
+import { detectedGitHostFor } from "../state/git-host";
+import "../styles/git-hosts.css";
 
 const EFFORT_LABELS = (): Record<ReasoningEffort, string> => ({ none: t("Ingen"), low: t("Lav"), medium: t("Middels"), high: t("Høy"), xhigh: t("Ekstra høy"), max: t("Maks") });
 const PERMISSION_LABELS = (): Record<string, string> => ({ ask: t("Spør"), "accept-edits": t("Godta redigeringer"), full: t("Full tilgang") });
@@ -571,7 +574,13 @@ function ThreadCrumb() {
           fallback={<Show when={chatProject()} fallback={<><IconChat size={14} /><span class="crumb-name">{t("Chat")}</span></>}>{(p) => <><ChatProjectGlyph project={p()} size={14} /><span class="crumb-name">{p().name}</span></>}</Show>}
         >
           <Show when={project()} fallback={<><IconMonitor size={14} /><span class="crumb-name">{t("Denne datamaskinen")}</span></>}>
-            {(p) => <><ProjectGlyph project={p()} fallbackProjectId={groupByProjectId().get(p().id)?.mainProjectId ?? undefined} size={14} /><span class="crumb-name">{p().name}</span></>}
+            {(p) => <><ProjectGlyph project={p()} fallbackProjectId={groupByProjectId().get(p().id)?.mainProjectId ?? undefined} size={14} /><span class="crumb-name">{p().name}</span>
+              <Show when={detectedGitHostFor(p().id)}>{(host) =>
+                <span class="topbar-git-host" data-testid="topbar-git-host" title={`${host().hostName} · ${host().repo}`}>
+                  <GitHostIcon host={host().icon} size={13} label={host().hostName} />
+                </span>
+              }</Show>
+            </>}
           </Show>
         </Show>
         <span class="crumb-slash" aria-hidden="true">/</span>

@@ -1,4 +1,4 @@
-import { createResource, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
+import { createEffect, createResource, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import type { GitWorkspaceState, Project } from '../../../shared/protocol';
 import { get, post } from '../lib/api';
 import { app, currentProject, setApp, setSettingsOpen, toast } from '../state/app';
@@ -7,7 +7,11 @@ import { gitWorkspaceDialog, openGitWorkspace, setGitWorkspaceDialog } from './d
 import { IconBranch, IconClose, IconFolder, IconPlus, IconReload, IconWorktree } from './icons';
 import { Select } from './Select';
 import { Group, Page, Rich, Row } from './settings/parts';
+import { GitHostsSettings } from './settings/git-hosts';
+import { GitHostIcon } from './GitHostIcon';
+import { primeGitHost } from '../state/git-host';
 import '../styles/git-workspace.css';
+import '../styles/git-hosts.css';
 
 import { t } from "../lib/i18n";
 export function GitWorkspaceBody(props:{projectId:string;initialWorktree?:boolean;onOpened?:()=>void}){
@@ -17,6 +21,7 @@ export function GitWorkspaceBody(props:{projectId:string;initialWorktree?:boolea
  const [creating,setCreating]=createSignal(props.initialWorktree?'worktree':''),[branch,setBranch]=createSignal(''),[base,setBase]=createSignal('HEAD'),[folder,setFolder]=createSignal(''),[existing,setExisting]=createSignal(false);
  const [query,setQuery]=createSignal('');
  const project=()=>app.projects[props.projectId];
+ createEffect(()=>{const current=state();if(current)primeGitHost(props.projectId,current.gitHost??null);});
  const sourceRunning=()=>Object.values(app.threads).some(thread=>thread.projectId===props.projectId&&thread.running);
  const reload=()=>{setError('');void Promise.resolve(refetch()).catch(()=>undefined);};
  const selectProject=async(p:Project)=>{if(!alive)return;setApp('projects',p.id,p);props.onOpened?.();await newThreadIn(p.id,true);toast(t('Åpnet {name}.',{name:p.name}),'info');};
@@ -46,6 +51,7 @@ export function GitWorkspaceBody(props:{projectId:string;initialWorktree?:boolea
   <Show when={state()}>{s=><>
    <Show when={s().repository} fallback={<p class="muted">{s().message}</p>}>
     <div class="git-workspace-current"><IconBranch size={16}/><strong>{s().branch??t('Frakoblet HEAD')}</strong><Show when={s().dirty}><span class="pill">{t("Lokale endringer")}</span></Show></div>
+    <Show when={s().gitHost}>{host=><div class="git-workspace-host" data-testid="git-workspace-host"><GitHostIcon host={host().icon} size={15}/><span>{host().hostName}</span><a href={host().remoteWebUrl} target="_blank" rel="noopener noreferrer" title={host().remoteWebUrl}>{host().repo}</a><Show when={host().cliCommand&&host().cliAvailable!=null}><span class="pill" title={t("Kommandolinjeverktøy")}>{host().cliAvailable?t("{command} installert",{command:host().cliCommand!}):t("{command} ikke funnet",{command:host().cliCommand!})}</span></Show></div>}</Show>
     <p class="muted git-workspace-help"><Rich text={t("Grenbytte gjelder hele repoet: {root}. Endringer slettes eller stashes ikke automatisk. Arbeidstrær åpnes som egne prosjekter med godkjenning av filendringer som standard.")} parts={{root:<code>{s().root}</code>}}/></p>
     <Show when={!s().hasCommits}><p role="status" class="muted">{t("Repoet trenger en første commit før nye grener og arbeidstrær kan opprettes.")}</p></Show>
     <Show when={sourceRunning()}><p role="status" class="muted">{t("En modell jobber i prosjektet. Vent eller stopp arbeidet før Git-endringer.")}</p></Show>
@@ -80,5 +86,5 @@ export function GitWorkspaceHost(){
  return <dialog ref={dialog} class="dialog git-workspace-dialog" aria-label={t("Grener og arbeidstrær")} onCancel={close}><header><h2>{t("Grener og arbeidstrær")}</h2><button type="button" class="icon-button" aria-label={t("Lukk grener og arbeidstrær")} onClick={close}><IconClose size={17}/></button></header><GitWorkspaceBody projectId={opening.projectId} initialWorktree={opening.worktree} onOpened={close}/></dialog>;
 }
 export function GitSettings(){
- return <Page title="Git" intro={t("Lokale grener og arbeidstrær for valgt Kode-prosjekt. Ingen commits, push eller sletting skjer automatisk.")}><Show when={currentProject()} fallback={<Group title={t("Velg prosjekt")}><Row label={t("Ingen prosjektmappe er valgt")} text={t("Velg et prosjekt i Kode for å se grener og arbeidstrær.")}/></Group>}>{project=><><Group title={t("Grener og arbeidstrær")}><GitWorkspaceBody projectId={project().id} onOpened={()=>setSettingsOpen(null)}/></Group><Row label={t("Snarvei fra meldingsfeltet")} text={t("Bruk prosjektets tannhjul eller /worktree i Kode.")}><button type="button" class="btn" onClick={()=>openGitWorkspace(project().id,true)}>{t("Åpne arbeidstre-dialog")}</button></Row></>}</Show></Page>;
+ return <Page title="Git" intro={t("Lokale grener og arbeidstrær for valgt Kode-prosjekt. Ingen commits, push eller sletting skjer automatisk.")}><Show when={currentProject()} fallback={<Group title={t("Velg prosjekt")}><Row label={t("Ingen prosjektmappe er valgt")} text={t("Velg et prosjekt i Kode for å se grener og arbeidstrær.")}/></Group>}>{project=><><Group title={t("Grener og arbeidstrær")}><GitWorkspaceBody projectId={project().id} onOpened={()=>setSettingsOpen(null)}/></Group><Row label={t("Snarvei fra meldingsfeltet")} text={t("Bruk prosjektets tannhjul eller /worktree i Kode.")}><button type="button" class="btn" onClick={()=>openGitWorkspace(project().id,true)}>{t("Åpne arbeidstre-dialog")}</button></Row></>}</Show><GitHostsSettings/></Page>;
 }
