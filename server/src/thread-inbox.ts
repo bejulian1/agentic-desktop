@@ -1,4 +1,4 @@
-import { pullKey, pullUrl } from "../../shared/linked-pr.ts";
+import { isGitHubLinkedPr, pullKey, pullUrl } from "../../shared/linked-pr.ts";
 import type { LinkedPr, PullWatchStatus, Thread, ThreadEventEnvelope } from "../../shared/protocol.ts";
 import type { Store } from "./db.ts";
 import { GitHubError } from "./github.ts";
@@ -124,7 +124,7 @@ export class ThreadInbox {
   async checkThreadPull(id: string, now = Date.now()): Promise<void> {
     if (this.closed || now < this.retryPullsAt || !this.store.settings().autoSettleOnPrClose) return;
     const thread = this.store.thread(id);
-    if (!thread?.linkedPr || !canSettle(thread, now)) return;
+    if (!thread || !isGitHubLinkedPr(thread.linkedPr) || !canSettle(thread, now)) return;
     const pull = thread.linkedPr;
     if (this.hasServerWatch(thread, pull)) return;
     const key = pullKey(pull);
@@ -145,7 +145,7 @@ export class ThreadInbox {
     if (this.closed || this.checkingPulls || now < this.retryPullsAt) return;
     const groups = new Map<string, { pull: LinkedPr; ids: string[] }>();
     for (const thread of this.store.inboxCandidates(now, { linkedPr: true })) {
-      if (!thread.linkedPr || !canSettle(thread, now)) continue;
+      if (!isGitHubLinkedPr(thread.linkedPr) || !canSettle(thread, now)) continue;
       if (this.hasServerWatch(thread, thread.linkedPr)) continue;
       const key = pullKey(thread.linkedPr);
       if (this.deadPulls.has(key)) continue;
@@ -181,7 +181,7 @@ export class ThreadInbox {
     if (pull.state !== "CLOSED" && pull.state !== "MERGED") return;
     // The thread can move, be pinned or get new work while the GitHub request is in flight.
     const thread = this.store.thread(id);
-    if (thread?.linkedPr && pullKey(thread.linkedPr) === pullKey(pull) && canSettle(thread, Date.now())) this.archive(id);
+    if (thread && isGitHubLinkedPr(thread.linkedPr) && pullKey(thread.linkedPr) === pullKey(pull) && canSettle(thread, Date.now())) this.archive(id);
   }
 
   private clearSnooze(id: string): void {
