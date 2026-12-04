@@ -1,5 +1,3 @@
-// Wave 4: a fallback Direct API model (app-wide and per project) and each project's default
-// external agent and model for new threads.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -7,24 +5,10 @@ import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { NO_FALLBACK_MODEL, type Project, type Settings } from "../../shared/protocol.ts";
 import { isFallbackEligibleError } from "../src/agent/runner.ts";
-import type { AgentDriver } from "../src/drivers/types.ts";
 import { HttpError } from "../src/errors.ts";
 import { ProviderError } from "../src/providers/types.ts";
 import { hang, httpError, openaiChunk, openaiText, sse, startFakeLlm, type FakeLlm } from "./fake-llm.ts";
 import { ofType, startHarness, tempDir, textOf, until, type Harness } from "./helpers.ts";
-
-const capabilities = {
-  streaming: true, thinking: true, planMode: true, steer: true, resumeSession: true, mcpForwarding: false, multiModel: false,
-};
-
-function mockDriver(id: string): AgentDriver {
-  return {
-    id, name: id, kind: "acp", capabilities,
-    async discover() { return { id, kind: "acp", name: id, installed: true, authState: "ready", models: [{ id: "peer-model", name: "Peer Model" }], capabilities, checkedAt: Date.now() }; },
-    async startTurn() { return {}; },
-    close() {},
-  };
-}
 
 async function fakeModel(h: Harness, llm: FakeLlm, name: string): Promise<string> {
   const provider = await h.api("POST", "/api/providers", { kind: "openai-compatible", name, baseUrl: `${llm.url}/v1`, apiKey: "test-key" });
@@ -60,16 +44,12 @@ test("PATCH /api/settings sets, clears and validates the global fallback model",
   assert.equal((await h.api<Settings>("PATCH", "/api/settings", { fallbackModelId: null })).fallbackModelId, null);
 });
 
-test("PATCH /api/projects/:id handles the fallback model and the default agent and its model", async (t) => {
+test("PATCH /api/projects/:id validates the project fallback model", async (t) => {
   const h = await startHarness(t);
   const llm = await startFakeLlm(t);
   const modelId = await fakeModel(h, llm, "Reserve");
-  h.app.drivers.register(mockDriver("acp:test"));
-  h.app.drivers.register(mockDriver("acp:other"));
   const project = await h.project();
   assert.equal(project.fallbackModelId, null);
-  assert.equal(project.defaultAcpEngineId, null);
-  assert.equal(project.defaultAcpModelId, null);
   const patch = (body: Record<string, unknown>) => h.api<Project>("PATCH", `/api/projects/${project.id}`, body);
 
   assert.equal((await patch({ fallbackModelId: modelId })).fallbackModelId, modelId);
@@ -79,66 +59,9 @@ test("PATCH /api/projects/:id handles the fallback model and the default agent a
   assert.equal((await patch({ fallbackModelId: null })).fallbackModelId, null);
   await assert.rejects(patch({ fallbackModelId: "missing" }), /400.*reservemodellen/);
   await assert.rejects(patch({ fallbackModelId: 7 }), /400/);
-
-  let saved = await patch({ defaultAcpEngineId: "acp:test", defaultAcpModelId: "  peer-model  " });
-  assert.equal(saved.defaultAcpEngineId, "acp:test");
-  assert.equal(saved.defaultAcpModelId, "peer-model");
-  assert.equal(h.app.store.project(project.id)?.defaultAcpModelId, "peer-model", "persisted");
-  // Unknown, Direct API, too long or not a string: refused, and nothing changes.
-  for (const bad of ["acp:missing", "direct", "x".repeat(101), 5, "   "]) {
-    await assert.rejects(patch({ defaultAcpEngineId: bad }), /400/, String(bad));
-  }
-  for (const bad of ["x".repeat(201), "   ", 3]) await assert.rejects(patch({ defaultAcpModelId: bad }), /400/, String(bad));
-  saved = h.app.store.project(project.id)!;
-  assert.deepEqual([saved.defaultAcpEngineId, saved.defaultAcpModelId], ["acp:test", "peer-model"]);
-
-  // Another field alone keeps them.
-  saved = await patch({ name: "Omdøpt" });
-  assert.deepEqual([saved.defaultAcpEngineId, saved.defaultAcpModelId], ["acp:test", "peer-model"]);
-  // Clearing the model alone keeps the agent.
-  saved = await patch({ defaultAcpModelId: "" });
-  assert.deepEqual([saved.defaultAcpEngineId, saved.defaultAcpModelId], ["acp:test", null]);
-  saved = await patch({ defaultAcpModelId: "peer-model" });
-  // Clearing the agent clears its model too, unless the same patch names one.
-  saved = await patch({ defaultAcpEngineId: null });
-  assert.deepEqual([saved.defaultAcpEngineId, saved.defaultAcpModelId], [null, null]);
-  saved = await patch({ defaultAcpEngineId: "acp:test", defaultAcpModelId: "peer-model" });
-  saved = await patch({ defaultAcpEngineId: "" });
-  assert.deepEqual([saved.defaultAcpEngineId, saved.defaultAcpModelId], [null, null]);
-  // Another agent: the old agent's model does not follow.
-  await patch({ defaultAcpEngineId: "acp:test", defaultAcpModelId: "peer-model" });
-  saved = await patch({ defaultAcpEngineId: "acp:other" });
-  assert.deepEqual([saved.defaultAcpEngineId, saved.defaultAcpModelId], ["acp:other", null]);
-  // The same agent again keeps its model.
-  await patch({ defaultAcpModelId: "other-model" });
-  saved = await patch({ defaultAcpEngineId: "acp:other" });
-  assert.deepEqual([saved.defaultAcpEngineId, saved.defaultAcpModelId], ["acp:other", "other-model"]);
-  // The list of projects carries the fields too.
-  const listed = (await h.api<{ projects: Project[] }>("GET", "/api/bootstrap")).projects.find((p) => p.id === project.id)!;
-  assert.deepEqual([listed.fallbackModelId, listed.defaultAcpEngineId, listed.defaultAcpModelId], [null, "acp:other", "other-model"]);
 });
 
-test("POST /api/threads: the project's default agent model only when that agent is chosen; Direct API is unchanged", async (t) => {
-  const h = await startHarness(t);
-  const llm = await startFakeLlm(t);
-  const direct = await fakeModel(h, llm, "Direkte");
-  h.app.drivers.register(mockDriver("acp:test"));
-  h.app.drivers.register(mockDriver("acp:other"));
-  const project = await h.project(undefined, { defaultModelId: direct, defaultAcpEngineId: "acp:test", defaultAcpModelId: "peer-model" });
-  const create = (body: Record<string, unknown>) => h.api("POST", "/api/threads", { projectId: project.id, mode: "code", ...body });
-
-  assert.equal((await create({})).modelId, direct, "Direct API threads keep the project's Direct API model");
-  assert.equal((await create({})).engineId ?? "direct", "direct");
-  assert.equal((await create({ engineId: "direct" })).modelId, direct);
-  assert.equal((await create({ engineId: "acp:test" })).modelId, "peer-model");
-  assert.equal((await create({ engineId: "acp:test", modelId: null })).modelId, "peer-model");
-  assert.equal((await create({ engineId: "acp:test", modelId: "chosen" })).modelId, "chosen", "an explicit model wins");
-  assert.equal((await create({ engineId: "acp:other" })).modelId, null, "another agent gets no model of the default agent");
-  await h.api("PATCH", `/api/projects/${project.id}`, { defaultAcpModelId: null });
-  assert.equal((await create({ engineId: "acp:test" })).modelId, null);
-});
-
-test("new worktree projects inherit the fallback model and the default agent", async (t) => {
+test("new worktree projects inherit the fallback model", async (t) => {
   const root = tempDir(t);
   const folder = path.join(root, "repo");
   mkdirSync(folder);
@@ -153,19 +76,17 @@ test("new worktree projects inherit the fallback model and the default agent", a
   const h = await startHarness(t);
   const llm = await startFakeLlm(t);
   const modelId = await fakeModel(h, llm, "Reserve");
-  h.app.drivers.register(mockDriver("acp:test"));
-  const project = await h.project(folder, { fallbackModelId: modelId, defaultAcpEngineId: "acp:test", defaultAcpModelId: "peer-model" });
-  const fields = (p: Project) => [p.fallbackModelId, p.defaultAcpEngineId, p.defaultAcpModelId];
+  const project = await h.project(folder, { fallbackModelId: modelId });
 
   const created = (await h.api<{ project: Project }>("POST", `/api/projects/${project.id}/git/worktrees`, { branch: "feature-a", path: path.join(root, "feature-a") })).project;
-  assert.deepEqual(fields(created), [modelId, "acp:test", "peer-model"]);
-  assert.deepEqual(fields(h.app.store.project(created.id)!), [modelId, "acp:test", "peer-model"]);
+  assert.equal(created.fallbackModelId, modelId);
+  assert.equal(h.app.store.project(created.id)?.fallbackModelId, modelId);
 
   // Handoff of a thread to a new worktree.
   await h.api("PATCH", `/api/projects/${project.id}`, { fallbackModelId: NO_FALLBACK_MODEL });
   const thread = await h.thread(project.id);
   const moved = await h.api<{ project: Project }>("POST", `/api/threads/${thread.id}/handoff-worktree`, { branch: "feature-b" });
-  assert.deepEqual(fields(moved.project), [NO_FALLBACK_MODEL, "acp:test", "peer-model"]);
+  assert.equal(moved.project.fallbackModelId, NO_FALLBACK_MODEL);
 });
 
 test("deleting a model or its provider clears a stale fallback model in settings and projects", async (t) => {

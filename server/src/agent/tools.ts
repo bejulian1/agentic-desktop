@@ -169,6 +169,11 @@ function fail(text: string): ToolResult {
   return { text, isError: true };
 }
 
+export function toolFailure(error: unknown): ToolResult {
+  const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  return fail(message.trim() || "Verktøyet feilet");
+}
+
 function schema(properties: Record<string, unknown>, required: string[]): Record<string, unknown> {
   return { type: "object", properties, required, additionalProperties: false };
 }

@@ -8,22 +8,19 @@ import type {ChatWorkspace} from '../chat-workspace.ts';
 // The agent loop and everything around a run: queue, approvals, stop, recovery. All run state is
 // keyed by thread, so threads run side by side.
 import { REPO_ROOT } from "../config.ts";
-import { cleanName } from "../names.ts";
 import { historyFrom } from "./fork.ts";
+import { deriveSmartTitle } from "./title.ts";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type {
-  AcpSessionState,
   ApprovalDecision,
-  ApprovalPreview,
   AnswerModel,
   Attachment,
   AttachmentRef,
   ChatProject,
   ChatProjectMemory,
   ChatMemoryReview,
-  DriverFailure,
   ListedModel,
   ModelConfig,
   Project,
@@ -36,18 +33,13 @@ import type {
   Usage,
 } from "../../../shared/protocol.ts";
 import { captureCheckpoint, listCheckpoints, pruneThreadCheckpoints, rewindToCheckpoint, type CheckpointRewind } from "./checkpoints.ts";
-import { driverFailureOf, recordDriverTurnChanges } from "./runner-external.ts";
-import { DriverError } from "../drivers/failure.ts";
-import type { DriverRegistry } from "../drivers/registry.ts";
-import { driverTurnEvents } from "../drivers/turn-events.ts";
-import type { AgentDriver, DriverPrompt, DriverTurnRequest } from "../drivers/types.ts";
 import type { Store, ThreadPatch } from "../db.ts";
 import { HttpError } from "../errors.ts";
 import type { GitWorkspace } from "../git-workspace.ts";
 import type { Schedules } from "../schedules.ts";
 import { guardProjectRoot, isInside, LOCAL_PANEL, PathError } from "../paths.ts";
 import { ProviderError, type Block, type ImageData, type Message, type Provider, type StopReason, type ToolDef } from "../providers/types.ts";
-import { MAX_ATTACHMENTS, DEFAULT_MAX_STEPS_PER_TURN, NO_FALLBACK_MODEL, DIRECT_API_FALLBACK_ENGINE, agentSettingsOf, effortSteps, modelContextOf } from "../../../shared/protocol.ts";
+import { MAX_ATTACHMENTS, DEFAULT_MAX_STEPS_PER_TURN, NO_FALLBACK_MODEL, agentSettingsOf, effortSteps, modelContextOf } from "../../../shared/protocol.ts";
 import { discoverSkills, renderSkill, SkillChanges, SkillStore, PROJECT_DIRS, type Skill } from "../skills.ts";
 import { correctionIn, relatedMemory, temporaryNote, captureMemories, cleanMemory, looksSecret, MAX_MEMORIES, memoryId, Memories } from "../memory.ts";
 import { HarnessStore, type UpgradeOp, type UpgradeProposal } from "./harness.ts";
@@ -80,7 +72,7 @@ import {
 import type { EventLog } from "./events.ts";
 import { FileState } from "./filestate.ts";
 import { decide, effectiveMode, readLocalRules, ruleLabel, writeLocalRules } from "./permissions.ts";
-import { abilities, CODE_TOOLS, clip, MAX_RESULT_CHARS, TOOL_ALIASES, TOOLS_BY_NAME, proposeChatMemory, useSkillTool, type BrowserTools, type Tool, type ToolContext, type ToolResult } from "./tools.ts";
+import { abilities, CODE_TOOLS, clip, MAX_RESULT_CHARS, TOOL_ALIASES, TOOLS_BY_NAME, proposeChatMemory, toolFailure, useSkillTool, type BrowserTools, type Tool, type ToolContext, type ToolResult } from "./tools.ts";
 import { browserWeb, demoWeb, sourcesText, webFetchTool, webSearchTool, type WebAccess, type WebReader } from "./web.ts";
 import { agentBrowserAllowed, chatToolsOf, modelAllowsTools, modelSearchUrl, webSearchRoute, type ChatTools, type WebSearchRoute } from "../../../shared/protocol.ts";
 import { localKindFor } from "../providers/presets.ts";
@@ -121,15 +113,6 @@ export function isFallbackEligibleError(err: unknown): boolean {
   if (err instanceof ProviderError) return err.retryable || (err.status !== undefined && FALLBACK_STATUSES.has(err.status));
   const code = (err as { code?: unknown }).code ?? (err.cause as { code?: unknown } | undefined)?.code;
   return (typeof code === "string" && NETWORK_CODES.has(code)) || NETWORK_MESSAGE.test(err.message);
-}
-
-// Wave 5: failures of an external agent where another agent may well answer: its usage limit, no
-// answer in time, a crash or a missing program. Never a login, a busy session or a bad reply.
-const ACP_FALLBACK_KINDS = new Set(["usage-limit", "timeout", "crashed", "not-installed"]);
-
-/** May an external agent's turn that failed with this error move once to the fallback agent? */
-export function isAcpFallbackEligibleError(err: unknown): boolean {
-  return err instanceof DriverError && ACP_FALLBACK_KINDS.has(err.failure.kind);
 }
 
 export interface SendInput {
@@ -178,11 +161,8 @@ interface Job {
 
 interface ActiveRun {
   runId: string;
-  model?: ModelConfig;
-  driver?: AgentDriver;
+  model: ModelConfig;
   checkpointPath?: string;
-  checkpointRefs?: { before?: string; after?: string };
-  dispatchSteering?: () => void;
   steeringId?: string;
   threadId: string;
   projectId: string | null;
@@ -229,13 +209,7 @@ interface ToolLoop {
 }
 
 export interface RunnerDeps {
-  drivers?: DriverRegistry;
-  /** True while the harness behind an external driver is being updated (UpdateRegistry.isUpdating). */
-  harnessUpdating?: (driverId: string) => boolean;
-  /** The setup step (drivers/setup.ts) a driver must pass before a turn may start on it. */
-  setupBlocked?: (driverId: string) => 1 | 2 | 3 | null;
   checkpointCreated?: (checkpoint: TurnCheckpoint) => void;
-  sessionChanged?: (threadId: string, engineId: string, patch: Partial<Omit<AcpSessionState, "threadId" | "engineId" | "updatedAt">>) => void;
   github?: GitHub;
   prWatches?: PrWatches;
   pullLinked?: (threadId: string) => void;
@@ -263,8 +237,6 @@ export interface RunnerDeps {
   gitWorkspace?: () => GitWorkspace;
   schedules?: () => Schedules;
   knownSecrets?: () => string[];
-  /** Wave 5: values an ACP turn must never show that its client does not know: the thread's MCP bridge token. */
-  externalRunSecrets?: (threadId: string) => string[];
   env: () => Record<string, string>;
   threadChanged: (threadId: string) => void;
   secretRequestsChanged: (requests: SecretRequest[]) => void;
@@ -277,11 +249,6 @@ export interface RunnerDeps {
   // The folder Kode works in when no project is selected: the user's home folder. Absent in tests
   // that have not asked for it, so a test agent never works in the real home folder.
   localFolder?: () => string;
-}
-
-function deriveTitle(text: string): string {
-  const line = cleanName(text).split("\n")[0].trim() || "Ny tråd";
-  return line.length > 60 ? `${line.slice(0, 57)}...` : line;
 }
 
 function addUsage(total: Usage, part: { inputTokens: number; outputTokens: number; cachedInputTokens: number }, model: ModelConfig): Usage {
@@ -425,9 +392,7 @@ export class Runner {
     if (!thread || thread.archived || thread.temporary) return "unavailable";
     if (this.closing || this.active.has(threadId) || thread.pendingApprovals || thread.pendingQuestions ||
       this.store.queuedJobs<Job>(threadId).length) return "busy";
-    const driver = this.externalDriver(thread);
-    if (driver && (this.harnessUpdating(driver) || this.setupBlocked(driver))) return "busy";
-    if (!driver) this.resolveModel(thread);
+    this.resolveModel(thread);
     const job = this.buildJob(thread, { text });
     job.contextKey = this.contextKey(thread);
     this.start(thread, job);
@@ -442,11 +407,7 @@ export class Runner {
     if (this.closing) throw new HttpError(503, "Serveren stopper");
     const job = this.buildJob(thread, input);
     this.assertCheckpointIdle(thread);
-    const driver = this.externalDriver(thread);
-    if (driver) {
-      if (job.kind !== "message" || input.review || input.skill) throw new HttpError(400, "Ugyldig modus");
-      this.assertHarnessIdle(driver);
-    } else this.resolveModel(modelId ? { ...thread, modelId } : thread);
+    this.resolveModel(modelId ? { ...thread, modelId } : thread);
     const contextKey = this.contextKey(thread);
     job.contextKey = contextKey;
     return () => {
@@ -458,8 +419,7 @@ export class Runner {
       if (this.active.has(threadId) || this.store.queuedJobs<Job>(threadId).length) {
         // Peers wait their turn; children may reply to the active coordinator at its next step.
         const ancestorReply = this.active.has(threadId) && !!input.from && this.isAncestorReply(input.from.threadId, current);
-        const driver = this.active.get(threadId)?.driver;
-        const steer = (!driver || !!driver.steer && driver.capabilities.steer) && job.kind === "message" &&
+        const steer = job.kind === "message" &&
           (ancestorReply || (!input.from && (input.steer ?? this.store.settings().busyMessages === "steer")));
         if (steer) job.steer = true;
         this.store.enqueue(threadId, job.id, job);
@@ -480,8 +440,6 @@ export class Runner {
   setSteer(threadId: string, messageId: string, steer: boolean): { messageId: string; steer: boolean } {
     if (!this.store.thread(threadId)) throw new HttpError(404, "Fant ikke tråden");
     this.assertSteeringEditable(threadId, messageId);
-    const driver = this.active.get(threadId)?.driver;
-    if (steer && driver && (!driver.capabilities.steer || !driver.steer)) throw new HttpError(409, "Tråden kjører");
     let updated: Job | undefined;
     const found = this.store.updateQueued<Job>(threadId, messageId, (job) => {
       if (job.kind !== "message" || job.from) throw new HttpError(400, "Bare dine egne meldinger kan sendes inn i turen");
@@ -500,7 +458,6 @@ export class Runner {
       this.secretInputs.cancel(threadId);
     }
     for (const notify of [...(this.incomingWaiters.get(threadId) ?? [])]) notify();
-    this.active.get(threadId)?.dispatchSteering?.();
   }
 
   queuedSnapshot(threadId: string) {
@@ -521,7 +478,7 @@ export class Runner {
       if (item.from) throw new HttpError(400, "Bare dine egne kømeldinger kan flyttes");
       // Both creation and removal are in the store's transaction: no empty orphan thread
       // and no duplicate draft when the runner already consumed the queued message.
-      side = this.store.createThread(source.projectId, source.mode, source.modelId, { title: `Sidechat: ${source.title}`.slice(0, 80), parentThreadId: source.id, origin: "user", permissionCap: source.permissionCap ?? undefined, engineId: source.engineId });
+      side = this.store.createThread(source.projectId, source.mode, source.modelId, { title: `Sidechat: ${source.title}`.slice(0, 80), parentThreadId: source.id, origin: "user", permissionCap: source.permissionCap ?? undefined });
       if (source.chatProjectId) this.store.setThreadChatProject(side.id, source.chatProjectId);
       if (source.temporary) this.store.markTemporary(side.id);
       this.store.updateThread(side.id, { reasoning: source.reasoning, personality: source.personality, ...(source.chatTools ? { chatTools: source.chatTools } : {}) });
@@ -619,7 +576,6 @@ export class Runner {
     if (!thread) throw new HttpError(404, "Fant ikke tråden");
     if (this.active.has(threadId)) throw new HttpError(409, "Tråden kjører");
     this.assertCheckpointIdle(thread);
-    if (this.externalDriver(thread)) throw new HttpError(400, "Ugyldig modus");
     this.start(thread, { id: randomUUID(), kind: "compact", text: "", modelText: "", chainId: randomUUID() });
   }
 
@@ -1110,8 +1066,7 @@ export class Runner {
   }
 
   private start(thread: Thread, job: Job): void {
-    const driver = this.externalDriver(thread);
-    if (driver) this.assertHarnessIdle(driver);
+    const model = this.resolveModel(thread);
     this.prepareChatHistory(thread);
     let heldPrompt: Block[] | undefined;
     if (job.kind !== "compact") {
@@ -1132,18 +1087,10 @@ export class Runner {
     }
     this.store.touchThread(thread.id);
 
-    const model = driver ? undefined : this.resolveModel(thread);
-    const modelId = model?.id ?? thread.modelId ?? driver!.id;
-    const answerModel = model ? this.store.answerModel(model) : {
-      modelId, modelName: this.deps.drivers?.listings().find(({ id }) => id === driver!.id)
-        ?.availability?.models.find(({ id }) => id === modelId)?.name ?? driver!.name,
-      providerId: driver!.id, providerName: driver!.name,
-    };
     const project = this.projectOf(thread);
     const active: ActiveRun = {
       runId: randomUUID(),
       model,
-      driver,
       // Compaction only rewrites the conversation, so it has no files to snapshot.
       checkpointPath: thread.mode === "code" && thread.projectId && job.kind !== "compact" ? project?.path : undefined,
       threadId: thread.id,
@@ -1164,22 +1111,24 @@ export class Runner {
       mistakes: 0,
       ...(heldPrompt ? { heldPrompt } : {}),
     };
-    // Before the run is visible: a registry that refuses it must not leave the thread running.
-    this.deps.drivers?.markRunActive(driver?.id ?? "direct", thread.id);
     this.active.set(thread.id, active);
-    this.store.createRun({ id: active.runId, threadId: thread.id, modelId, turnId: active.turnId, startSeq: this.store.lastSeq(thread.id) + 1 });
-    this.log.append(thread.id, { type: "run.started", runId: active.runId, modelId, model: answerModel });
+    this.store.createRun({ id: active.runId, threadId: thread.id, modelId: model.id, turnId: active.turnId, startSeq: this.store.lastSeq(thread.id) + 1 });
+    this.log.append(thread.id, { type: "run.started", runId: active.runId, modelId: model.id, model: this.store.answerModel(model) });
     this.deps.threadChanged(thread.id);
     void this.execute(active);
   }
 
-  // Round 10 (SPEC 23.8): an empty thread has no title in the UI, so the first message always
-  // gives it one, also when it is only an attachment. Never from a message a hook has not let
-  // through: the title reaches other threads' models (list_threads, from.title).
+  // Name the thread from the first descriptive prompt or attachment. Wait for prompt hooks to
+  // accept the message, since the title can reach other threads through collaboration tools.
   private titleFrom(thread: Thread, job: Job): boolean {
     const current = this.store.thread(thread.id)?.title;
     if (current !== "Ny tråd" && !HELD_TITLES.includes(current ?? "")) return false;
-    const title = job.text ? deriveTitle(job.text) : job.attachments?.[0]?.label ? deriveTitle(job.attachments[0].label) : job.images?.[0]?.name ? deriveTitle(job.images[0].name) : "";
+    if (job.kind !== "message") return false;
+    const attachment = job.attachments?.[0]?.label || job.images?.[0]?.name || "";
+    const title = deriveSmartTitle(
+      [job.text, path.basename(attachment)].map((text) => ({ role: "user", text })),
+      this.deps.knownSecrets?.(),
+    );
     if (!title || title === "Ny tråd") return false;
     this.store.updateThread(thread.id, { title });
     return true;
@@ -1188,7 +1137,7 @@ export class Runner {
   // Does a user message wait for UserPromptSubmit hooks before it may reach the model? Only one
   // with text for the model (text: what will be appended).
   private promptHeld(thread: Thread, job: Job, text = job.modelText): boolean {
-    return (!thread.engineId || thread.engineId === "direct") && job.kind === "message" && !!text && !(thread.origin === "agent" && thread.planMode) && !!this.deps.hooks?.has("UserPromptSubmit", thread.mode);
+    return job.kind === "message" && !!text && !(thread.origin === "agent" && thread.planMode) && !!this.deps.hooks?.has("UserPromptSubmit", thread.mode);
   }
 
   // UI event only: model choices never add metadata or instructions to model-visible messages.
@@ -1219,214 +1168,8 @@ export class Runner {
     return thread.reasoning ? { ...model, effort: thread.reasoning } : model;
   }
 
-  private externalDriver(thread: Thread): AgentDriver | undefined {
-    if (!thread.engineId || thread.engineId === "direct") return undefined;
-    const driver = this.deps.drivers?.get(thread.engineId);
-    if (!driver || driver.kind === "direct") throw new HttpError(409, "Fant ikke leverandøren");
-    return driver;
-  }
-
-  private harnessUpdating(driver: AgentDriver): boolean {
-    return this.deps.harnessUpdating?.(driver.id) ?? false;
-  }
-
-  // The other half of UpdateRegistry's lock, which skips a harness with an active run: an
-  // update replaces the harness's files, so no turn may start on it in the meantime.
-  private assertHarnessIdle(driver: AgentDriver): void {
-    if (this.harnessUpdating(driver)) throw new HttpError(409, "Agenten oppdateres nå. Prøv igjen når oppdateringen er ferdig.");
-    const step = this.setupBlocked(driver);
-    if (step) throw new HttpError(409, "Agenten er ikke klar. Fullfør oppsettet i Innstillinger.", { driverId: driver.id, nextStep: step });
-  }
-
-  private setupBlocked(driver: AgentDriver): 1 | 2 | 3 | null {
-    return this.deps.setupBlocked?.(driver.id) ?? null;
-  }
-
-  /** Setup or an update made the driver usable again: start the turns that waited in its threads' queues. */
-  resumeDriver(driverId: string): void {
-    if (this.closing) return;
-    for (const threadId of this.store.queuedThreads()) {
-      const thread = this.store.thread(threadId);
-      if (thread?.engineId === driverId && !this.active.has(threadId)) this.startNext(thread);
-    }
-  }
-
   private assertSteeringEditable(threadId: string, messageId: string): void {
     if (this.active.get(threadId)?.steeringId === messageId) throw new HttpError(409, "Tråden kjører");
-  }
-
-  /** The thread's running turn for the ACP MCP bridge: its run, its message chain and its stop signal. */
-  bridgeRun(threadId: string): { runId: string; chainId: string; signal: AbortSignal } | undefined {
-    const active = this.active.get(threadId);
-    return active && { runId: active.runId, chainId: active.job.chainId, signal: active.abort.signal };
-  }
-
-  // Wave 5: when the thread's agent fails before it has shown or asked anything, with a failure
-  // another agent may not have, the turn runs once on the fallback agent (or a Direct API model).
-  // One hop only, and the thread keeps its own agent, model and session for the next turn.
-  private async runExternalWithFallback(active: ActiveRun, failedDriver: AgentDriver): Promise<void> {
-    try {
-      await this.runExternal(active, failedDriver);
-    } catch (err) {
-      if (active.abort.signal.aborted || active.emittedOutput || active.job.kind !== "message" || !isAcpFallbackEligibleError(err)) throw err;
-      const failure = (err as DriverError).failure;
-      const thread = this.store.thread(active.threadId);
-      const project = thread && this.projectOf(thread);
-      if (!thread || project?.fallbackAcpEngineId === NO_FALLBACK_MODEL) throw err;
-      const targetId = project?.fallbackAcpEngineId || this.store.settings().fallbackAcpEngineId || undefined;
-      if (!targetId || targetId === failedDriver.id) throw err;
-      const { threadId, runId } = active;
-      const reason = (name: string, kind: string) => active.secrets.redact.text(
-        `${failedDriver.name} feilet (${failure.message || "utilgjengelig"}). Bytter til ${kind}: ${name}.`);
-      if (targetId === DIRECT_API_FALLBACK_ENGINE) {
-        const model = this.directFallbackModel(thread, project);
-        if (!model) throw err;
-        this.assertRunContext(active);
-        this.deps.drivers?.markRunActive("direct", threadId);
-        this.deps.drivers?.markRunInactive(failedDriver.id, threadId);
-        active.driver = undefined;
-        active.model = model;
-        this.store.setRunModel(runId, model.id);
-        this.log.append(threadId, {
-          type: "model.changed", runId, fallback: true, to: this.store.answerModel(model),
-          from: { modelId: failedDriver.id, modelName: failedDriver.name, providerId: failedDriver.id, providerName: failedDriver.name },
-        });
-        this.log.append(threadId, { type: "run.retrying", runId, attempt: 1, maxAttempts: 1, waitMs: 0, reason: reason(model.name, "reservemodell") });
-        await this.loop(active, model);
-        return;
-      }
-      const fallback = this.deps.drivers?.get(targetId);
-      if (!fallback || fallback.kind === "direct" || this.harnessUpdating(fallback) || this.setupBlocked(fallback)) throw err;
-      this.assertRunContext(active);
-      // The registry counts the run on the agent that has it, so neither agent is retired mid-turn.
-      this.deps.drivers?.markRunActive(fallback.id, threadId);
-      this.deps.drivers?.markRunInactive(failedDriver.id, threadId);
-      active.driver = fallback;
-      this.log.append(threadId, { type: "run.retrying", runId, attempt: 1, maxAttempts: 1, waitMs: 0, reason: reason(fallback.name, "reserveagent") });
-      // The fallback agent gets neither the thread's model ID nor its session: both belong to the other agent.
-      await this.runExternal(active, fallback, { overrideModelId: null, overrideExternalSessionId: null });
-    }
-  }
-
-  /** The Direct API model for an external turn that falls back to "direct": a real one, never the demo. */
-  private directFallbackModel(thread: Thread, project: Project | undefined): ModelConfig | undefined {
-    const settings = this.store.settings();
-    const real = (id: string | null | undefined) => {
-      const model = id && id !== NO_FALLBACK_MODEL ? this.store.model(id) : undefined;
-      return model && this.store.provider(model.providerId)?.kind !== "mock" ? model : undefined;
-    };
-    const model = real(project?.fallbackModelId) ?? real(settings.fallbackModelId) ?? real(project?.defaultModelId)
-      ?? (settings.defaultModelId ? this.store.model(settings.defaultModelId) : undefined);
-    if (!model) return undefined;
-    const provider = this.store.provider(model.providerId);
-    return thread.reasoning && effortSteps(provider?.kind, model, provider?.baseUrl).includes(thread.reasoning)
-      ? { ...model, effort: thread.reasoning }
-      : model;
-  }
-
-  private async runExternal(active: ActiveRun, driver: AgentDriver, overrides?: { overrideModelId?: string | null; overrideExternalSessionId?: string | null }): Promise<void> {
-    const { threadId, turnId, runId, job } = active;
-    const thread = this.store.thread(threadId)!;
-    const project = this.projectOf(thread);
-    if (!project || project.folderMissing) throw new HttpError(409, "Ingen prosjektmappe er valgt");
-    const signal = active.abort.signal;
-    signal.throwIfAborted();
-    // ACP agents get the thread's MCP bridge token in their MCP config (their other secrets come from
-    // the client's scrub values). Pi gets none, and an empty redaction lets its deltas stream unbuffered.
-    if (driver.kind === "acp") for (const value of this.deps.externalRunSecrets?.(threadId) ?? []) if (value) active.secrets.redact.add(value);
-    const finished = new AbortController();
-    const bridgeSignal = AbortSignal.any([signal, finished.signal]);
-    const scope = { threadId, runId, signal: bridgeSignal, assertCurrent: () => this.assertRunContext(active) };
-    const events = driverTurnEvents({
-      threadId, runId, signal, store: this.store, log: this.log, redact: active.secrets.redact,
-      acknowledge: () => {
-        for (const id of active.pendingReceipts.splice(0)) this.log.append(threadId, { type: "user.received", messageId: id, runId });
-      },
-      outputWriter: (id) => this.outputWriter(active, id),
-      threadChanged: () => this.deps.threadChanged(threadId),
-      usageChanged: () => { if (active.projectId) this.deps.usageChanged(active.projectId); },
-      sessionChanged: (patch) => this.deps.sessionChanged?.(threadId, driver.id, patch),
-      onOutput: () => { active.emittedOutput = true; },
-      ...(overrides ? { persistSession: false } : {}),
-      bridges: {
-        onRequestApproval: ({ title, detail, preview, canAllowAlways }, id) =>
-          this.askApproval(active, id, title, detail, canAllowAlways ?? false, undefined, bridgeSignal, preview),
-        onRequestUserInput: (input, callId) => this.userInputs.ask({ ...scope, callId }, input),
-        onRequestSecret: (input) => this.secretInputs.ask({ ...scope, files: active.secrets }, input),
-      },
-    });
-    const request: DriverTurnRequest = {
-      ...this.driverPrompt(job), threadId, runId, turnId, projectId: thread.projectId, cwd: project.path,
-      modelId: overrides && "overrideModelId" in overrides ? overrides.overrideModelId ?? null : thread.modelId,
-      reasoning: thread.reasoning ?? null, planMode: thread.planMode,
-      permissionMode: effectiveMode(project, thread),
-      externalSessionId: overrides && "overrideExternalSessionId" in overrides ? overrides.overrideExternalSessionId ?? null : thread.externalSessionId ?? null,
-      history: job.modelText ? this.store.messages(threadId).slice(0, -1) : this.store.messages(threadId),
-    };
-    let cancellation: Promise<void> | undefined;
-    const cancel = () => {
-      cancellation ??= Promise.resolve().then(() => driver.cancel?.(threadId)).catch(() => undefined);
-    };
-    let steering: Promise<void> | undefined;
-    let turnFailed = false;
-    signal.addEventListener("abort", cancel, { once: true });
-    try {
-      const turn = driver.startTurn(request, events.sink, signal);
-      if (driver.capabilities.steer && driver.steer) {
-        active.dispatchSteering = () => {
-          steering ??= this.steerExternal(active, driver, bridgeSignal).finally(() => { steering = undefined; });
-        };
-        active.dispatchSteering();
-      }
-      const result = await turn;
-      if (result.externalSessionId !== undefined) events.sink.onExternalSessionId(result.externalSessionId);
-    } catch (err) {
-      turnFailed = true;
-      throw err;
-    } finally {
-      active.dispatchSteering = undefined;
-      finished.abort();
-      try { await steering; }
-      finally {
-        await cancellation;
-        signal.removeEventListener("abort", cancel);
-        if (signal.aborted) {
-          const live = driver.sessionInfo?.(threadId);
-          this.deps.sessionChanged?.(threadId, driver.id, { phase: live ? "idle" : "closed", pid: live?.pid, startedAt: live?.startedAt });
-        }
-        // The driver's own error (with its failure kind) wins over the same message from onError.
-        if (turnFailed) {
-          try { events.finish(); } catch { /* reported by the error already thrown */ }
-        } else events.finish();
-      }
-    }
-  }
-
-  private driverPrompt(job: Job): DriverPrompt {
-    return { messageId: job.id, text: job.modelText, attachments: job.attachments, images: job.images };
-  }
-
-  private async steerExternal(active: ActiveRun, driver: AgentDriver, signal: AbortSignal): Promise<void> {
-    const { threadId } = active;
-    while (!signal.aborted) {
-      const job = this.store.queuedJobs<Job>(threadId).find((item) => item.steer);
-      if (!job) return;
-      active.steeringId = job.id;
-      try {
-        await driver.steer!(threadId, this.driverPrompt(job), signal);
-      } catch {
-        if (signal.aborted) return;
-        const waiting = { ...job, steer: false };
-        if (this.store.updateQueued<Job>(threadId, job.id, () => waiting)) this.logQueued(threadId, waiting);
-        continue;
-      } finally {
-        active.steeringId = undefined;
-      }
-      this.store.takeQueued<Job>(threadId, (item) => item.id === job.id);
-      this.log.append(threadId, { type: "user.message", messageId: job.id, text: job.text, ...optional(job), receiptTracked: true });
-      if (job.modelText) this.store.appendMessage(threadId, { role: "user", content: userContent(job.modelText, job) });
-      this.log.append(threadId, { type: "user.received", messageId: job.id, runId: active.runId });
-    }
   }
 
   private async checkpoint(active: ActiveRun, phase: "before" | "after"): Promise<boolean> {
@@ -1439,7 +1182,6 @@ export class Runner {
         this.pruneCheckpoints(checkpointPath, threadId);
         return false;
       }
-      (active.checkpointRefs ??= {})[phase] = checkpoint.ref;
       if (phase === "before") {
         this.store.insertCheckpoint(checkpoint, active.projectId, checkpointPath);
         this.deps.checkpointCreated?.(checkpoint);
@@ -1504,7 +1246,6 @@ export class Runner {
     const { threadId, runId } = active;
     let status: RunStatus = "done";
     let error: string | undefined;
-    let failure: DriverFailure | undefined;
     const checkpoint = active.checkpointPath && await this.checkpoint(active, "before");
     try {
       if (active.heldPrompt && !(await this.submitPrompt(active, this.store.thread(threadId)!, active.job, active.heldPrompt))) {
@@ -1515,24 +1256,23 @@ export class Runner {
       if (active.job.contextKey && active.job.contextKey !== active.contextKey) throw new HttpError(409, "Meldingens Chat-kontekst er endret. Send meldingen på nytt.");
       if (active.checkpointPath) active.abort.signal.throwIfAborted();
       if (active.promptBlocked) active.abort.signal.throwIfAborted();
-      else if (active.driver) await this.runExternalWithFallback(active, active.driver);
       else if (active.job.kind === "message") await this.loopWithFallback(active);
       else if (active.job.kind === "shell") await this.runShell(active);
-      else await this.compactNow(active, active.model!);
+      else await this.compactNow(active, active.model);
     } catch (err) {
       if (active.abort.signal.aborted) {
         status = active.shuttingDown ? "interrupted" : "stopped";
       } else {
         status = "error";
-        failure = driverFailureOf(err, (text) => active.secrets.redact.text(text));
-        error = active.secrets.redact.text((err as Error).message || "Ukjent feil");
+        const message = err instanceof Error ? err.message : typeof err === "string" ? err : "";
+        error = active.secrets.redact.text(message || "Ukjent feil");
       }
     }
     let secretsCleaned = false;
     // Stop hooks, before the run ends, so Stop in the app still reaches them. Not after a stop
     // by the user, a shutdown, or a message a hook kept from the model.
     try {
-      if (!active.driver && active.job.kind === "message" && !active.promptBlocked && (status === "done" || status === "error")) await this.stopHooks(active, status, error);
+      if (active.job.kind === "message" && !active.promptBlocked && (status === "done" || status === "error")) await this.stopHooks(active, status, error);
     } finally {
       secretsCleaned = active.secrets.cleanup();
       if (!secretsCleaned) {
@@ -1541,28 +1281,16 @@ export class Runner {
       }
     }
     if (checkpoint && secretsCleaned) await this.checkpoint(active, "after");
-    if (active.driver && active.checkpointPath) {
-      await recordDriverTurnChanges({
-        turns: this.deps.turns,
-        root: active.checkpointPath,
-        turnId: active.turnId,
-        before: active.checkpointRefs?.before,
-        after: active.checkpointRefs?.after,
-      }).catch((err: unknown) => {
-        console.warn("Could not compute driver turn changes:", active.secrets.redact.text((err as Error)?.message ?? String(err)));
-      });
-    }
     if (active.abort.signal.aborted) {
       status = active.shuttingDown ? "interrupted" : "stopped";
       error = undefined;
-      failure = undefined;
     }
     this.log.flush(threadId);
     const thread = this.store.thread(threadId);
     if (thread) {
       this.finishTurn(thread, runId, active.turnId);
       this.store.finishRun(runId, status, error);
-      this.log.append(threadId, { type: "run.finished", runId, status, ...(error ? { error } : {}), ...(failure ? { failure } : {}) });
+      this.log.append(threadId, { type: "run.finished", runId, status, ...(error ? { error } : {}) });
       // Apply the thread's own snooze after its completion event, which wakes existing snoozes.
       const inbox = active.inboxOnFinish;
       if (inbox) this.store.updateThread(threadId, {
@@ -1578,7 +1306,6 @@ export class Runner {
       }
     }
     this.active.delete(threadId);
-    this.deps.drivers?.markRunInactive(active.driver?.id ?? "direct", threadId);
     // Helpers still working after their root finishes share the same message budget.
     if (![...this.active.values()].some((run) => run.job.chainId === active.job.chainId)) this.collab.release(active.job.chainId);
     try {this.deps.uiMods?.finish(threadId,status==="done");}catch(error){console.warn("Kunne ikke laste mod etter tur:",(error as Error).message);}
@@ -1616,9 +1343,6 @@ export class Runner {
       return;
     }
     if (next.from && thread.projectId && this.runningAgentThreads(thread.projectId) >= MAX_AGENT_THREADS) return;
-    const driver = this.externalDriver(thread);
-    // Left in the queue: resumeDriver starts it once the update or the setup is done.
-    if (driver && (this.harnessUpdating(driver) || this.setupBlocked(driver))) return;
     this.store.dequeue<Job>(thread.id);
     this.start(thread, next);
   }
@@ -1821,7 +1545,7 @@ export class Runner {
   // another model may not have (overload, rate limit, network), the turn runs once on the fallback
   // model. One hop only, and the thread keeps its own model for the next turn.
   private async loopWithFallback(active: ActiveRun): Promise<void> {
-    const failed = active.model!;
+    const failed = active.model;
     try {
       await this.loop(active, failed);
     } catch (err) {
@@ -1845,10 +1569,9 @@ export class Runner {
   /** The project's fallback model, else the app's; "none" on the project turns it off there. */
   private resolveFallbackModel(thread: Thread, project: Project | undefined, failedModel: ModelConfig): ModelConfig | undefined {
     if (project?.fallbackModelId === NO_FALLBACK_MODEL) return undefined;
-    const fallbackId = project?.fallbackModelId || this.store.settings().fallbackModelId || undefined;
-    if (!fallbackId || fallbackId === failedModel.id) return undefined;
-    const fallback = this.store.model(fallbackId);
-    if (!fallback) return undefined;
+    const projectModel = project?.fallbackModelId ? this.store.model(project.fallbackModelId) : undefined;
+    const fallback = projectModel ?? this.store.model(this.store.settings().fallbackModelId ?? "");
+    if (!fallback || fallback.id === failedModel.id) return undefined;
     // The thread's effort only where the fallback model takes it, so it never causes a 400 of its own.
     const provider = this.store.provider(fallback.providerId);
     return thread.reasoning && effortSteps(provider?.kind, fallback, provider?.baseUrl).includes(thread.reasoning)
@@ -2303,7 +2026,7 @@ export class Runner {
     if (!tool || problem) return rejectInvalid(problem!);
 
     const requestedModel = call.name === "thread_create" ? call.input?.model : undefined;
-    const selected = call.name === "thread_create" ? this.collab.modelChoice(requestedModel, active.model!.id) : undefined;
+    const selected = call.name === "thread_create" ? this.collab.modelChoice(requestedModel, active.model.id) : undefined;
     if (selected && "text" in selected) return rejectInvalid(selected.text);
     const destination = (model: ModelConfig | undefined) => {
       const provider = model && this.store.provider(model.providerId);
@@ -2312,8 +2035,8 @@ export class Runner {
     // A model ID that is not configured yet, on the running provider: saved when the helper starts.
     const draft = selected && "draft" in selected ? selected as DraftModel : undefined;
     const target = destination(selected);
-    const crossProvider = selected && selected.providerId !== active.model!.providerId ? this.store.provider(selected.providerId) : undefined;
-    if (selected && requestedModel === undefined && (selected.model !== active.model!.model || crossProvider)) {
+    const crossProvider = selected && selected.providerId !== active.model.providerId ? this.store.provider(selected.providerId) : undefined;
+    if (selected && requestedModel === undefined && (selected.model !== active.model.model || crossProvider)) {
       return rejectInvalid("Modellen i den aktive kjøringen er endret. Velg hvilken modell hjelperen skal bruke.");
     }
     if (selected) call.input = { ...call.input, model: draft ? draft.model : selected.id };
@@ -2348,12 +2071,12 @@ export class Runner {
       filesChanged: (paths) => { if (!thread.worktreePath) this.deps.filesChanged(project.id, paths); },
       saveScreenshot: (png) => this.saveScreenshot(png),
       web: call.name === "web_search"
-        ? this.codeWeb(thread)
+        ? this.codeWeb(thread, active.model)
         : call.name === "web_fetch" && this.deps.web
           ? browserWeb(this.deps.web, undefined)
           : undefined,
       memories: this.memoriesOn() ? this.memories : undefined,
-      modelId: active.model!.id,
+      modelId: active.model.id,
       maxResultChars: resultBudget(active.model),
       github,
       prWatches: this.deps.prWatches,
@@ -2382,13 +2105,18 @@ export class Runner {
         call.input = tool.prepare(call.input, ctx);
         if (github && safeText(JSON.stringify(call.input)) !== JSON.stringify(call.input)) throw new Error("Remove credentials from the GitHub tool arguments.");
       } catch (error) {
-        return rejectInvalid((error as Error).message);
+        return rejectInvalid(toolFailure(error).text);
       }
+    }
+    let summary: string;
+    try {
+      summary = safeText(tool.summary(call.input, ctx));
+    } catch (error) {
+      return rejectInvalid(toolFailure(error).text);
     }
     active.mistakes = 0;
     // The private card already requires a fresh decision from the user every time.
     const loop = secretPrompt ? undefined : this.trackToolCall(active, call.name, call.input);
-    const summary = safeText(tool.summary(call.input, ctx));
     const local = project.id === LOCAL_PANEL ? this.localRules() : undefined;
     const decision = decide(tool, call.input, project, thread, this.store, this.deps.dataDir, local && { isAllowed: (kind, value) => local.has(`${kind}:${value}`) });
     // A tool that must always ask (a new skill from the agent), in every mode and never "always".
@@ -2482,7 +2210,8 @@ export class Runner {
       return finish(result.isError ? "error" : "done", result);
     } catch (err) {
       if (abort.signal.aborted) return finish("cancelled", secretPrompt ? cancelledSecret : { text: "Avbrutt av brukeren.", isError: true });
-      return finish("error", { text: safeText((err as Error).message || "Verktøyet feilet"), isError: true });
+      const result = toolFailure(err);
+      return finish("error", { ...result, text: clip(safeText(result.text), ctx.maxResultChars) });
     }
   }
 
@@ -2495,10 +2224,10 @@ export class Runner {
     const mcpName = thread.mode === "chat" ? this.deps.mcp?.tool(call.name, "chat")?.def.name : undefined;
     if (mcpName && mcpName !== call.name) call = { ...call, name: mcpName };
     if (this.toolName(call.name) === "request_user_input") call = { ...call, name: "request_user_input" };
-    const tool = (thread.mode === "chat" ? this.chatToolDefs(thread) : [requestUserInputTool,...this.modTools(thread)]).find((t) => t.def.name === call.name && offered.has(t.def.name));
+    const tool = (thread.mode === "chat" ? this.chatToolDefs(thread, active.model) : [requestUserInputTool,...this.modTools(thread)]).find((t) => t.def.name === call.name && offered.has(t.def.name));
     const input = tool && call.input && typeof call.input === "object" && !Array.isArray(call.input) ? coerceArgs(call.input, tool.def.parameters) : call.input;
     const loop = this.trackToolCall(active, call.name, input);
-    const web = call.name === "web_search" ? this.webAccess(this.webRoute(thread)) : this.deps.web ? browserWeb(this.deps.web, undefined) : undefined;
+    const web = call.name === "web_search" ? this.webAccess(this.webRoute(thread, active.model)) : this.deps.web ? browserWeb(this.deps.web, undefined) : undefined;
     const suggestMemory = (raw: unknown, evidence: unknown, previous: unknown) => {
       const text = cleanMemory(raw);
       const sourceIndex = (active.chatMemoryTexts?.length ?? 0) - 1;
@@ -2514,7 +2243,7 @@ export class Runner {
     };
     const ctx = {
       thread, runId, suggestMemory, signal: abort.signal, output: this.outputWriter(active, call.id), web,
-      skills: () => this.chatSkills(!!thread.chatProjectId), maxResultChars: resultBudget(this.resolveModelSafe(thread)),
+      skills: () => this.chatSkills(!!thread.chatProjectId), maxResultChars: resultBudget(active.model),
       requestUserInput: (input: unknown) => {
         if (this.hasUserSteering(threadId)) return Promise.resolve({ cancelled: true, answers: [] });
         return this.userInputs.ask({ threadId, runId, callId: call.id, signal: abort.signal, assertCurrent: () => {
@@ -2531,13 +2260,23 @@ export class Runner {
       });
       return { result, status };
     };
-    const problem = thread.mode === "code" && thread.planMode && call.name !== "request_user_input"
+    const missing = tool ? (tool.def.parameters.required as string[] | undefined)?.filter((field) => input?.[field] == null) ?? [] : [];
+    let problem = thread.mode === "code" && thread.planMode && call.name !== "request_user_input"
       ? `Planmodus er på, så ${call.name} er ikke tilgjengelig. Svar med en plan.`
       : !tool
       ? `Ukjent verktøy: ${call.name}. Verktøyene du har: ${[...offered].join(", ") || "ingen"}.`
-      : call.parseError ?? (!input || typeof input !== "object" || Array.isArray(input) ? `Forventet for ${call.name}: ${describeParams(tool.def.parameters)}` : undefined);
+      : call.parseError ?? (!input || typeof input !== "object" || Array.isArray(input) || missing.length
+        ? `Forventet for ${call.name}: ${describeParams(tool.def.parameters)}`
+        : undefined);
+    let summary = "";
+    if (tool && !problem) {
+      try {
+        summary = tool.summary(input, ctx);
+      } catch (error) {
+        problem = toolFailure(error).text;
+      }
+    }
     const mcpApproval = !problem && call.name.startsWith("mcp__") && this.deps.mcp?.chatNeedsApproval(thread.id, call.name);
-    const summary = tool && !problem ? tool.summary(input, ctx) : "";
     this.log.append(threadId, { type: "tool.started", runId, callId: call.id, tool: call.name, summary, input, status: !problem && (loop || mcpApproval) ? "awaiting-approval" : "running" });
     if (!tool || problem) return finish("error", this.invalidToolResult(active, problem!));
     active.mistakes = 0;
@@ -2576,7 +2315,8 @@ export class Runner {
       return finish(result.isError ? "error" : "done", result);
     } catch (err) {
       if (abort.signal.aborted) return finish("cancelled", { text: "Avbrutt av brukeren.", isError: true });
-      return finish("error", { text: (err as Error).message || "Verktøyet feilet", isError: true });
+      const result = toolFailure(err);
+      return finish("error", { ...result, text: clip(active.secrets.redact.text(result.text), ctx.maxResultChars) });
     }
   }
 
@@ -2693,11 +2433,12 @@ export class Runner {
     return id;
   }
 
-  private askApproval(active: ActiveRun, callId: string, title: string, detail: string, canAllowAlways: boolean, allowAlways?: string, signal = active.abort.signal, preview?: ApprovalPreview): Promise<ApprovalDecision | "cancelled"> {
+  private askApproval(active: ActiveRun, callId: string, title: string, detail: string, canAllowAlways: boolean, allowAlways?: string): Promise<ApprovalDecision | "cancelled"> {
     const { threadId, runId } = active;
+    const signal = active.abort.signal;
     if (signal.aborted) return Promise.resolve("cancelled");
     const approvalId = randomUUID();
-    this.log.append(threadId, { type: "approval.requested", runId, approvalId, callId, title, detail, canAllowAlways, ...(allowAlways ? { allowAlways } : {}), ...(preview ? { preview } : {}) });
+    this.log.append(threadId, { type: "approval.requested", runId, approvalId, callId, title, detail, canAllowAlways, ...(allowAlways ? { allowAlways } : {}) });
     return new Promise((resolve) => {
       const settle = (decision: ApprovalDecision | "cancelled") => {
         signal.removeEventListener("abort", onAbort);

@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import type { UpdateItemStatus } from "../../shared/protocol.ts";
 import { compareSemver, parseSha256Sums } from "../src/updates/app-release.ts";
-import { UpdateRegistry } from "../src/updates/registry.ts";
+import { UpdateRegistry, updateError } from "../src/updates/registry.ts";
 import { startHarness, tempDir, until } from "./helpers.ts";
 
 test("release version comparison and SHA256SUMS validation", () => {
@@ -141,4 +141,10 @@ test("registry bounds checks across requests and rejects applying running or loc
   assert.equal(updated?.installedVersion, "2.0.0");
   assert.equal(updated?.status, "up-to-date");
   registry.close();
+});
+
+test("update errors report a translatable timeout", () => {
+  const error = new DOMException("Timed out", "TimeoutError");
+  assert.equal(updateError(error), "Tidsavbrudd");
+  assert.equal(updateError(new Error("Kunne ikke sjekke versjonen.")), "Kunne ikke sjekke versjonen.");
 });

@@ -14,15 +14,6 @@ import { localFolder, LOCAL_PANEL } from "./paths.ts";
 import { localBrowserAddress } from "./browser-address.ts";
 import { EventLog } from "./agent/events.ts";
 import { Runner, type RunnerDeps } from "./agent/runner.ts";
-import { AcpCatalog, forwardableMcp } from "./drivers/acp/catalog.ts";
-import { AcpMcpBridge } from "./drivers/acp/mcp-bridge.ts";
-import { regenerateThreadTitle } from "./agent/title.ts";
-import { agentTerminalHub } from "./drivers/acp/terminal-hub.ts";
-import { DirectApiDriver } from "./drivers/direct.ts";
-import { DriverSetup } from "./drivers/setup.ts";
-import { DriverRegistry } from "./drivers/registry.ts";
-import { AcpSessionStore } from "./drivers/session-state.ts";
-import { PiAgentDriver, type PiAgentDriverOptions } from "./drivers/pi/driver.ts";
 import { TaskBoard } from "./agent/tasks.ts";
 import { Turns } from "./agent/turns.ts";
 import { BrowserManager } from "./browser.ts";
@@ -44,7 +35,6 @@ import { ProjectWatches } from "./project-watch.ts";
 import { Playtest } from "./playtest.ts";
 import { ProjectScripts } from "./project-scripts.ts";
 import { AppReleaseProvider } from "./updates/app-release.ts";
-import { registerHarnessUpdates } from "./updates/harnesses.ts";
 import { UpdateRegistry } from "./updates/registry.ts";
 import { PreviewServer } from "./preview.ts";
 import { PreviewRuntime } from "./preview-runtime.ts";
@@ -84,9 +74,6 @@ export interface AppOptions extends Partial<Config> {
   keyring?: Keyring;
   modelContextLookup?: ModelContextLookup; // dependency injection for isolated tests
   prWatchIntervalMs?: number;
-  piDriver?: Omit<PiAgentDriverOptions, "scrub">;
-  // ONLY FOR TESTS: the environment (PATH, HOME) the agent setup steps look for CLIs in.
-  driverSetupEnv?: () => NodeJS.ProcessEnv;
 }
 
 export interface App {
@@ -97,8 +84,6 @@ export interface App {
   security: Security;
   store: Store;
   runner: Runner;
-  drivers: DriverRegistry;
-  driverSetup: DriverSetup;
   updates: UpdateRegistry;
   browser: BrowserManager;
   web: WebBrowser;
@@ -106,7 +91,6 @@ export interface App {
   preview: PreviewServer;
   childEnv: () => Record<string, string>;
   mcp: McpServers; // MCP servers (mcp/manager.ts)
-  acpMcpBridge: AcpMcpBridge; // Wave 5: the ACP agents' thread tools (drivers/acp/mcp-bridge.ts)
   close: () => Promise<void>;
 }
 
@@ -152,17 +136,7 @@ async function startAppWithClaim(
   const security = new Security(config.dataDir);
   const configDirs = new ConfigDirs(options.configDir ?? defaultGlobalConfigDir(), config.dataDir);
 
-  // Wave 5: the ACP agents' own thread tools (drivers/acp/mcp-bridge.ts). Its tokens count as secrets.
-  let runnerRef: Runner | undefined;
-  let bridgeOrigin: string | undefined;
-  const acpMcpBridge = new AcpMcpBridge({
-    store,
-    collab: () => runnerRef!.collab,
-    runContext: (threadId) => runnerRef?.bridgeRun(threadId),
-    regenerateTitle: (threadId, signal) => regenerateThreadTitle({ store, provider: modelProvider, threadChanged, knownSecrets }, threadId, signal),
-    knownSecrets: () => knownSecrets(),
-  });
-  const knownSecrets = () => [security.token, ...secrets.values(), ...store.providers().flatMap(p => apiKeyFor(p, secrets) ?? []), ...acpMcpBridge.allTokens()];
+  const knownSecrets = () => [security.token, ...secrets.values(), ...store.providers().flatMap(p => apiKeyFor(p, secrets) ?? [])];
   const scrub = () => ({
     names: store.providers().flatMap((p) => (p.apiKeyEnv ? [p.apiKeyEnv] : [])),
     values: knownSecrets(),
@@ -172,50 +146,12 @@ async function startAppWithClaim(
   let hub: Hub;
   let api: Api;
   let sideQuestions: SideQuestions | undefined;
-  let pi: PiAgentDriver | undefined;
-  let acp: AcpCatalog | undefined;
-  let acpSessions: AcpSessionStore | undefined;
-  const drivers = new DriverRegistry();
-  let refreshingDrivers = false;
-  let refreshRequested = false;
-  let forceRefresh = false;
-  const refreshDrivers = async (force = false) => {
-    refreshRequested = true;
-    forceRefresh ||= force;
-    if (refreshingDrivers) return;
-    refreshingDrivers = true;
-    try {
-      while (refreshRequested) {
-        refreshRequested = false;
-        const force = forceRefresh;
-        forceRefresh = false;
-        if (force) await drivers.discoverAll(); // A probe already in progress may have read old peer metadata.
-        const available = await drivers.discoverAll({ force });
-        publish({ type: "drivers.changed", drivers: available });
-      }
-    } catch {
-      // Discovery may be interrupted by app shutdown.
-    } finally {
-      refreshingDrivers = false;
-    }
-  };
   const publish = (message: ServerMessage) => {
-    if (message.type === "thread.deleted") acpMcpBridge.revoke(message.threadId);
-    if (message.type === "thread.reset" || message.type === "thread.deleted") {
-      sideQuestions?.invalidateThread(message.threadId);
-      acpSessions?.clear(message.threadId);
-      agentTerminalHub.clear(message.threadId);
-      void pi?.closeSession(message.threadId).catch(() => undefined);
-      void acp?.closeSession(message.threadId).catch(() => undefined);
-    }
-    if (message.type === "settings.changed" && acp?.update(message.settings.customAcpAgents)) void refreshDrivers();
+    if (message.type === "thread.reset" || message.type === "thread.deleted") sideQuestions?.invalidateThread(message.threadId);
     hub.broadcast(message);
-    // Activation is part of each agent's setup steps, so the drivers' state follows the settings.
-    if (message.type === "settings.changed") hub.broadcast({ type: "drivers.changed", drivers: drivers.available() });
     if (message.type === "thread.deleted") hub.broadcast({ type: "pr-watch.changed", watches: store.prWatches() });
   };
   const threadChanged = (threadId: string) => {
-    if (acp?.sync()) void refreshDrivers();
     const thread = store.thread(threadId);
     if (thread) publish({ type: "thread.changed", thread });
   };
@@ -335,49 +271,11 @@ async function startAppWithClaim(
   onFail(() => mcp.close());
   const hooks: Hooks = new Hooks({ dataDir: config.dataDir, env, homeDir: options.homeDir, changed: () => publish({ type: "hooks.changed", state: hooks.state() }) });
   onFail(() => hooks.close());
-  drivers.register(new DirectApiDriver(store));
-  // Drivers run the harness an update installed under this home (updates/npm-harness.ts).
-  const harnessHome = options.homeDir ?? os.homedir();
-  pi = new PiAgentDriver({ harnessHome, ...options.piDriver, scrub });
-  drivers.register(pi);
-  const acpCatalog = acp = new AcpCatalog(drivers, {
-    dataDir: config.dataDir,
-    commandTimeoutMs: config.commandTimeoutMs,
-    scrub,
-    planMode: (id) => store.thread(id)?.planMode === true,
-    permissionCap: (id) => store.thread(id)?.permissionCap ?? null,
-    // The app's own thread tools for every project turn (the bridge enforces plan mode and the
-    // project itself); the user's MCP servers only with full access and outside plan mode.
-    mcpServers: async (request, cap) => [
-      ...(bridgeOrigin && request.projectId ? [acpMcpBridge.serverConfig(request.threadId, bridgeOrigin)] : []),
-      ...(request.permissionMode === "full" && (!cap || cap === "full") && !request.planMode
-        ? await forwardableMcp(mcp.snapshot().servers, scrub()) : []),
-    ],
-    availabilityChanged: () => void refreshDrivers(true),
-    harnessHome,
-  });
-  acpCatalog.update(store.settings().customAcpAgents);
-  onFail(() => acpCatalog.close());
-  onFail(() => drivers.closeAll());
   const updates = new UpdateRegistry(
     (items) => publish({ type: "updates.changed", items }),
     (id, line, sequence) => publish({ type: "updates.log", id, line, sequence }),
-    drivers,
   );
   onFail(() => updates.close());
-  const harnessEnv = () => ({ ...env(), HOME: harnessHome });
-  const driverSetup = new DriverSetup({
-    drivers, store, terminals,
-    harness: { home: harnessHome, env: options.driverSetupEnv ?? harnessEnv, secrets: knownSecrets },
-    updating: (driverId) => updates.isUpdating(driverId),
-    changed: (driverId) => {
-      publish({ type: "drivers.changed", drivers: drivers.available() });
-      if (driverSetup.blockedStep(driverId) === null) runner.resumeDriver(driverId);
-    },
-  });
-  drivers.setupStatus = (driver, availability) => driverSetup.status(driver, availability);
-  onFail(() => driverSetup.close());
-
   const prWatches = new PrWatches({
     store, web: github.web, intervalMs: options.prWatchIntervalMs,
     read: ({ repo, number }, signal) => github.pullWatch(repo, number, signal),
@@ -397,13 +295,8 @@ async function startAppWithClaim(
   };
   const prGuides = new PrReviewGuides({ store, github, provider: modelProvider, knownSecrets });
   onFail(() => prGuides.close());
-  acpSessions = new AcpSessionStore(publish);
   const runner = new Runner({
-    drivers,
-    harnessUpdating: (driverId) => updates.isUpdating(driverId) || driverSetup.isInstalling(driverId),
-    setupBlocked: (driverId) => driverSetup.blockedStep(driverId),
     checkpointCreated: (checkpoint) => publish({ type: "checkpoint.created", checkpoint }),
-    sessionChanged: (threadId, engineId, patch) => { acpSessions?.patch(threadId, engineId, patch); },
     github,
     prWatches,
     pullLinked: (threadId) => {
@@ -440,8 +333,6 @@ async function startAppWithClaim(
     gitWorkspace: () => api.gitWorkspaces,
     schedules: () => api.schedules,
     knownSecrets,
-    // The bridge token is issued here, before the turn starts, so the turn's output masks it.
-    externalRunSecrets: (threadId) => [acpMcpBridge.tokenFor(threadId)],
     threadChanged,
     secretRequestsChanged: (requests) => publish({ type: "secret.requests", requests }),
     filesChanged: (projectId, paths) => {
@@ -457,7 +348,6 @@ async function startAppWithClaim(
     },
   });
   onFail(() => runner.shutdown());
-  runnerRef = runner;
 
   modBusy=id=>runner.isRunning(id);
 
@@ -487,14 +377,9 @@ async function startAppWithClaim(
   });
   onFail(() => hub.close());
   updates.register(new AppReleaseProvider(config.webDist));
-  registerHarnessUpdates(updates, { home: harnessHome, env: harnessEnv, secrets: knownSecrets });
   api = new Api({
-    drivers,
-    acpMcpBridge,
     modelProvider,
     knownSecrets,
-    driverSetup,
-    acpSessions,
     github,
     prWatches,
     prGuides,
@@ -585,8 +470,6 @@ async function startAppWithClaim(
   });
   const { port } = server.address() as AddressInfo;
   security.setPort(port);
-  bridgeOrigin = `http://127.0.0.1:${port}`;
-  void refreshDrivers();
 
   // After listen, so a second server on a busy port cannot touch the first one's runs.
   runner.recover();
@@ -629,9 +512,6 @@ async function startAppWithClaim(
       await cleanup(() => servers.close());
       await cleanup(() => hooks.close());
       await cleanup(() => runner.shutdown());
-      await cleanup(() => driverSetup.close());
-      await cleanup(() => drivers.closeAll());
-      await cleanup(() => acpCatalog.close());
       await cleanup(() => mcp.close());
       await cleanup(() => uiMods.close());
       await cleanup(() => chatWorkspace.ready);
@@ -669,8 +549,6 @@ async function startAppWithClaim(
     security,
     store,
     runner,
-    drivers,
-    driverSetup,
     updates,
     browser,
     web,
@@ -678,7 +556,6 @@ async function startAppWithClaim(
     preview,
     childEnv: env,
     mcp,
-    acpMcpBridge,
     close,
   };
 }
