@@ -22,7 +22,7 @@
   width: 740px;
   min-width: 0;
   max-width: calc(100vw - 16px);
-  max-height: min(420px, 82dvh, var(--popover-room, 82dvh));
+  max-height: min(468px, 84dvh, var(--popover-room, 84dvh));
   padding: 0;
   display: flex;
   overflow: hidden;
@@ -33,13 +33,13 @@
   /* v1.6 (T3): an icon rail of providers, the models in the middle, Tenkeinnsats at the right. */
   grid-template-columns: 52px minmax(0, 1fr) 216px;
   grid-template-areas: "providers models settings";
-  height: 375px;
-  max-height: min(420px, 82dvh, var(--popover-room, 82dvh));
+  height: min(448px, 82dvh);
+  max-height: min(468px, 84dvh, var(--popover-room, 84dvh));
   min-width: 0;
 }
 .model-extra, .model-middle, .model-providers { min-height: 0; min-width: 0; }
 .model-extra, .model-middle, .model-providers, .model-provider-list { display: flex; flex-direction: column; }
-.model-extra { grid-area: settings; gap: 14px; padding: 10px 8px; overflow: auto; border-inline-start: 1px solid var(--border); }
+.model-extra { grid-area: settings; gap: 10px; padding: 10px 8px; overflow: auto; border-inline-start: 1px solid var(--border); }
 .model-middle { grid-area: models; padding-top: 6px; }
 .model-providers { grid-area: providers; align-items: center; padding: 8px 0; border-inline-end: 1px solid var(--border); }
 .model-provider-list { align-items: center; gap: 2px; overflow: auto; width: 100%; padding-top: 6px; margin-top: 6px; border-top: 1px solid var(--border); }
