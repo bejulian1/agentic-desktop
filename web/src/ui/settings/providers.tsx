@@ -702,7 +702,11 @@ function ProviderCatalog(props: {
         <Row
           label={preset.name}
           text={[categoryLabel(categoryOf(preset)), lookupMessage(preset.note), detectedText()].filter(Boolean).join(" · ")}
-          icon={(p) => <ProviderIcon brand={providerBrand({ kind: preset.kind, name: preset.name, presetId: preset.id, baseUrl: preset.baseUrl, localKind: preset.category === "local" })} size={p.size ?? 16} decorative />}
+          icon={(p) => {
+            // The preset goes along too, so a preset without a mark of its own gets its own monogram (abliteration.ai → AB), not «AP».
+            const source = { kind: preset.kind, name: preset.name, presetId: preset.id, baseUrl: preset.baseUrl, localKind: preset.category === "local" };
+            return <ProviderIcon brand={providerBrand(source)} provider={source} size={p.size ?? 16} decorative />;
+          }}
         >
           <button type="button" class="btn btn-small" aria-label={connected() ? t("Vis oppsett for {name}", { name: preset.name }) : t("Koble til {name}", { name: preset.name })} onClick={(e) => open(e.currentTarget)}>
             <Show when={connected()} fallback={<><IconPlus size={14} /> {t("Koble til")}</>}>{t("Vis oppsett")}</Show>

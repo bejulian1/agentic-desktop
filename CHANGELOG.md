@@ -2,9 +2,9 @@
 
 Read the [full changelog](docs/PATCHLOG.md) (currently in Norwegian) for all documented versions from the earliest releases to the latest version, newest first.
 
-**Latest: v1.6.0 (4 December 2026).** Focused Direct API desktop app with two modes (`Chat` and `Code`), T3-style Inbox sidebar with collapsible `Working` and `Settled` sections, 55 official brand SVG logos + 7 Git host marks (6 primary + expandable 70-provider catalog and 9 Git hosts), 1-to-1 prompt box with 2-column model picker and compact 4-icon Permissions popover, `Open a surface` panel launcher, Mermaid diagrams, live LaTeX math toggle, and crisp file-type icons. See the 1.6.0 entry at the top of the [full changelog](docs/PATCHLOG.md).
+**Latest: v1.6.1 (5 December 2026, build 89).** Two workspaces, `Chat & Kode` and `Studio`, behind a switch that stays put at the top left; one inbox for Chat and Kode threads; a readable sidebar type scale; a model picker rail that only scrolls vertically; and one distinct colored monogram per custom provider (`abliteration.ai` → **AB**) on every surface, including the provider catalog. New READMEs and 2× screenshots. See the 1.6.1 entry at the top of the [full changelog](docs/PATCHLOG.md).
 
-**Previous: v1.5.0 (1 December 2026).** Two workspaces, Direct API and the ACP & Pi agent control plane, a three-step setup for Claude Code, Codex, Gemini CLI, OpenCode and Pi, a Usage tab with API-equivalent value, one-click commit and pull requests from the Diff panel, a supercharged `Ctrl+K` command palette with worktree handoff, and calmer live turns in Code. See the 1.5.0 entry in the [full changelog](docs/PATCHLOG.md).
+**Previous: v1.6.0 (4 December 2026).** Focused Direct API desktop app, T3-style Inbox with `Working` and `Settled` docks, 55 official brand SVGs and 7 Git host marks, the 1-to-1 prompt box with a two-column model picker and a compact Permissions popover, `Open a surface`, Mermaid diagrams, a live LaTeX toggle and file-type icons. See the 1.6.0 entry in the [full changelog](docs/PATCHLOG.md).
 
 ## GitHub Releases
 

@@ -12,11 +12,11 @@ Prosjekteieren krediterer disse modellene for AI-assistanse i utviklingen:
 
 | Leverandør | Modell |
 |---|---|
-| Anthropic | Claude Opus 5.5 (koordinator for 1.0.0, 1.1.0 og flettingen av 1.5.0; hovedimplementering av T3-innboks, ekte merkevareikoner, 1-til-1 meldingsfelt, `Åpne en flate` og Mermaid i 1.6.0) og Claude Sonnet 5.5 |
+| Anthropic | Claude Opus 5.5 (koordinator for 1.0.0, 1.1.0 og flettingen av 1.5.0; hovedimplementering av T3-innboks, ekte merkevareikoner, 1-til-1 meldingsfelt med Tillatelser, `Åpne en flate`, Mermaid, LaTeX-bryter og filtype-ikoner i 1.6.0; uavhengig gjennomgang av appen i bruk med rettelser, katalogmonogram, README-er og 2×-skjermbilder i 1.6.1) og Claude Sonnet 5.5 |
 | OpenAI | GPT 6.1 Sol |
-| OpenAI | GPT 6.2 Sol (fjerning av ACP-server, to moduser, innstillings-API, reservemodeller, 6+utvidbar leverandørkatalog og 9 Git-tjenester i 1.6.0) og GPT 6.2 Astra |
+| OpenAI | GPT 6.2 Sol (fjerning av ACP-server, to moduser, innstillings-API, reservemodeller, 6+utvidbar leverandørkatalog og 9 Git-tjenester i 1.6.0) og GPT 6.2 Astra (arbeidsflatene Chat & Kode og Studio, felles innboks, skriftskala i sidefanen, modellskinne og monogrammer i 1.6.1) |
 | Anthropic | Claude Fable 5.2 (blind designrevisjon og visuell QA) |
-| Google | Gemini 4 Neon (koordinator i Google Antigravity for 1.2.0–1.3.1 og 1.6.0) |
+| Google | Gemini 4 Neon (koordinator i Google Antigravity for 1.2.0–1.3.1 og 1.6.0; orkestrering, integrasjon og kontroll før utgivelse av 1.6.1) |
 
 ## Claude Code – Anthropic
 
@@ -106,6 +106,19 @@ Katalogene for de elleve språkene ble oversatt av underagenter, hvert språk le
 To Gemini 4 Neon-underagenter ble satt på tysk, nederlandsk, fransk og italiensk, men stoppet på kvotegrensen før de hadde levert noe, så det arbeidet ble gjort på nytt av Fable 5.2. GPT 6.2 Astra flettet de fire konverteringsgruppene og oversettelsene, ryddet tekst ingen gruppe eide og la inn den strenge oversettelsessjekken i CI.
 
 **Claude Opus 5.5** koordinerte 1.0.0 i Claude Code: fordelte arbeidet på issues, pull requests og oversettelser mellom underagentene, gjennomgikk og flettet resultatene, rettet en testfeil etter flettingen, og sto for versjonsloggen, bygg, utgivelse, overgangen til åpen kildekode og installasjonen.
+
+## 1.6.1
+
+- **GPT 6.2 Astra (Codex):** Gjorde **Chat & Kode** og **Studio** til de to arbeidsflatene, med bryteren først i topplinjen og fast plassering, Studio som kan åpnes fra begge moduser og beholder utkast, samlet den flate innboksen for Chat og Kode med felles prosjektfilter, ga sidefanen ny skriftskala (13,5 px titler, 12 px prosjekt), lot modellskinnen bare rulle loddrett og ga egendefinerte leverandører egne monogrammer som matcher modellknappen. Commitene har en `Co-authored-by`-linje til Codex.
+- **Claude Opus 5.5 (Claude Code):** Gjennomgikk 1.6.1 uavhengig i den kjørende appen. Rettelsene av funnene (commit med `Co-Authored-By` til Claude) sender leverandørens identitet videre til alle merker, så egendefinerte leverandører viser sitt eget monogram i topplinjen, sidefanen, hoverkort, Tråddetaljer, favorittene, Profil og prosjektinnstillingene; gruppert sidefane viser både Kode-prosjekter og Chat-tråder; menyvalgene heter Studio; og Studio-verktøylinjen viser prosjektnavnet. Rettet også monogrammet i leverandørkatalogen (abliteration.ai viste «AP»), skrev nye README-er på engelsk og norsk, tok seks nye skjermbilder i 2× oppløsning med midlertidige data og oppdaterte versjonsloggen, status, CHANGELOG og denne filen.
+- **Gemini 4 Neon (Google):** Orkestrerte 1.6.1: fordelte oppgavene, integrerte bidragene og sto for kontroll før utgivelse.
+
+## 1.6.0
+
+- **Claude Opus 5.5 (Claude Code):** Hovedimplementering av T3-innboksen, de offisielle merkene for leverandører og Git-tjenester, 1-til-1 meldingsfeltet med modellvelgeren i to kolonner og Tillatelser-popoveren, `Åpne en flate`, Mermaid-diagrammer, LaTeX-bryteren og filtype-ikonene.
+- **GPT 6.2 Sol (Codex):** Fjernet ACP-serveren, laget de to modusene, innstillings-API-et, reservemodeller, leverandørkatalogen med seks primærleverandører og utvidbar liste, og ni Git-tjenester.
+- **Claude Fable 5.2 (Claude Code):** Blind designrevisjon og visuell QA.
+- **Gemini 4 Neon (Google):** Koordinator i Google Antigravity.
 
 ## 1.5.0
 

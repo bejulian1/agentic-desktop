@@ -2,6 +2,29 @@
 
 Hva som er lagt til, runde for runde. Nyeste øverst. Plassholdere er merket **Demo** i appen.
 
+## 1.6.1: To arbeidsflater Chat & Kode og Studio, felles innboks, lesbar sidefane og egne merker for egendefinerte leverandører over alt (5. desember 2026, bygg 89)
+
+En pusse- og opprydningsversjon oppå 1.6.0. Appen har nå to likeverdige arbeidsflater, **Chat & Kode** og **Studio**, én innboks for alle tråder, roligere skrift i sidefanen og samme tydelige merke for en leverandør på hver flate. README-ene og skjermbildene er fornyet.
+
+**Chat & Kode og Studio**
+
+- **Fast bryter øverst til venstre.** `Chat & Kode | Studio` står først i topplinjen, før prosjekt og tråd, og flytter seg ikke når du går fra tom chat til Studio, prosjekt eller samtale, med sidefanen åpen eller lukket og i begge topplinjeoppsett.
+- **Studio som egen arbeidsflate.** Studio åpnes direkte fra både Chat og Kode, fra menylinjen og fra kommandopaletten (tidligere «Filer og editor»). Verktøylinjen viser prosjektnavnet og knappene **Terminal**, **Forhåndsvisning**, **Endringer** og **Agent** med lesbare etiketter og verktøytips ved 1280 px. Den tomme editoren sier **Ingen fil er åpen** på alle elleve språk, Studio forblir åpen når du bytter Kode-tråd i innboksen, og utkast i editoren overlever bytte av arbeidsflate. [Skjermbilde](bilder/studio-dark.png) · [Lyst tema](bilder/studio-light.png)
+
+**Felles innboks og sidefane**
+
+- **Én innboks for Chat og Kode.** Den flate innboksen viser Chat- og Kode-tråder sammen, og prosjektfilteret husker ett felles valg (eldre separate valg fra 1.6.0 oppgraderes). Med **Grupper tråder etter prosjekt** er både Kode-prosjekter og Chat-tråder tilgjengelige i begge moduser, og overskriften i **Alle prosjekter** har fått sin egen stil. [Skjermbilde](bilder/hero-chat-kode-dark.png)
+- **Lesbar skala i sidefanen.** Trådtitler i 13,5 px, prosjekt i 12 px og tid i 11,5 px, med 15 px modellmerke og jevn avstand mellom radene.
+
+**Modellvelger og merker**
+
+- **Ingen vannrett rullefelt i skinnen.** Leverandørskinnen i modellvelgeren ruller bare loddrett, også med mange leverandører og i smale vinduer. [Skjermbilde](bilder/modellvelger-t3.png)
+- **Ett merke per leverandør over alt.** Egendefinerte leverandører får et tydelig farget monogram (`abliteration.ai` blir **AB**) i stedet for et generisk «AP», og det samme merket vises i skinnen, på modellknappen, i favorittene ved meldingsfeltet, i sidefanen, brødsmulen i topplinjen, hoverkort, Tråddetaljer, Profil og prosjektinnstillingene. Modeller bak en gateway viser familiens merke (for eksempel Kimi og DeepSeek). Leverandørkatalogen i **Innstillinger → Modeller og leverandører** viser også monogrammet for forhåndsoppsett uten eget merke. [Skjermbilde](bilder/leverandorer-ikoner.png)
+
+**Dokumentasjon**
+
+- Nye README-er på engelsk og norsk med seks skjermbilder i 2× oppløsning, tatt med midlertidige data og et eksempelprosjekt. Versjonsloggen, status, CHANGELOG og CREDITS er oppdatert.
+
 ## 1.6.0: Fokusert Direkte API med to moduser, T3-innboks med Arbeider/Ferdig, ekte offisielle merkevarelogoer, 1-til-1 meldingsfelt med kompakt Tillatelser-popover, Åpne en flate, Mermaid-diagrammer og 9 Git-tjenester (4. desember 2026, bygg 88)
 
 En stor opprydding og designoppgradering som gjør Agentic Desktop til en rendyrket, rolig og lynrask **Direkte API-app** med to tydelige moduser (**Chat** og **Kode**). Den eksterne ACP-/CLI-orkestreringen lever videre som den frittstående åpen kildekode-appen [Agentic Code](https://github.com/bejulian1/agentic-code). Samler PR #35–#41.
