@@ -199,29 +199,31 @@
 
 /* v1.6 – the Inbox sidebar (T3). One calm list across projects, «Arbeider» and «Ferdig» docked at
    the bottom, and a foot of icons. Tokens only, so all 34 themes follow. */
-.sidebar-t3 { --t3-row-gap: 2px; }
-.app:has(> .sidebar-t3) > .topbar .topbar-mode { display: flex; }
+.app > .topbar .topbar-mode { display: flex; }
 
 .t3-inbox-head,
 .t3-filter-row {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   flex: none;
-  padding-inline: var(--space-2);
+  padding-inline: 6px;
 }
 .t3-inbox-head { margin-top: var(--space-2); }
 .t3-inbox-head .t3-search {
   flex: 1;
   min-width: 0;
   margin: 0;
+  height: 32px;
+  padding-inline: 12px;
+  border-radius: var(--radius-md);
   background: transparent;
-  border-color: transparent;
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
 }
 .t3-inbox-head .t3-search:hover,
 .t3-inbox-head .t3-search:focus-within { background: var(--hover); }
 .t3-inbox-head .icon-button,
-.t3-filter-row .icon-button { width: 28px; height: 28px; flex: none; color: var(--text-3); }
+.t3-filter-row .icon-button { width: 32px; height: 32px; flex: none; color: var(--text-3); }
 .t3-inbox-head .icon-button:hover,
 .t3-filter-row .icon-button:hover { color: var(--text); }
 .t3-filter-row { margin-block: 2px var(--space-2); }
@@ -231,8 +233,8 @@
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
-  height: 28px;
-  padding: 0 var(--space-2);
+  height: 32px;
+  padding: 0 12px;
   border-radius: var(--radius-md);
   color: var(--text-2);
   font-size: var(--text-md);
@@ -242,40 +244,56 @@
 .t3-project-filter > .icon { flex: none; color: var(--text-3); }
 .t3-project-filter-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.sidebar-t3 .t3-scroll { padding-top: 0; }
-.sidebar-t3 .t3-list { display: flex; flex-direction: column; gap: var(--t3-row-gap); }
+.sidebar-t3 .t3-scroll { --edge-px: 0px; padding-inline: 0; padding-top: 0; }
+.sidebar-t3 .t3-list { display: flex; flex-direction: column; }
 
 /* A row: where it lives and how it is doing, the title, then branch, PR and the model's mark. */
-.thread-item.t3-row { align-items: flex-start; padding: 7px var(--space-2) 7px var(--space-3); }
+.thread-item.t3-row {
+  align-items: flex-start;
+  margin: 2px 6px;
+  padding: 8px 10px;
+  border-radius: 9px;
+}
 .thread-item.t3-row .thread-dot { display: none; }
-.thread-item.t3-row .thread-text { gap: 3px; }
-.thread-item.t3-row .t3-top { color: var(--text-3); font-size: var(--text-xs); line-height: 16px; }
-.thread-item.t3-row .t3-top .thread-where { flex: 1 1 auto; }
-.thread-item.t3-row .t3-title { color: var(--text); font-size: var(--text-md); line-height: 19px; }
-.thread-item.t3-row:not(.active):not(:hover) .t3-title { color: var(--text-2); }
+.thread-item.t3-row .thread-text { flex-direction: column; align-items: stretch; gap: 4px; }
+.thread-item.t3-row .t3-top,
 .thread-item.t3-row .thread-meta {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 16px;
-  color: var(--text-3);
-  font-size: var(--text-xs);
+  gap: 6px;
+  color: var(--text-2);
+  font-size: max(.75rem, var(--text-xs));
+  line-height: 1.35;
+}
+.thread-item.t3-row .t3-top { min-height: 18px; }
+.thread-item.t3-row .thread-where { flex: 1 1 auto; gap: 6px; }
+.thread-item.t3-row .t3-title {
+  color: var(--text);
+  font-size: max(.84375rem, calc(var(--text-md) - .5px));
+  font-weight: 500;
+  line-height: 1.35;
+}
+.thread-item.t3-row:is(.active, [data-unread]) .t3-title { font-weight: 600; }
+.thread-item.t3-row.active { background: var(--active); }
+.thread-item.t3-row:has(.thread-text:focus-visible) { outline: 2px solid var(--focus-ring); }
+.thread-item.t3-row .thread-text:focus-visible { outline: none; }
+.thread-item.t3-row :is(.thread-time, .thread-working) {
+  font-size: max(.71875rem, calc(var(--text-xs) - .5px));
+  font-variant-numeric: tabular-nums;
 }
 .thread-item.t3-row .t3-title .thread-provider { display: inline-flex; flex: none; margin-left: auto; padding-left: var(--space-1); }
 .thread-item.t3-row .thread-branch { display: inline-flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; }
 .thread-item.t3-row .thread-branch > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thread-item.t3-row .thread-meta .thread-provider { display: inline-flex; margin-left: auto; padding-left: var(--space-1); }
 .thread-item.t3-row .inbox-age { color: var(--text-3); }
-.thread-item.t3-row .thread-actions { position: absolute; top: 4px; right: var(--space-1); display: flex; align-items: center; }
-.thread-item.t3-row:is(:hover, :focus-within, .menu-open) .t3-top { padding-right: 52px; }
-.thread-item.t3-row:is(:hover, :focus-within, .menu-open) .t3-top :is(.inbox-age, .thread-working, .badge) { visibility: hidden; }
-.thread-item.t3-row.pinned .t3-top { padding-right: 26px; }
+.thread-item.t3-row .thread-actions { position: absolute; inset-block-start: 4px; inset-inline-end: 6px; display: flex; align-items: center; }
+.thread-item.t3-row:is(:hover, :focus-within, .menu-open) .t3-top { padding-inline-end: 48px; }
+.thread-item.t3-row:is(:hover, :focus-within, .menu-open) .t3-top :is(.inbox-age, .thread-working, .badge) { display: none; }
+.thread-item.t3-row.pinned:not(:hover, :focus-within, .menu-open) .t3-top { padding-inline-end: 24px; }
 
 .t3-no-project {
   display: inline-block;
   flex: none;
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   border: 1px dashed var(--text-3);
   border-radius: 3px;
 }
@@ -312,7 +330,7 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--space-1) var(--space-2) 0;
+  padding: 6px 0 0;
   border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
 }
 .t3-dock-section + .t3-dock-section { margin-top: 2px; }
@@ -323,9 +341,11 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  width: 100%;
-  height: 30px;
-  padding: 0 var(--space-2) 0 var(--space-3);
+  width: calc(100% - 12px);
+  height: 32px;
+  margin-inline: 6px;
+  padding-inline: 10px;
+  font-weight: 500;
   border-radius: var(--radius-md);
   background: var(--bg-sidebar);
   color: var(--text-2);
@@ -335,23 +355,23 @@
 .t3-dock-label { flex: 1; min-width: 0; text-align: left; }
 .t3-dock-count { color: var(--text-3); font-variant-numeric: tabular-nums; }
 .t3-dock-head .fold-chevron { display: inline-flex; color: var(--text-3); }
-.t3-dock-body { display: flex; flex-direction: column; gap: var(--t3-row-gap); padding-bottom: var(--space-1); }
-.t3-dock .show-more { margin-inline: var(--space-3); }
+.t3-dock-body { display: flex; flex-direction: column; padding-bottom: var(--space-1); }
+.t3-dock .show-more { width: calc(100% - 12px); margin-inline: 6px; }
 
 /* «Ferdig»: one muted line each. */
-.thread-item.settled-row { min-height: 30px; padding: 2px var(--space-2) 2px var(--space-3); color: var(--text-3); }
+.thread-item.settled-row { min-height: 32px; margin: 2px 6px; padding: 4px 10px; color: var(--text-2); }
 .thread-item.settled-row .thread-dot { display: none; }
 .thread-item.settled-row .thread-line { gap: var(--space-2); }
 .thread-item.settled-row .thread-title { flex: 1; min-width: 0; color: inherit; }
-.thread-item.settled-row:is(:hover, .active) { color: var(--text-2); }
-.thread-item.settled-row .thread-where { flex: none; opacity: .8; }
+.thread-item.settled-row:is(:hover, .active) { color: var(--text); }
+.thread-item.settled-row .thread-where { flex: none; }
 .thread-item.settled-row .thread-actions { display: flex; align-items: center; }
 .thread-item.settled-row:not(:hover, :focus-within, .menu-open) .thread-actions :is(.thread-pin, .thread-menu) { display: none; }
 
 /* The foot: icons only, no boxes. */
-.sidebar-foot.t3-foot { gap: 2px; padding: var(--space-2) var(--space-2) var(--space-3); border-top: 0; }
-.t3-foot .icon-button { width: 30px; height: 30px; color: var(--text-3); background: transparent; border: 0; }
+.sidebar-foot.t3-foot { gap: 2px; padding: 6px; border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+.t3-foot .icon-button { width: 32px; height: 32px; border-radius: var(--radius-md); color: var(--text-2); background: transparent; border: 0; }
 .t3-foot .icon-button:hover,
 .t3-foot .icon-button[aria-current="page"] { color: var(--text); background: var(--hover); }
-.t3-foot .profile-button { flex: none; width: 32px; padding: 0; justify-content: center; }
+.t3-foot .profile-button { flex: none; width: 32px; height: 32px; padding: 0; justify-content: center; }
 .t3-foot .profile-text { display: none; }

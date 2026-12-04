@@ -3,9 +3,9 @@ import { t } from "../lib/i18n";
 // chip, sidebar rows, hover cards, Tråddetaljer, subagent cards and provider list. The marks are
 // bundled from @lobehub/icons-static-svg and simple-icons (brand-icons.generated.ts), so nothing is
 // fetched at run time. One-colour marks follow the text colour and read in every theme.
-import { createUniqueId, Match, Show, Switch } from "solid-js";
+import { createMemo, createUniqueId, Match, Show, Switch } from "solid-js";
 import type { ProviderConfig } from "../../../shared/protocol";
-import { BRAND_ACCENT_COLORS, type ProviderBrand } from "../state/provider-brands";
+import { BRAND_ACCENT_COLORS, providerHost, providerIdentityName, providerMonogram, type ProviderBrand } from "../state/provider-brands";
 import { PROVIDER_MARKS } from "./brand-icons.generated";
 
 export { BRAND_ACCENT_COLORS, type ProviderBrand };
@@ -18,7 +18,7 @@ function brandFromModelId(id: string): ProviderBrand | null {
   const lower = id.toLowerCase();
   if (!lower) return null;
   if (/(?:^|\/)claude/.test(lower) || /^anthropic\//.test(lower)) return "anthropic";
-  if (/(?:^|\/)(?:gpt|o\d|chatgpt|codex)/.test(lower) || /^openai\//.test(lower)) return "openai";
+  if (/(?:^|\/)(?:gpt|o[0-9]+(?![a-z0-9])|chatgpt|codex)/.test(lower) || /^openai\//.test(lower)) return "openai";
   if (/(?:^|\/)(?:gemini|gemma)/.test(lower) || /^google\//.test(lower)) return "google";
   if (/(?:^|\/)deepseek/.test(lower)) return "deepseek";
   if (/(?:^|\/)(?:mistral|mixtral|codestral|pixtral|ministral|devstral|magistral)/.test(lower) || /^mistralai\//.test(lower)) return "mistral";
@@ -44,7 +44,7 @@ function brandFromName(name: string): ProviderBrand | null {
   if (!lower) return null;
   const word = (pattern: string) => new RegExp(`(?:^|[^a-z0-9])(?:${pattern})`).test(lower);
   if (word("claude|anthropic")) return "anthropic";
-  if (word("chatgpt|gpt|openai|codex")) return "openai";
+  if (word("chatgpt|gpt|openai|codex|o[0-9]+(?![a-z0-9])")) return "openai";
   if (word("gemini|gemma|google")) return "google";
   if (word("deepseek")) return "deepseek";
   if (word("mistral|mixtral|codestral|pixtral|ministral|devstral|magistral")) return "mistral";
@@ -106,7 +106,7 @@ function hostBrand(text: string): ProviderBrand | null {
   return null;
 }
 const FIRST_PARTY = new Set<ProviderBrand>([
-  "anthropic", "openai", "google", "deepseek", "mistral", "xai", "groq", "perplexity", "cohere", "github",
+  "anthropic", "openai", "google", "deepseek", "mistral", "xai", "perplexity", "cohere",
   "qwen", "moonshot", "zai", "zhipu", "minimax", "stepfun", "xiaomi", "reka",
 ]);
 
@@ -160,7 +160,8 @@ export function providerBrand(provider: BrandSource | undefined, model?: BrandMo
   if (!provider) return brandFromModel(model) ?? "api";
   if (provider.kind === "mock") return "demo";
   if (provider.kind === "anthropic") return "anthropic";
-  const text = [provider.presetId, provider.baseUrl, provider.name].filter(Boolean).join(" ").toLowerCase();
+  const name = providerIdentityName(provider.name);
+  const text = [provider.presetId, providerHost(provider.baseUrl), name].filter(Boolean).join(" ").toLowerCase();
   const preset = provider.presetId ? PRESET_BRANDS[provider.presetId] : undefined;
   const gateway = gatewayBrand(text);
   const own = preset ?? (gateway ? null : hostBrand(text)) ?? gateway ?? localBrand(text);
@@ -241,12 +242,14 @@ export function BrandSvg(props: {
   class: string;
   dataBrand?: boolean;
   dataProvider?: boolean;
+  provider?: BrandSource;
   ariaLabel?: string;
   ariaHidden?: boolean;
 }) {
   const size = () => props.size ?? 14;
   const uid = createUniqueId();
   const mark = () => PROVIDER_MARKS[props.brand];
+  const badge = () => providerMonogram(props.provider?.name ?? props.ariaLabel ?? "API", providerHost(props.provider?.baseUrl));
   // Shared attributes; the official mark is set as markup because it is static, bundled art.
   const common = () => ({
     class: props.class,
@@ -266,15 +269,14 @@ export function BrandSvg(props: {
         <svg {...common()} viewBox="0 0 16 16" fill="none">
           <Switch
             fallback={
-              /* Any other API: a calm plug, in the text colour */
-              <g stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M5.75 1.75v3M10.25 1.75v3M3.75 4.75h8.5v2.5a4.25 4.25 0 0 1-8.5 0Z" />
-                <path d="M8 11.5v2.75" />
+              <g>
+                <rect width="16" height="16" rx="4" fill={badge().color} />
+                <text x="8" y="8.4" text-anchor="middle" dominant-baseline="central" font-family="system-ui, sans-serif" font-size="8.5" font-weight="700" fill="#fff">{badge().letters}</text>
               </g>
             }
           >
             {/* A local model server without a mark of its own (llama.cpp, Jan, LocalAI …): a server */}
-            <Match when={props.brand === "local"}>
+            <Match when={props.brand === "local" && !props.provider}>
               <g stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
                 <rect x="2.25" y="2.25" width="11.5" height="4.5" rx="1.25" />
                 <rect x="2.25" y="9.25" width="11.5" height="4.5" rx="1.25" />
@@ -295,14 +297,23 @@ export function BrandSvg(props: {
   );
 }
 
-export function ProviderIcon(props: { brand: ProviderBrand; size?: number; decorative?: boolean }) {
+export function ProviderIcon(props: {
+  brand?: ProviderBrand;
+  provider?: BrandSource;
+  model?: BrandModel;
+  size?: number;
+  decorative?: boolean;
+}) {
+  const brand = createMemo(() => props.brand ?? providerBrand(props.provider, props.model));
+  const custom = () => props.provider && (brand() === "api" || brand() === "local");
   return (
     <BrandSvg
-      brand={props.brand}
+      brand={brand()}
+      provider={props.provider}
       size={props.size}
       class="provider-icon"
       dataBrand
-      ariaLabel={props.decorative ? undefined : BRAND_NAMES[props.brand]()}
+      ariaLabel={props.decorative ? undefined : custom() ? props.provider!.name : BRAND_NAMES[brand()]()}
       ariaHidden={props.decorative}
     />
   );

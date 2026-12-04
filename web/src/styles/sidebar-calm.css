@@ -1,8 +1,7 @@
 /* v1.6 – a calmer, flatter sidebar (after T3 Code and Claude Code). Loaded after
    sidebar-navigation.css and api-taste.css, and only changes how things look: every button,
    destination and test hook stays where it was.
-   - The Chat | Kode switch and the Innboks | Tråder | Prosjekter switch lose their boxes: no
-     border and no tray, only the chosen choice gets a quiet tint. Both stay drawn alike.
+   - The chosen view (Innboks, Tråder or Prosjekter) has a quiet tint.
    - Navigation rows are borderless, with one subtle hover and 15 px icons in one column.
    - Counts are plain numbers, not bordered pills.
    - The Inbox head, the dock and the foot use the same 15 px icons and the same hover.
@@ -10,8 +9,7 @@
 
 .sidebar { --calm-icon: 15px; }
 
-/* 1. The two switches: flat, with a tinted chosen choice. */
-.sidebar > .sidebar-mode,
+/* The active sidebar view. */
 .sidebar .sidebar-views {
   gap: 2px;
   padding: 0;
@@ -19,16 +17,13 @@
   border: 0;
   border-radius: var(--radius-md);
 }
-.sidebar-mode .mode-button,
 .sidebar .sidebar-views button {
   border: 0;
   border-radius: var(--radius-md);
   color: var(--text-2);
   font-weight: 500;
 }
-.sidebar-mode .mode-button:hover,
 .sidebar .sidebar-views button:hover { background: var(--hover); color: var(--text); }
-.sidebar-mode .mode-button[aria-pressed="true"],
 .sidebar .sidebar-views button[aria-pressed="true"] {
   background: var(--active);
   border: 0;
@@ -57,8 +52,7 @@
 .sidebar .sidebar-nav .nav-item[aria-current="page"] .icon { color: var(--text); }
 .sidebar .nav-item > .icon:first-child,
 .sidebar .sidebar-foot .icon-button > .icon:first-child,
-.sidebar :is(.t3-inbox-head, .t3-filter-row, .sidebar-quick) .icon-button > .icon:first-child,
-.sidebar .mode-button > .icon:first-child { width: var(--calm-icon); height: var(--calm-icon); }
+.sidebar :is(.t3-inbox-head, .t3-filter-row, .sidebar-quick) .icon-button > .icon:first-child { width: var(--calm-icon); height: var(--calm-icon); }
 
 /* 3. Counts: quiet numbers at one edge, not bordered pills. Bruk, Leverandører and Artifacts
    keep one shape between them. A provider count that needs attention keeps its tone. */
@@ -79,15 +73,13 @@
 .api-nav-providers .sidebar-count[data-tone]::before { content: ""; width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--warn); }
 .api-nav-providers .sidebar-count[data-tone="ok"]::before { background: var(--ok); }
 
-/* 4. The Inbox (T3) sidebar: a borderless search, a lighter dock edge, a quiet foot. */
-.sidebar-t3 .t3-inbox-head .t3-search { height: 30px; border: 0; border-radius: var(--radius-md); }
-.sidebar-t3 .t3-inbox-head .t3-search:focus-within { box-shadow: 0 0 0 2px var(--focus-ring); }
-.sidebar-t3 .t3-filter-row { margin-block: 0 var(--space-2); }
-.sidebar-t3 .t3-project-filter { height: 30px; font-size: var(--text-md); }
-.sidebar-t3 .t3-dock { border-top-color: color-mix(in srgb, var(--border) 45%, transparent); }
-.sidebar-t3 .t3-dock-head { height: 30px; font-weight: 500; }
-.sidebar .t3-foot { gap: 4px; }
-.sidebar .t3-foot .icon-button { width: 30px; height: 30px; border-radius: var(--radius-md); }
+/* Keyboard focus follows the same rounded controls through the inbox and its dock. */
+.sidebar-t3 .t3-inbox-head .t3-search:focus-within {
+  border-color: var(--focus-ring);
+  box-shadow: none;
+  outline: 1px solid var(--focus-ring);
+}
+.sidebar-t3 :is(.icon-button, .t3-project-filter, .t3-dock-head):focus-visible { outline-offset: -2px; }
 
 /* 5. The classic foot: the same quiet icon buttons. */
 .sidebar > .sidebar-foot:not(.t3-foot) { border-top-color: color-mix(in srgb, var(--border) 45%, transparent); }
@@ -95,5 +87,5 @@
 .sidebar > .sidebar-foot:not(.t3-foot) .icon-button:hover { color: var(--text); background: var(--hover); }
 
 @media (prefers-reduced-motion: reduce) {
-  .sidebar-mode .mode-button, .sidebar .sidebar-views button { transition: none; }
+  .sidebar .sidebar-views button { transition: none; }
 }

@@ -37,7 +37,7 @@ import { LinkedPrChip } from "./LinkedPrChip";
 import { IconWorktree } from "./icons";
 import { ModelMenu } from "./ModelMenu";
 import { ComposerFavorites } from "./ComposerFavorites";
-import { ProviderIcon, providerBrand } from "./ProviderIcon";
+import { ProviderIcon } from "./ProviderIcon";
 import "../styles/permissions.css";
 import "../styles/composer-t3.css";
 import "../styles/handoff-agents.css";
@@ -2061,7 +2061,7 @@ export function Composer(props: {
             <For each={comparison.ids()}>{id => {
               const model = () => modelFor(id);
               return <button type="button" class="compare-model-chip" aria-label={t("Fjern {name}", { name: modelName(id) })} onClick={() => comparison.toggle(id)}>
-                <ProviderIcon brand={providerBrand(app.providers.find(p => p.id === model()?.providerId), model())} size={14} decorative />
+                <ProviderIcon provider={app.providers.find(p => p.id === model()?.providerId)} model={model()} size={14} decorative />
                 <span>{modelName(id)}</span><IconClose size={10} />
               </button>;
             }}</For>
@@ -2368,7 +2368,7 @@ export function Composer(props: {
                 event.preventDefault();
                 setModelOpen(true);
               }}>
-                <Show when={modelFor(comparison.ids()[0] ?? modelId())}>{(chosen) => <ProviderIcon brand={providerBrand(app.providers.find((p) => p.id === chosen().providerId), chosen())} size={14} decorative />}</Show>
+                <Show when={modelFor(comparison.ids()[0] ?? modelId())}>{(chosen) => <ProviderIcon provider={app.providers.find((p) => p.id === chosen().providerId)} model={chosen()} size={14} decorative />}</Show>
                 <span class="model-label">{buttonLabel()}</span>
                 <Show when={panelPlan() || (!comparing() && steps().length)}><span class="model-effort" data-testid="model-button-effort">{panelPlan() ? t("Plan") : effortLabel(visibleEffort()) || t("Standard")}</span></Show>
               </button>

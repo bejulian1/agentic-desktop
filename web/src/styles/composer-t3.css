@@ -43,10 +43,11 @@
   overflow: hidden;
 }
 .model-menu {
+  --model-divider: color-mix(in srgb, var(--border) 75%, transparent);
   flex: 1;
   display: grid;
   /* v1.6 (T3): an icon rail of providers, the models in the middle, Tenkeinnsats at the right. */
-  grid-template-columns: 48px minmax(0, 1fr) 216px;
+  grid-template-columns: 52px minmax(0, 1fr) 216px;
   grid-template-rows: minmax(0, 1fr) auto;
   grid-template-areas: "providers models settings" "bar bar bar";
   height: min(448px, 82dvh);
@@ -55,10 +56,21 @@
 }
 .model-extra, .model-middle, .model-providers { min-height: 0; min-width: 0; }
 .model-extra, .model-middle, .model-providers, .model-provider-list { display: flex; flex-direction: column; }
-.model-extra { grid-area: settings; gap: 10px; padding: 10px 8px; overflow: auto; border-inline-start: 1px solid var(--border); }
+.model-extra { grid-area: settings; gap: 10px; padding: 10px 8px; overflow: auto; border-inline-start: 1px solid var(--model-divider); }
 .model-middle { grid-area: models; padding-top: 6px; }
-.model-providers { grid-area: providers; align-items: center; padding: 8px 0; border-inline-end: 1px solid var(--border); }
-.model-provider-list { align-items: center; gap: 2px; overflow: auto; width: 100%; padding-top: 6px; margin-top: 6px; border-top: 1px solid var(--border); }
+.model-providers { grid-area: providers; align-items: center; padding: 8px 0; border-inline-end: 1px solid var(--model-divider); }
+.model-provider-list {
+  align-items: center;
+  gap: 3px;
+  width: 100%;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding-block: 6px;
+  margin-top: 6px;
+  border-top: 1px solid var(--model-divider);
+}
 .model-provider { flex: none; gap: 7px; }
 .model-rail-button {
   position: relative;
@@ -78,7 +90,7 @@
   position: absolute;
   top: 8px;
   bottom: 8px;
-  right: -7px;
+  inset-inline-end: 0;
   width: 2px;
   border-radius: 2px;
   background: var(--accent);
@@ -91,7 +103,7 @@
    padding, just before the shortcut. Favourites have a warm amber star; others show an
    outline only while the row is hovered or active. */
 .model-menu-row { position: relative; display: flex; align-items: center; }
-.model-menu-row .model-option { flex: 1; min-width: 0; padding-right: 94px; }
+.model-menu-row .model-option { flex: 1; min-width: 0; min-height: 32px; padding-right: 94px; }
 .model-menu-row .model-option .menu-name { flex: 0 1 auto; }
 .model-menu-row .model-option .menu-check { margin-left: 2px; margin-right: auto; color: var(--text-2); }
 .model-menu-row:hover .model-option { background: var(--hover); }
@@ -122,17 +134,17 @@
 .model-middle .model-search {
   margin: 0 10px 4px;
   border: 0;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--model-divider);
   border-radius: 0;
   background: transparent;
   box-shadow: none;
 }
 .model-middle .model-search:focus-within { border-bottom-color: var(--accent); box-shadow: 0 1px 0 var(--accent); }
-.model-section-title { display: flex; align-items: baseline; gap: var(--space-2); padding: 2px 7px 6px; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
+.model-section-title { display: flex; align-items: baseline; gap: var(--space-2); padding: 2px 7px 6px; border-bottom: 1px solid var(--model-divider); margin-bottom: 4px; }
 .model-section-title .model-section-head { flex: 1; padding: 0; }
 .model-section-sub { min-width: 0; overflow: hidden; color: var(--text-3); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
 /* The slim bar under the three columns. */
-.model-menu .model-bar { grid-area: bar; display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: 4px 6px; border-top: 1px solid var(--border); }
+.model-menu .model-bar { grid-area: bar; display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: 4px 6px; border-top: 1px solid var(--model-divider); }
 .model-bar .model-manage { flex: none; width: auto; min-height: 28px; gap: 6px; padding: 0 8px; color: var(--text-3); font-size: var(--text-xs); }
 .model-bar .model-manage:hover { color: var(--text); }
 .model-bar .model-compare-hint { flex: 1 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -144,12 +156,12 @@
 .model-bar-permission[data-mode="full"] > .icon:first-child { color: var(--warn); }
 @media (max-width: 650px) {
   .model-menu {
-    grid-template-columns: 48px minmax(0, 1fr);
+    grid-template-columns: 52px minmax(0, 1fr);
     grid-template-rows: minmax(124px, 1fr) auto auto;
     grid-template-areas: "providers models" "settings settings" "bar bar";
     overflow: auto;
   }
-  .model-extra { flex-flow: row wrap; border-inline-start: 0; border-top: 1px solid var(--border); }
+  .model-extra { flex-flow: row wrap; border-inline-start: 0; border-top: 1px solid var(--model-divider); }
   .model-extra .model-section { flex: 1 1 145px; }
   .model-extra .effort-pills { flex-flow: row wrap; }
   .model-extra .effort-pill { width: auto; }

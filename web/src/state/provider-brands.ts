@@ -62,3 +62,37 @@ export const BRAND_ACCENT_COLORS = {
 } as const satisfies Record<string, `#${string}`>;
 
 export type ProviderBrand = keyof typeof BRAND_ACCENT_COLORS;
+
+// Each swatch has at least 4.5:1 contrast with white lettering, independent of the app theme.
+const MONOGRAM_COLORS = ["#345682", "#684589", "#21695C", "#88425E", "#805127", "#365E78", "#585291", "#426531"];
+
+export function providerHost(baseUrl?: string): string {
+  if (!baseUrl) return "";
+  try {
+    return new URL(baseUrl).host.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+export function providerIdentityName(name: string): string {
+  return name.replace(/openai[-\s]+(?:compatible|kompatibel\w*)/gi, "").trim();
+}
+
+export function providerMonogram(name: string, host = "") {
+  const providerName = providerIdentityName(name);
+  const hostName = host.replace(/^(?:(?:api|www|llm)\.)+/, "").split(/[.:]/)[0];
+  const genericName = /^(?:(?:custom|egendefinert)\s*)?(?:api|endpoint|provider|leverandør)?(?:\s*\d+)?$/i.test(providerName);
+  const label = genericName
+    ? hostName || providerName || "API"
+    : providerName;
+  // Domain labels read as one name (abliteration.ai → AB), named services use their initials.
+  const words = (label.includes(".") ? label.split(".")[0] : label).toUpperCase().match(/[\p{L}\p{N}]+/gu) ?? ["API"];
+  const first = [...words[0]];
+  const letters = first[0] + (words[1] ? [...words[1]][0] : first[1] ?? first[0]);
+  let hash = 0;
+  for (const char of name.trim().toLowerCase() + host) {
+    hash = (Math.imul(31, hash) + char.codePointAt(0)!) >>> 0;
+  }
+  return { letters, color: MONOGRAM_COLORS[hash % MONOGRAM_COLORS.length] };
+}

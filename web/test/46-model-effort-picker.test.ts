@@ -37,7 +37,9 @@ flow("modellvelgeren: leverandørfilter, favoritter, tastatur og oppsett i Chat 
   await page.keyboard.press("Escape");
 
   await h.reload();
-  await page.locator(".sidebar .mode-button", { hasText: "Kode" }).click();
+  const project = await h.createProject("Picker workspace");
+  await page.locator(".sidebar").getByRole("button", { name: "Ny tråd", exact: true }).click();
+  await page.getByTestId("new-thread-project-picker").getByRole("option", { name: new RegExp(project.name) }).click();
   await button.click();
   // Kode: the bar under the columns names the permission and opens the Tillatelser popover.
   await menu.getByTestId("model-permission-button").getByText("Be om godkjenning").waitFor();

@@ -228,7 +228,7 @@ code.md-file-chip[data-file-path]:hover { background: color-mix(in srgb, var(--e
 
 /* 8. Rows of Kode threads in the sidebar: under the title, the kind of model and the branch, and
    (v1.4.1) a green check before the age when the thread is finished. */
-.thread-meta { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: var(--text-2xs); line-height: var(--leading-tight); color: var(--text-3); white-space: nowrap; }
+.thread-meta { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--text-xs); line-height: var(--leading-tight); color: var(--text-3); white-space: nowrap; }
 .thread-provider { display: inline-flex; flex: none; align-items: center; }
 .thread-branch { display: inline-flex; align-items: center; gap: 3px; min-width: 0; font-family: var(--font-mono); }
 .thread-branch .icon { flex: none; }

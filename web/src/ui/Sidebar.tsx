@@ -17,7 +17,7 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, untra
 import { del, get, patch } from "../lib/api";
 import { relativeTime } from "../lib/format";
 import { connection } from "../lib/socket";
-import type { ChatProject, Project, RepoGroup, RepoGroupMember, Thread } from "../../../shared/protocol";
+import type { ChatProject, Mode, Project, RepoGroup, RepoGroupMember, Thread } from "../../../shared/protocol";
 import {
   app, collapsed, listed, saveSettings, setApp, mode, projectId, renameThread, report, scope, setFolderPickerOpen, setSettingsOpen, setSidebarWidth,
   setSidebarOpen, setMode, setProjectId, settingsOpen, sortedProjects, toast, toggleCollapsed,
@@ -37,13 +37,14 @@ import { actions } from "../state/actions";
 import { skillsOpen } from "../state/skills-workspace";
 import { displayKeys, keysFor } from "../state/shortcuts";
 import { clearFinished, finished, gitInfo, loadGitInfo, markSeen, searchOpen, setSearchOpen } from "../state/home";
-import { modelProvider, ProviderGlyph } from "./ProviderGlyph";
+import { BrandSvg } from "./ProviderIcon";
+import { studioOpen, setStudioOpen } from "../state/studio";
+import { modelProvider, providerFamily, ProviderGlyph, providerLabel } from "./ProviderGlyph";
 import { STATE_LABEL, threadState, waitingCount } from "../state/thread-status";
 import { inboxOrder, nextWake, snoozedAt, splitInbox } from "../state/thread-inbox";
 import { Popover } from "./Popover";
 import { ProjectGlyph } from "./ProjectGlyph";
 import { ChatProjectGlyph } from "./ChatProjectGlyph";
-import { ModeSwitch } from "./ModeSwitch";
 import { startBackground } from "../state/actions";
 import { ContextMenu, type MenuAnchor, type MenuEntry } from "./ContextMenu";
 import { threadMenuEntries } from "./ThreadMenu";
@@ -54,7 +55,7 @@ import { githubRoom, chatProjectPageId, closeProfile, openProfile, profileOpen }
 import { IconInfo, IconKeyboard, IconSun, IconTerminal, IconUser, IconPencil as IconEdit, IconPlusCircle as IconAddRun, IconPin as IconPinned, IconTrash as IconRemove } from "./icons";
 import { homeStats, loadHomeStats, runsFinished } from "../state/home";
 import { formatTokens } from "../lib/format";
-import { effectiveProjectOrder, LOCAL_SCOPE, modelName, projectGroup, scopeOf, setAllCollapsed, setProjectGroup, setProjectSort, sortedChatProjects, type ProjectSort } from "../state/app";
+import { effectiveProjectOrder, LOCAL_SCOPE, modelFor, modelName, projectGroup, scopeOf, setAllCollapsed, setProjectGroup, setProjectSort, sortedChatProjects, type ProjectSort } from "../state/app";
 import { moveToSection, sectionsFor, setShowPinned, setShowProjects, showPinned, showProjects } from "../state/app";
 import type { SidebarSection } from "../../../shared/protocol";
 import { deleteSection, newSection, renameSection } from "./sidebar-sections";
@@ -147,11 +148,18 @@ function ThreadItem(props: { thread: Thread; active: boolean; depth?: number; sh
   const whereTitle = () => (project() ? `${project()!.name} · ${project()!.path}` : t("Denne datamaskinen"));
   // v1.6: the Inbox rows. Three lines: where it lives and how it is doing, the title, and the
   // branch or worktree with a linked pull request and the model's mark. «Ferdig» rows are one line.
-  const variantProvider = createMemo(() => modelProvider(thread.modelId));
+  const variantMark = () => {
+    const model = createMemo(() => modelFor(thread.modelId));
+    const provider = createMemo(() => app.providers.find((p) => p.id === model()?.providerId));
+    const family = createMemo(() => providerFamily(model(), provider()));
+    return <span class="thread-provider" title={`${providerLabel(family(), provider()?.name)} · ${modelName(thread.modelId)}`}>
+      <BrandSvg brand={family()} provider={provider()} size={15} class="provider-glyph" dataProvider ariaHidden />
+    </span>;
+  };
   const whereName = () => project()?.name ?? chatProject()?.name ?? (code() ? t("Denne datamaskinen") : t("Ingen prosjekt"));
   const whereGlyph = () => (
-    <Show when={project()} fallback={<Show when={chatProject()} fallback={code() ? <IconMonitor size={12} /> : <span class="t3-no-project" aria-hidden="true" />}>{(p) => <ChatProjectGlyph project={p()} size={12} />}</Show>}>
-      {(p) => <ProjectGlyph project={p()} fallbackProjectId={fallbackProjectId()} size={12} />}
+    <Show when={project()} fallback={<Show when={chatProject()} fallback={code() ? <IconMonitor size={14} /> : <span class="t3-no-project" aria-hidden="true" />}>{(p) => <ChatProjectGlyph project={p()} size={14} />}</Show>}>
+      {(p) => <ProjectGlyph project={p()} fallbackProjectId={fallbackProjectId()} size={14} />}
     </Show>
   );
   const rowBranch = () => thread.worktreeBranch ?? branch();
@@ -185,21 +193,17 @@ function ThreadItem(props: { thread: Thread; active: boolean; depth?: number; sh
         </Show>
         <span class="thread-title">{thread.title}</span>
         {/* Without a branch or pull request, the model's mark ends the title line and the row is two lines. */}
-        <Show when={!metaLine() && variantProvider()}>
-          {(info) => <span class="thread-provider" title={`${info().label} · ${modelName(thread.modelId)}`}><ProviderGlyph family={info().family} size={12} /></span>}
-        </Show>
+        <Show when={!metaLine()}>{variantMark()}</Show>
       </span>
       <Show when={metaLine()}>
       <span class="thread-meta" data-testid="thread-meta">
         <Show when={rowBranch()}>
           {(name) => <span class="thread-branch" title={thread.worktreePath ? t("Arbeidstre: {name}", { name: name() }) : t("Gren: {name}", { name: name() })}>
-            {thread.worktreePath ? <IconWorktree size={11} /> : <IconBranch size={10} />}<span>{name()}</span>
+            {thread.worktreePath ? <IconWorktree size={13} /> : <IconBranch size={13} />}<span>{name()}</span>
           </span>}
         </Show>
         <Show when={thread.linkedPr}>{(pr) => <LinkedPrChip pr={pr()} />}</Show>
-        <Show when={variantProvider()}>
-          {(info) => <span class="thread-provider" title={`${info().label} · ${modelName(thread.modelId)}`}><ProviderGlyph family={info().family} size={12} /></span>}
-        </Show>
+        {variantMark()}
       </span>
       </Show>
     </Show>
@@ -208,6 +212,7 @@ function ThreadItem(props: { thread: Thread; active: boolean; depth?: number; sh
   const open = () => {
     closeProfile();
     markSeen(thread.id);
+    if (studioOpen() && !sidebarGroupByProject() && app.settings.sidebarLayout !== "smart") setStudioOpen(false);
     void openThread(thread);
     afterPick();
   };
@@ -276,6 +281,7 @@ function ThreadItem(props: { thread: Thread; active: boolean; depth?: number; sh
       class="thread-item"
       data-inbox-triage={triage() ? "" : undefined}
       data-variant={props.variant}
+      data-unread={props.variant && done() ? "" : undefined}
       classList={{ "code-row": code() && !props.variant, "t3-row": props.variant === "t3", "settled-row": props.variant === "settled", working: props.variant === "t3" && threadState(thread, false) === "running", active: props.active, archived: thread.archived, pinned: thread.pinned, child: (props.depth ?? 0) > 0, "menu-open": !!menu(), snoozed: isSnoozed(thread) }}
       style={props.depth ? `--depth:${props.depth}` : undefined}
       data-thread-item={thread.id}
@@ -1113,48 +1119,62 @@ function InboxList(props: { threads: Thread[]; activeIds: ReadonlySet<string>; u
   );
 }
 
-// v1.6 Inbox: «Alle prosjekter», one project, or the threads without one. Kept per mode in this
-// browser, like the folds.
+// One filter follows the flat inbox when opening a thread switches the underlying mode.
 const FILTER_KEY = "ad-sidebar-project-filter";
-function readFilters(): Record<string, ProjectFilter> {
+type InboxFilter = { mode: Mode; project: Exclude<ProjectFilter, "all"> };
+function readInboxFilter(): InboxFilter | null {
   try {
-    const parsed = JSON.parse(localStorage.getItem(FILTER_KEY) ?? "null") as Record<string, ProjectFilter> | null;
-    return parsed && typeof parsed === "object" ? parsed : {};
+    const stored = JSON.parse(localStorage.getItem(FILTER_KEY) ?? "null");
+    if (!stored || typeof stored !== "object") return null;
+    // Older versions kept a separate filter for each mode.
+    const legacy = !("inbox" in stored);
+    const filter = legacy ? { mode: mode(), project: stored[mode()] } : stored.inbox;
+    const validMode = filter?.mode === "chat" || filter?.mode === "code";
+    const validProject = filter?.project === "none" || (typeof filter?.project === "string" && filter.project.startsWith("project:"));
+    const selected = validMode && validProject ? filter : null;
+    if (legacy) localStorage.setItem(FILTER_KEY, JSON.stringify({ inbox: selected }));
+    return selected;
   } catch {
-    return {};
+    return null;
   }
 }
-const [projectFilters, setProjectFilters] = createSignal<Record<string, ProjectFilter>>(readFilters());
-const projectFilter = (): ProjectFilter => {
-  const value = projectFilters()[mode()] ?? "all";
-  if (value === "all" || value === "none") return value;
-  const id = value.slice("project:".length);
-  return (mode() === "code" ? app.projects[id] : app.chatProjects[id]) ? value : "all";
-};
-function setProjectFilter(value: ProjectFilter): void {
-  const next = { ...projectFilters(), [mode()]: value };
-  setProjectFilters(next);
-  try { localStorage.setItem(FILTER_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+const [storedFilter, setStoredFilter] = createSignal(readInboxFilter());
+function projectFilter() {
+  const filter = storedFilter();
+  if (!filter || filter.project === "none") return filter;
+  const projects = filter.mode === "code" ? app.projects : app.chatProjects;
+  return projects[filter.project.slice("project:".length)] ? filter : null;
+}
+function setProjectFilter(filter: InboxFilter | null): void {
+  setStoredFilter(filter);
+  try { localStorage.setItem(FILTER_KEY, JSON.stringify({ inbox: filter })); } catch { /* ignore */ }
+}
+function inFilteredInbox(thread: Thread) {
+  const filter = projectFilter();
+  return isDirectThread(thread) && (!filter || (thread.mode === filter.mode && matchesProjectFilter(thread, filter.project)));
 }
 
 function ProjectFilterButton() {
   const [anchor, setAnchor] = createSignal<MenuAnchor | null>(null);
-  const inChat = () => mode() === "chat";
-  const none = () => (inChat() ? t("Uten prosjekt") : t("Denne datamaskinen"));
   const label = () => {
-    const value = projectFilter();
-    if (value === "all") return t("Alle prosjekter");
-    if (value === "none") return none();
-    const id = value.slice("project:".length);
-    return (inChat() ? app.chatProjects[id]?.name : app.projects[id]?.name) ?? t("Alle prosjekter");
+    const filter = projectFilter();
+    if (!filter) return t("Alle prosjekter");
+    if (filter.project === "none") return filter.mode === "chat" ? t("Uten prosjekt") : t("Denne datamaskinen");
+    const projects = filter.mode === "code" ? app.projects : app.chatProjects;
+    return projects[filter.project.slice("project:".length)].name;
   };
+  const entry = (mode: Mode, project: InboxFilter["project"], label: string): MenuEntry => ({
+    label, chosen: projectFilter()?.mode === mode && projectFilter()?.project === project,
+    run: () => setProjectFilter({ mode, project }),
+  });
   const entries = (): MenuEntry[] => [
-    { label: t("Alle prosjekter"), chosen: projectFilter() === "all", run: () => setProjectFilter("all") },
-    "sep",
-    ...(inChat()
-      ? sortedChatProjects().map((p): MenuEntry => ({ label: p.name, chosen: projectFilter() === `project:${p.id}`, run: () => setProjectFilter(`project:${p.id}`) }))
-      : sortedProjects().map((p): MenuEntry => ({ label: p.name, chosen: projectFilter() === `project:${p.id}`, run: () => setProjectFilter(`project:${p.id}`) }))),
-    { label: none(), chosen: projectFilter() === "none", run: () => setProjectFilter("none") },
+    { label: t("Alle prosjekter"), chosen: !projectFilter(), run: () => setProjectFilter(null) },
+    { heading: t("Kode") },
+    ...sortedProjects().map((p) => entry("code", `project:${p.id}`, p.name)),
+    entry("code", "none", t("Denne datamaskinen")),
+    { heading: t("Chat") },
+    ...sortedChatProjects().map((p) => entry("chat", `project:${p.id}`, p.name)),
+    entry("chat", "none", t("Uten prosjekt")),
   ];
   return (
     <>
@@ -1409,7 +1429,7 @@ export function Sidebar() {
   // Innstillinger → Utseende → «Grupper tråder etter prosjekt» brings back the grouped sidebar.
   const t3 = () => !smart() && !sidebarGroupByProject();
   const t3Split = createMemo(() => splitT3Inbox(
-    threads().filter((thread) => inMode(thread) && matchesProjectFilter(thread, projectFilter())),
+    threads().filter(inFilteredInbox),
     sidebarSeparateWorking(),
   ));
   const t3List = createMemo(() => t3Split().list.filter((thread) => !isSnoozed(thread)).sort(inboxOrder(unread(), order)));
@@ -1520,14 +1540,14 @@ export function Sidebar() {
             fallback={
               <div class="group">
                 <div class="section-head"><span class="section-label">{t("Treff")}</span></div>
-                <For each={results().filter(isDirectThread)} fallback={<div class="sidebar-empty">{t("Ingen tråder funnet")}</div>}>
+                <For each={results().filter(inFilteredInbox)} fallback={<div class="sidebar-empty">{t("Ingen tråder funnet")}</div>}>
                   {(thread) => <ThreadItem thread={app.threads[thread.id] ?? thread} active={activeIds().has(thread.id)} variant={(app.threads[thread.id] ?? thread).archived ? "settled" : "t3"} />}
                 </For>
               </div>
             }
           >
             <div class="group t3-list" data-testid="sidebar-inbox-list">
-              <For each={t3List()} fallback={<div class="sidebar-empty">{projectFilter() === "all" ? (inChat() ? t("Ingen chatter ennå") : t("Ingen tråder")) : t("Ingen tråder her")}</div>}>
+              <For each={t3List()} fallback={<div class="sidebar-empty">{projectFilter() ? t("Ingen tråder her") : t("Ingen tråder")}</div>}>
                 {(thread) => <ThreadItem thread={thread} active={activeIds().has(thread.id)} variant="t3" />}
               </For>
             </div>
@@ -1583,7 +1603,6 @@ export function Sidebar() {
           <button type="button" class="icon-button" aria-label={t("Lukk søket")} onClick={closeSearch}><IconClose size={13} /></button>
         </div>
       </Show>
-      <Show when={!simple()}><ModeSwitch class="sidebar-mode" /></Show>
       <Show when={!smart() && !simple()}>
         <nav class="sidebar-nav" aria-label={t("Navigasjon")}>
           <div class="nav-row">

@@ -5,7 +5,7 @@ import { app, modelDisplayName, modelFor } from "../state/app";
 import { Dynamic } from "solid-js/web";
 import { IconCheck, IconChevronUp, IconSearch, IconSliders } from "./icons";
 import { permissionIcon, permissionLabel } from "./PermissionPicker";
-import { ProviderIcon, providerBrand } from "./ProviderIcon";
+import { ProviderIcon } from "./ProviderIcon";
 import { favoriteModels as favorites, toggleFavoriteModel as toggleFavorite } from "../state/favorite-models";
 
 const SHORTCUT_PREFIX = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌥" : "Alt+";
@@ -158,7 +158,7 @@ export function ModelMenu(props: {
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={(event) => props.onPick(model.id, event.shiftKey)}
                 >
-                  <ProviderIcon brand={providerBrand(provider, model)} size={14} decorative />
+                  <ProviderIcon provider={provider} model={model} size={16} decorative />
                   <span class="menu-name">{modelDisplayName(model)}</span>
                   <Show when={searching()}><span class="model-source" title={provider.name}>{provider.name}</span></Show>
                   <Show when={provider.localKind}><span class="model-tools">{modelAllowsTools(model, provider.localKind) ? t("Verktøy på") : t("Verktøy av")}</span></Show>
@@ -215,7 +215,7 @@ export function ModelMenu(props: {
         <div class="model-provider-list">
           <For each={providers()}>{({ provider, models }) => (
             <button type="button" class="model-provider model-rail-button" aria-label={provider.name} title={t("{name} ({count})", { name: provider.name, count: models.length })} aria-pressed={!searching() && tab() === provider.id} onClick={() => showTab(provider.id)}>
-              <ProviderIcon brand={providerBrand(provider)} size={18} decorative />
+              <ProviderIcon provider={provider} size={20} decorative />
             </button>
           )}</For>
         </div>
