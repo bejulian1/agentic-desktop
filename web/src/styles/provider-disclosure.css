@@ -47,3 +47,26 @@
 @media (prefers-reduced-motion: reduce) {
   .provider-disclosure > .icon { transition: none; }
 }
+
+/* v1.6: calmer provider cards, closer to a master–detail list: the provider's mark, its name and
+   state, and the actions at the right, with more air and a lighter border. */
+.provider-cards > .card.provider-row {
+  padding: var(--space-4);
+  border-color: color-mix(in srgb, var(--border) 70%, transparent);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.provider-cards > .card + .card { margin-top: var(--space-2); }
+.provider-cards .card-head { align-items: center; }
+.provider-row-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+.provider-cards .card-head .card-title { flex: 1; min-width: 180px; }

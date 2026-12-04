@@ -23,6 +23,7 @@ const LOCAL_DESCRIPTIONS: Record<PermissionMode, string> = {
   get "accept-edits"() { return t("Endrer filer i hjemmemappen automatisk. Spør før kommandoer."); },
   get full() { return t("Lar agenten endre filer og kjøre kommandoer i hjemmemappen uten å spørre. Beskyttede filer krever fortsatt godkjenning."); },
 };
+export const permissionLabel = (mode: PermissionMode): string => LABELS[mode];
 const ICONS = { ask: IconHand, "accept-edits": IconShieldCheck, full: IconAlert };
 
 // Save the permission mode for the project, or the default for local threads.

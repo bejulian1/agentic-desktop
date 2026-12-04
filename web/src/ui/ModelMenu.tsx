@@ -6,6 +6,8 @@ import { IconCheck, IconSearch, IconSliders } from "./icons";
 import { ProviderIcon, providerBrand } from "./ProviderIcon";
 import { favoriteModels as favorites, toggleFavoriteModel as toggleFavorite } from "../state/favorite-models";
 
+const SHORTCUT_PREFIX = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌥" : "Alt+";
+
 export function ModelMenu(props: {
   chosen: string | null;
   comparing: string[];
@@ -79,6 +81,15 @@ export function ModelMenu(props: {
       if (index >= 0) props.onPick(options[index].model.id, event.shiftKey);
       return;
     }
+    // Alt+1…8 picks one of the first eight rows, as the badges at the right say.
+    const digit = /^Digit([1-8])$/.exec(event.code)?.[1];
+    if (event.altKey && !event.ctrlKey && !event.metaKey && digit) {
+      const pick = options[Number(digit) - 1];
+      if (!pick) return;
+      event.preventDefault();
+      props.onPick(pick.model.id, event.shiftKey);
+      return;
+    }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "d") {
       event.preventDefault();
       if (index >= 0) toggleFavorite(options[index].model.id);
@@ -117,7 +128,7 @@ export function ModelMenu(props: {
             aria-controls={listId}
             aria-autocomplete="list"
             aria-activedescendant={active() ? optionId(active()!) : undefined}
-            placeholder={t("Søk etter modeller")}
+            placeholder={t("Søk etter modeller…")}
             spellcheck={false}
             autocomplete="off"
             value={query()}
@@ -127,7 +138,7 @@ export function ModelMenu(props: {
         </label>
         <div class="model-list" ref={list}>
           <div role="listbox" aria-label={t("Modeller")} aria-multiselectable={props.allowCompare} id={listId}>
-            <For each={rows()}>{({ provider, model }) => {
+            <For each={rows()}>{({ provider, model }, index) => {
               const starred = () => favorites().has(model.id);
               return <div class="model-menu-row" role="presentation">
                 <button
@@ -148,6 +159,7 @@ export function ModelMenu(props: {
                   <Show when={searching()}><span class="model-source" title={provider.name}>{provider.name}</span></Show>
                   <Show when={provider.localKind}><span class="model-tools">{modelAllowsTools(model, provider.localKind) ? t("Verktøy på") : t("Verktøy av")}</span></Show>
                   <span class="menu-check"><Show when={selected(model.id)}><IconCheck size={14} /></Show></span>
+                  <Show when={index() < 8}><kbd class="model-shortcut" aria-hidden="true">{SHORTCUT_PREFIX}{index() + 1}</kbd></Show>
                 </button>
                 <button
                   type="button"
@@ -182,15 +194,15 @@ export function ModelMenu(props: {
           <button type="button" class="menu-item model-manage" onClick={props.onManage}><IconSliders size={15} /><span class="menu-name">{t("Administrer modeller")}</span></button>
         </div>
       </div>
+      {/* The rail: ★ Favoritter on top, then one icon per provider. Names are in the tips. */}
       <div class="model-providers" role="group" aria-label={t("Leverandører")}>
-        <button type="button" class="menu-item model-provider" aria-pressed={!searching() && tab() === null} onClick={() => showTab(null)}>
-          <span class="model-provider-star" aria-hidden="true">★</span><span class="menu-name">{t("Favoritter")}</span><span class="model-count">{favoriteCount()}</span>
+        <button type="button" class="model-provider model-rail-button" aria-label={t("Favoritter")} title={t("Favoritter ({count})", { count: favoriteCount() })} aria-pressed={!searching() && tab() === null} onClick={() => showTab(null)}>
+          <span class="model-provider-star" aria-hidden="true">★</span>
         </button>
         <div class="model-provider-list">
           <For each={providers()}>{({ provider, models }) => (
-            <button type="button" class="menu-item model-provider" title={provider.name} aria-pressed={!searching() && tab() === provider.id} onClick={() => showTab(provider.id)}>
-              <ProviderIcon brand={providerBrand(provider)} size={16} decorative />
-              <span class="menu-name">{provider.name}</span><span class="model-count">{models.length}</span>
+            <button type="button" class="model-provider model-rail-button" aria-label={provider.name} title={t("{name} ({count})", { name: provider.name, count: models.length })} aria-pressed={!searching() && tab() === provider.id} onClick={() => showTab(provider.id)}>
+              <ProviderIcon brand={providerBrand(provider)} size={18} decorative />
             </button>
           )}</For>
         </div>

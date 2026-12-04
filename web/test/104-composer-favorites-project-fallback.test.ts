@@ -8,7 +8,7 @@ import type { Browser, Locator, Page } from "playwright-core";
 import { NO_FALLBACK_MODEL, type Project, type Settings } from "../../shared/protocol.ts";
 import { httpError, openaiText, sse, startFakeLlm } from "../../server/test/fake-llm.ts";
 import { startHarness, tempDir } from "../../server/test/helpers.ts";
-import { closeChrome, launchChrome, pane, ROOT, send, waitFor, watchErrors } from "./harness.ts";
+import { closeChrome, launchChrome, pane, ROOT, send, waitFor, watchErrors, GROUPED_SIDEBAR } from "./harness.ts";
 
 const DEMO = "mock-demo";
 const FAVORITES_KEY = "ad-favorite-models";
@@ -31,6 +31,7 @@ async function workspace(context: TestContext): Promise<{ h: ServerHarness; proj
     else process.env.HOME = realHome;
   });
   const h = await startHarness(context, { webDist, homeDir: home, mockDelayMs: 1 });
+  h.app.store.updateSettings(GROUPED_SIDEBAR);
   const project = (name: string) => {
     const folder = path.join(root, name);
     mkdirSync(folder);

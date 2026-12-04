@@ -8,7 +8,7 @@ import { test, type TestContext } from "node:test";
 import type { Browser, Locator, Page } from "playwright-core";
 import { type Project, type ProviderPreset, type Settings, type Thread } from "../../shared/protocol.ts";
 import { startHarness, tempDir } from "../../server/test/helpers.ts";
-import { closeChrome, launchChrome, openTool, pane, ROOT, threadItem, waitFor, watchErrors } from "./harness.ts";
+import { closeChrome, launchChrome, openTool, pane, ROOT, threadItem, waitFor, watchErrors, GROUPED_SIDEBAR } from "./harness.ts";
 
 const WIDE = { width: 1280, height: 800 };
 const NARROW = { width: 760, height: 720 };
@@ -49,6 +49,7 @@ async function workspace(context: TestContext): Promise<Workspace> {
     }
   });
   const h = await startHarness(context, { webDist, homeDir: home, mockDelayMs: 1 });
+  h.app.store.updateSettings(GROUPED_SIDEBAR);
   const project = (name: string) => {
     const folder = path.join(root, name);
     mkdirSync(folder, { recursive: true });

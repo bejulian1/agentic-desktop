@@ -281,3 +281,58 @@
 @media (prefers-reduced-motion: reduce) {
   .profile-page .profile-model-bar > span { transition: none; }
 }
+
+/* v1.6: Kostnad | Tokens | Grenser in the head, a KPI row and a plain breakdown table. */
+.profile-page .profile-segments {
+  display: inline-flex;
+  gap: var(--space-0);
+  padding: var(--space-0);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+.profile-page .profile-segments button {
+  min-height: var(--space-6);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--profile-muted);
+  font-size: var(--text-sm);
+}
+.profile-page .profile-segments button:hover { color: var(--text); }
+.profile-page .profile-segments button[aria-selected="true"] {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--text);
+  font-weight: 650;
+}
+
+.profile-page .profile-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.profile-page .profile-kpi {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-4);
+}
+.profile-page .profile-kpi + .profile-kpi { box-shadow: inset 1px 0 var(--border); }
+.profile-page .profile-kpi-value { font-size: 1.5rem; font-weight: 600; line-height: 1.15; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+.profile-page .profile-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.profile-page .profile-table :is(th, td) { padding: var(--space-2) 0; border-bottom: 1px solid var(--border); text-align: end; font-variant-numeric: tabular-nums; }
+.profile-page .profile-table :is(thead th:first-child, tbody th) { text-align: start; }
+.profile-page .profile-table thead th { color: var(--profile-muted); font-weight: 500; }
+.profile-page .profile-table tbody th { font-weight: 400; }
+.profile-page .profile-table tbody tr:last-child :is(th, td) { border-bottom: 0; }
+.profile-page .profile-table td { padding-inline-start: var(--space-4); }
+
+.profile-page .profile-limit-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.profile-page .profile-limit-list li { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
+.profile-page .profile-limit-list li:last-child { border-bottom: 0; }
+.profile-page .profile-limit-state { margin-inline-start: auto; color: var(--profile-muted); font-size: var(--text-sm); }

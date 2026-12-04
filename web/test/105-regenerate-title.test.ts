@@ -7,7 +7,7 @@ import type { Browser, Locator, Page } from "playwright-core";
 import type { Project } from "../../shared/protocol.ts";
 import { openaiText, sse, startFakeLlm, type FakeLlm } from "../../server/test/fake-llm.ts";
 import { startHarness, tempDir } from "../../server/test/helpers.ts";
-import { closeChrome, launchChrome, pane, ROOT, send, threadItem, waitFor, watchErrors } from "./harness.ts";
+import { closeChrome, launchChrome, pane, ROOT, send, threadItem, waitFor, watchErrors, GROUPED_SIDEBAR } from "./harness.ts";
 
 const WIDE = { width: 1280, height: 800 };
 const NARROW = { width: 760, height: 720 };
@@ -28,6 +28,7 @@ async function workspace(context: TestContext): Promise<{ h: ServerHarness; proj
     else process.env.HOME = realHome;
   });
   const h = await startHarness(context, { webDist, homeDir: home, mockDelayMs: 1 });
+  h.app.store.updateSettings(GROUPED_SIDEBAR);
   const project = (name: string) => {
     const folder = path.join(root, name);
     mkdirSync(folder);

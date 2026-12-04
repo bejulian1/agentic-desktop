@@ -23,6 +23,7 @@ import { ApplyPermissionToProjects } from "./permission-rules";
 import { Choice, Group, Page, Rich, Row, save, Segmented, Toggle } from "./parts";
 import { UpdatesSection } from "./UpdatesSection";
 import { applyWorkspacePreset, workspacePreset } from "../../state/workspace-look";
+import { saveSidebarLayout, sidebarGroupByProject, sidebarSeparateWorking } from "../../state/sidebar-layout";
 
 const ACCENTS = (): Array<{ value: AccentColor; label: string }> => [
   { value: "blue", label: t("Blå") },
@@ -427,6 +428,12 @@ function InboxSettings() {
   const resetDefaults = () => save({ sidebarGroupBy: "project", hideWorkingThreads: false, autoSettleAfterHours: null, autoSettleOnPrClose: false, snoozeWakeOnActivity: true });
   return (
     <Group title={t("Innboks og rydding")}>
+      <Toggle label={t("Grupper tråder etter prosjekt")} checked={sidebarGroupByProject()}
+        text={t("Av: én rolig innboks på tvers av prosjekter, med Arbeider og Ferdig nederst. På: den klassiske sidefanen med hvert prosjekt og trådene sine.")}
+        onChange={(sidebarGroupByProject) => saveSidebarLayout({ sidebarGroupByProject })} />
+      <Toggle label={t("Flytt aktive tråder til «Arbeider»-seksjonen")} checked={sidebarSeparateWorking()}
+        text={t("Tråder som jobber, samles nederst i sidefanen til de er ferdige. Av: de blir stående i listen med et levende Jobber-merke.")}
+        onChange={(sidebarSeparateWorking) => saveSidebarLayout({ sidebarSeparateWorking })} />
       <Row label={t("Hurtigvalg")} text={t("Bytt til innboks-flyt med ett klikk, eller gå tilbake til standard prosjektvisning.")}>
         <div class="row-actions">
           <button type="button" class="btn btn-small" onClick={applyInboxPreset}>{t("Bruk innboks-oppsett")}</button>

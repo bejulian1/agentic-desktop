@@ -11,7 +11,7 @@ import { test, type TestContext } from "node:test";
 import type { Browser, Locator, Page } from "playwright-core";
 import type { Project, Thread } from "../../shared/protocol.ts";
 import { startHarness, tempDir } from "../../server/test/helpers.ts";
-import { closeChrome, launchChrome, pane, ROOT, threadItem, waitFor, watchErrors } from "./harness.ts";
+import { closeChrome, launchChrome, pane, ROOT, threadItem, waitFor, watchErrors, GROUPED_SIDEBAR } from "./harness.ts";
 
 const FAVICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="3" fill="#e2572b"/><path d="M4 11V5h2l2 3 2-3h2v6h-2V8l-2 3-2-3v3z" fill="#fff"/></svg>';
 const DEMO = "mock-demo";
@@ -40,6 +40,7 @@ async function workspace(context: TestContext): Promise<Workspace> {
     else process.env.HOME = realHome;
   });
   const h = await startHarness(context, { webDist, homeDir: home, mockDelayMs: 1 });
+  h.app.store.updateSettings(GROUPED_SIDEBAR);
 
   const folder = path.join(root, "kontrollplan");
   mkdirSync(path.join(folder, "src"), { recursive: true });

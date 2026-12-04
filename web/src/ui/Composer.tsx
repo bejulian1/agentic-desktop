@@ -31,7 +31,9 @@ import { ChatToolButton, useChatTools } from "./ChatToolMenu";
 import { ContextMenu, type MenuAnchor, type MenuEntry } from "./ContextMenu";
 import "../styles/queue.css";
 import { Popover } from "./Popover";
-import { PermissionChoices } from "./PermissionPicker";
+import { PermissionChoices, permissionLabel } from "./PermissionPicker";
+import { LinkedPrChip } from "./LinkedPrChip";
+import { IconShield, IconWorktree } from "./icons";
 import { ModelMenu } from "./ModelMenu";
 import { ComposerFavorites } from "./ComposerFavorites";
 import { ProviderIcon, providerBrand } from "./ProviderIcon";
@@ -692,6 +694,16 @@ export function Composer(props: {
     const effective = cap && order.indexOf(raw) > order.indexOf(cap) ? cap : raw;
     return effective === "full";
   };
+  // v1.6: one quiet line under the field in a Kode thread that has started: where it works
+  // (the project folder or a worktree), the branch, a linked pull request and the permission.
+  const effectivePermission = () => {
+    const raw = project()?.permissionMode ?? app.settings.defaultPermissionMode;
+    const cap = thread()?.permissionCap;
+    const order = ["ask", "accept-edits", "full"] as const;
+    return cap && order.indexOf(raw) > order.indexOf(cap) ? cap : raw;
+  };
+  const strip = () => kode() && !!project() && !!thread() && !untitled(thread()!) && !locked();
+  const stripBranch = () => thread()?.worktreeBranch ?? branch();
   const visibleEffort = () => chosenEffort();
   const setEffort = (value: ReasoningEffort | null) => {
     const id = props.threadId();
@@ -1931,11 +1943,11 @@ export function Composer(props: {
   const modelControls = () => <>
     <Show when={steps().length} fallback={<div class="model-section"><div class="model-section-head">{t("Tenkeinnsats")}</div><p class="model-none">{t("Modellens standard")}</p></div>}>
       <div class="model-section" data-testid="model-effort">
-        <div class="model-section-head" id={`${menuId}-effort-head`}>{t("Tenkeinnsats")}</div>
+        <div class="model-section-title"><span class="model-section-head" id={`${menuId}-effort-head`}>{t("Tenkeinnsats")}</span><span class="model-section-sub" title={buttonLabel()}>{buttonLabel()}</span></div>
         <div class="effort-pills" role="radiogroup" aria-labelledby={`${menuId}-effort-head`}>
-          <button type="button" role="radio" class="effort-pill" aria-checked={visibleEffort() === null} onClick={() => setEffort(null)}>{t("Standard")}</button>
+          <button type="button" role="radio" class="effort-pill" aria-checked={visibleEffort() === null} onClick={() => setEffort(null)}>{t("Standard")}<span class="effort-check" aria-hidden="true"><Show when={visibleEffort() === null}><IconCheck size={13} /></Show></span></button>
           <For each={steps()}>{(step) => (
-            <button type="button" role="radio" class="effort-pill" aria-checked={visibleEffort() === step} onClick={() => setEffort(step)}>{effortLabel(step)}</button>
+            <button type="button" role="radio" class="effort-pill" aria-checked={visibleEffort() === step} onClick={() => setEffort(step)}>{effortLabel(step)}<span class="effort-check" aria-hidden="true"><Show when={visibleEffort() === step}><IconCheck size={13} /></Show></span></button>
           )}</For>
         </div>
       </div>
@@ -2007,10 +2019,12 @@ export function Composer(props: {
           <ProjectPicker current={props.projectId} paneKey={props.paneKey} onDone={projectPicker.close} onCancel={() => { projectPicker.close(); projectChip?.focus({ preventScroll: true }); }} />
         </Popover>
         <Show when={project()}>{(current) => <ProjectEnvironmentPicker project={current()} paneKey={props.paneKey} />}</Show>
+        <Show when={!strip()}>
         <button type="button" class="context-chip" title={t("Kjører på denne maskinen")} onClick={() => setInfo({ title: t("Lokal"), text: localText() })}>
           <IconLaptop size={15} /><span>{t("Lokal")}</span>
         </button>
-        <Show when={project() && branch()}>
+        </Show>
+        <Show when={!strip() && project() && branch()}>
           <span class="context-chip static" data-testid="branch" title={branchInfo()?.detached ? t("Ingen gren, HEAD peker på en commit. Lest fra .git/HEAD.") : t("Gjeldende gren. Bruk prosjektets tannhjul for grener og arbeidstrær.")}>
             <IconBranch size={15} /><span>{branch()}</span>
           </span>
@@ -2390,6 +2404,22 @@ export function Composer(props: {
           </Show>
         </div>
       </form>
+      <Show when={strip()}>
+        <div class="composer-strip" data-testid="composer-strip">
+          <span class="composer-strip-item" title={thread()?.worktreePath ?? project()?.path}>
+            {thread()?.worktreePath ? <IconWorktree size={13} /> : <IconFolder size={13} />}
+            <span>{thread()?.worktreePath ? t("Arbeidstre") : t("Gjeldende mappe")}</span>
+          </span>
+          <Show when={stripBranch()}>
+            {(name) => <span class="composer-strip-item composer-strip-branch" data-testid="composer-strip-branch" title={t("Gren: {name}", { name: name() })}><IconBranch size={13} /><span>{name()}</span></span>}
+          </Show>
+          <Show when={thread()?.linkedPr}>{(pr) => <LinkedPrChip pr={pr()} />}</Show>
+          <span class="composer-spacer" />
+          <span class="composer-strip-item composer-strip-permission" data-mode={effectivePermission()} title={t("Tillatelse: {mode}", { mode: permissionLabel(effectivePermission()) })}>
+            <IconShield size={13} /><span>{permissionLabel(effectivePermission())}</span>
+          </span>
+        </div>
+      </Show>
       <Show when={helpQuery() !== null}>
         <div class="help-card" role="dialog" aria-label={t("Hjelp")} onKeyDown={(event) => {
           if (event.key !== "Escape") return;

@@ -14,8 +14,8 @@ flow("modellvelgeren: leverandørfilter, favoritter, tastatur og oppsett i Chat 
   const list = page.getByRole("listbox", { name: "Modeller" });
   await list.getByRole("option", { name: /Demo-modell/, selected: true }).waitFor();
   assert.equal(await menu.getByTestId("model-permissions").count(), 0, "Chat har egne verktøyvalg");
-  const columns = await menu.evaluate((el) => [".model-extra", ".model-middle", ".model-providers"].map((selector) => el.querySelector(selector)!.getBoundingClientRect().left));
-  assert.ok(columns[0] < columns[1] && columns[1] < columns[2], "innstillinger, modeller og leverandører ligger i tre kolonner");
+  const columns = await menu.evaluate((el) => [".model-providers", ".model-middle", ".model-extra"].map((selector) => el.querySelector(selector)!.getBoundingClientRect().left));
+  assert.ok(columns[0] < columns[1] && columns[1] < columns[2], "leverandørskinnen, modellene og tenkeinnsatsen ligger i tre kolonner");
   const favoriteTab = menu.getByRole("button", { name: /Favoritter/ });
   await favoriteTab.click();
   await menu.getByText(/Ingen favoritter ennå/).waitFor();

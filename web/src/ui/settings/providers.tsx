@@ -181,6 +181,7 @@ function ProviderCard(props: { provider: ProviderConfig; preset?: ProviderPreset
   return (
     <div class="card provider-row" data-provider={provider().name} id={`provider-card-${provider().id}`} tabindex="-1" role="group" aria-label={provider().name}>
       <div class="card-head">
+        <span class="provider-row-icon" aria-hidden="true"><ProviderIcon brand={providerBrand(provider())} size={18} decorative /></span>
         <div class="card-title">
           <strong>{provider().name}</strong>
           <span class="muted">{mock() ? t("Innebygd · uten nettverk") : `${plural(models().length, "{count} modell", "{count} modeller")} · ${provider().baseUrl ? provider().baseUrl!.replace(/^https?:\/\//, "").replace(/\/.*$/, "") : t("standardadresse")}`}</span>
