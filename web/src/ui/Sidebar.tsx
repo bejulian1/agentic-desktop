@@ -37,9 +37,7 @@ import { actions } from "../state/actions";
 import { skillsOpen } from "../state/skills-workspace";
 import { displayKeys, keysFor } from "../state/shortcuts";
 import { clearFinished, finished, gitInfo, loadGitInfo, markSeen, searchOpen, setSearchOpen } from "../state/home";
-import { BrandSvg } from "./ProviderIcon";
-import { studioOpen, setStudioOpen } from "../state/studio";
-import { modelProvider, providerFamily, ProviderGlyph, providerLabel } from "./ProviderGlyph";
+import { modelProvider, ProviderGlyph } from "./ProviderGlyph";
 import { STATE_LABEL, threadState, waitingCount } from "../state/thread-status";
 import { inboxOrder, nextWake, snoozedAt, splitInbox } from "../state/thread-inbox";
 import { Popover } from "./Popover";
@@ -55,7 +53,7 @@ import { githubRoom, chatProjectPageId, closeProfile, openProfile, profileOpen }
 import { IconInfo, IconKeyboard, IconSun, IconTerminal, IconUser, IconPencil as IconEdit, IconPlusCircle as IconAddRun, IconPin as IconPinned, IconTrash as IconRemove } from "./icons";
 import { homeStats, loadHomeStats, runsFinished } from "../state/home";
 import { formatTokens } from "../lib/format";
-import { effectiveProjectOrder, LOCAL_SCOPE, modelFor, modelName, projectGroup, scopeOf, setAllCollapsed, setProjectGroup, setProjectSort, sortedChatProjects, type ProjectSort } from "../state/app";
+import { effectiveProjectOrder, LOCAL_SCOPE, modelName, projectGroup, scopeOf, setAllCollapsed, setProjectGroup, setProjectSort, sortedChatProjects, type ProjectSort } from "../state/app";
 import { moveToSection, sectionsFor, setShowPinned, setShowProjects, showPinned, showProjects } from "../state/app";
 import type { SidebarSection } from "../../../shared/protocol";
 import { deleteSection, newSection, renameSection } from "./sidebar-sections";
@@ -149,11 +147,9 @@ function ThreadItem(props: { thread: Thread; active: boolean; depth?: number; sh
   // v1.6: the Inbox rows. Three lines: where it lives and how it is doing, the title, and the
   // branch or worktree with a linked pull request and the model's mark. «Ferdig» rows are one line.
   const variantMark = () => {
-    const model = createMemo(() => modelFor(thread.modelId));
-    const provider = createMemo(() => app.providers.find((p) => p.id === model()?.providerId));
-    const family = createMemo(() => providerFamily(model(), provider()));
-    return <span class="thread-provider" title={`${providerLabel(family(), provider()?.name)} · ${modelName(thread.modelId)}`}>
-      <BrandSvg brand={family()} provider={provider()} size={15} class="provider-glyph" dataProvider ariaHidden />
+    const info = modelProvider(thread.modelId);
+    return <span class="thread-provider" title={`${info.label} · ${modelName(thread.modelId)}`}>
+      <ProviderGlyph family={info.family} provider={info.provider} size={15} />
     </span>;
   };
   const whereName = () => project()?.name ?? chatProject()?.name ?? (code() ? t("Denne datamaskinen") : t("Ingen prosjekt"));
@@ -212,7 +208,6 @@ function ThreadItem(props: { thread: Thread; active: boolean; depth?: number; sh
   const open = () => {
     closeProfile();
     markSeen(thread.id);
-    if (studioOpen() && !sidebarGroupByProject() && app.settings.sidebarLayout !== "smart") setStudioOpen(false);
     void openThread(thread);
     afterPick();
   };
@@ -349,7 +344,7 @@ function ThreadItem(props: { thread: Thread; active: boolean; depth?: number; sh
                 </span>
               </Show>
               <Show when={chatProvider()}>
-                {(info) => <span class="thread-provider thread-provider-chat" title={`${info().label} · ${modelName(thread.modelId)}`}><ProviderGlyph family={info().family} size={12} /></span>}
+                {(info) => <span class="thread-provider thread-provider-chat" title={`${info().label} · ${modelName(thread.modelId)}`}><ProviderGlyph family={info().family} provider={info().provider} size={12} /></span>}
               </Show>
               <Show when={thread.origin === "agent"}>
                 <span class="thread-origin"><IconBranch size={11} />{parent() ? t("Laget av {title}", { title: parent()!.title }) : t("Laget av en agent")}</span>
@@ -383,7 +378,7 @@ function ThreadItem(props: { thread: Thread; active: boolean; depth?: number; sh
                 {(pr) => <LinkedPrChip pr={pr()} />}
               </Show>
               <Show when={provider()}>
-                {(info) => <span class="thread-provider" title={`${info().label} · ${modelName(thread.modelId)}`}><ProviderGlyph family={info().family} size={12} /></span>}
+                {(info) => <span class="thread-provider" title={`${info().label} · ${modelName(thread.modelId)}`}><ProviderGlyph family={info().family} provider={info().provider} size={12} /></span>}
               </Show>
             </span>
             <Show when={thread.origin === "agent"}>
@@ -1322,12 +1317,10 @@ export function Sidebar() {
   const unread = createMemo(() => new Set(finished()));
   const groups = createMemo(() => splitInbox(threads().filter((t) => !t.archived).sort(listOrder), snoozeNow(), hideWorking(), unread(), activeIds(), separateInbox()));
   const live = () => groups().active;
-  const inMode = (thread: Thread) => thread.mode === mode();
-  const inboxThreads = createMemo(() => live().filter(inMode).sort(inboxOrder(unread(), order)));
+  const inboxThreads = createMemo(() => live().sort(inboxOrder(unread(), order)));
   const attentionCount = createMemo(() => partitionInboxAttention(inboxThreads().filter((thread) => !isSnoozed(thread)), unread()).attention.length);
-  const visibleInFold = (thread: Thread) => inMode(thread) || (!inbox() && showPinned() && thread.pinned);
-  const workingFoldThreads = createMemo(() => (separateInbox() ? groups().working.filter(visibleInFold) : []));
-  const snoozedFoldThreads = createMemo(() => (separateInbox() ? groups().snoozed.filter(visibleInFold) : []));
+  const workingFoldThreads = createMemo(() => (separateInbox() ? groups().working : []));
+  const snoozedFoldThreads = createMemo(() => (separateInbox() ? groups().snoozed : []));
   // ⋯ → Vis → Festet. Pinned threads get their own place under Festet and are not shown twice; with
   // Festet off they stand where they otherwise belong.
   const festet = () => showPinned();
@@ -1361,7 +1354,7 @@ export function Sidebar() {
     return list.filter((p, i) => i < PROJECTS_SHOWN || p.id === projectId() || forProject(p.id).some((t) => t.running || t.pendingApprovals > 0));
   });
   const visibleRepoMainIds = createMemo(() => {
-    if (inChat() || inbox() || projectGroup() !== "project") return;
+    if (inbox() || projectGroup() !== "project") return;
     return new Set([...pinnedProjects(), ...shownProjects()].filter((p) => !p.folderMissing).map((p) => p.id));
   });
   const eligibleRepoProject = (id: string) => {
@@ -1665,6 +1658,31 @@ export function Sidebar() {
               when={!inChat()}
               fallback={
                 <>
+                  <Show when={shownProjectRows().length || localThreads().length || projectThreads().length}>
+                    <div class="section-head" data-section="code-projects">
+                      <span class="section-label">{t("Kode")}</span>
+                    </div>
+                    <Show
+                      when={projectGroup() === "project"}
+                      fallback={
+                        <div class="group-body project-list" data-testid="project-list">
+                          <Show when={projectThreads().length}>
+                            <DateList threads={projectThreads()} activeIds={activeIds()} showProject />
+                          </Show>
+                        </div>
+                      }
+                    >
+                      <For each={shownProjectRows()}>
+                        {(project) => projectRow(project)}
+                      </For>
+                      <Show when={moreProjectRows() || allProjects()}>
+                        <button type="button" class="show-more" onClick={() => setAllProjects(!allProjects())}>{allProjects() ? t("Vis færre") : t("Vis flere")}</button>
+                      </Show>
+                    </Show>
+                    <Show when={localThreads().length}>
+                      <LocalGroup threads={localThreads()} activeIds={activeIds()} />
+                    </Show>
+                  </Show>
                   <Show when={chatProjectsShown()}>
                     <div class="section-head" data-section="projects">
                       <span class="section-label">{t("Prosjekter")}</span>
@@ -1712,6 +1730,22 @@ export function Sidebar() {
               {/* Only once there is a thread without a project (SPEC 23.2). */}
               <Show when={localThreads().length}>
                 <LocalGroup threads={localThreads()} activeIds={activeIds()} />
+              </Show>
+              <Show when={(chatProjectsShown() && chatProjects().length) || chats().length}>
+                <div class="section-head" data-section="chat-threads">
+                  <span class="section-label">{t("Chatter")}</span>
+                  <button type="button" class="icon-button" title={t("Ny tråd i Chat")} aria-label={t("Ny tråd i Chat")} onClick={() => { void newChatIn(null); afterPick(); }}><IconPlus size={14} /></button>
+                </div>
+                <Show when={chatProjectsShown()}>
+                  <For each={chatProjects()}>
+                    {(project) => <ChatProjectGroup project={project} threads={forChatProject(project.id)} activeIds={activeIds()} />}
+                  </For>
+                </Show>
+                <Show when={chats().length}>
+                  <Show when={projectGroup() === "list"} fallback={<ThreadTree threads={chats()} activeIds={activeIds()} limit={THREADS_SHOWN} />}>
+                    <DateList threads={chats()} activeIds={activeIds()} />
+                  </Show>
+                </Show>
               </Show>
             </Show>
             </>}>

@@ -204,7 +204,7 @@ function resolveModelProvider({ modelId, name }: { modelId: string; name: string
   const model = app.models.find((item) => item.id === modelId);
   const provider = model && app.providers.find((item) => item.id === model.providerId);
   const family = model ? providerFamily(model, provider) : providerBrand(undefined, { model: modelId, name });
-  return { family, label: providerLabel(family, provider?.name) };
+  return { family, label: providerLabel(family, provider?.name), provider };
 }
 
 function ProviderShare(props: { shares: ApiProviderShare[] }) {
@@ -221,7 +221,7 @@ function ProviderShare(props: { shares: ApiProviderShare[] }) {
         <For each={props.shares}>{(item) =>
           <li>
             <span class="profile-share-dot" style={{ "background-color": item.color }} aria-hidden="true" />
-            <ProviderGlyph family={item.family} size={14} />
+            <ProviderGlyph family={item.family} provider={item.provider} size={14} />
             <span>{item.label}</span>
             <span class="profile-share-tokens">{t("{tokens} tokens", { tokens: number.format(item.tokens) })}</span>
             <strong>{percent.format(item.share)}</strong>
@@ -239,16 +239,16 @@ function Models(props: { stats: ProfileStats }) {
       <h2 id={headingId}>{t("Modeller")}</h2>
       <ul class="profile-models">
         <For each={props.stats.byModel.slice(0, 8)}>{(model) => {
-          const family = createMemo(() => resolveModelProvider(model).family);
+          const resolved = createMemo(() => resolveModelProvider(model));
           const share = () => Math.max(0, model.tokens) / Math.max(1, props.stats.totalTokens);
           return (
             <li class="profile-model">
               <span class="profile-model-identity">
-                <ProviderGlyph family={family()} size={15} />
+                <ProviderGlyph family={resolved().family} provider={resolved().provider} size={15} />
                 <span class="profile-model-name">{model.name}</span>
               </span>
               <span class="profile-model-bar" aria-hidden="true">
-                <span style={{ transform: `scaleX(${Math.min(1, share())})`, "background-color": apiProviderColor(family()) }} />
+                <span style={{ transform: `scaleX(${Math.min(1, share())})`, "background-color": apiProviderColor(resolved().family) }} />
               </span>
               <span class="profile-model-value">{t("{tokens} tokens", { tokens: number.format(model.tokens) })}</span>
               <strong class="profile-model-share">{percent.format(share())}</strong>
@@ -285,10 +285,10 @@ function Cost(props: { stats: ProfileStats }) {
             <thead><tr><th scope="col">{t("Modell")}</th><th scope="col">{t("Andel")}</th><th scope="col">{t("Kjøringer")}</th><th scope="col">{t("Tokens")}</th></tr></thead>
             <tbody>
               <For each={props.stats.byModel}>{(model) => {
-                const family = createMemo(() => resolveModelProvider(model).family);
+                const resolved = createMemo(() => resolveModelProvider(model));
                 return (
                   <tr>
-                    <th scope="row"><span class="profile-model-identity"><ProviderGlyph family={family()} size={14} /><span class="profile-model-name">{model.name}</span></span></th>
+                    <th scope="row"><span class="profile-model-identity"><ProviderGlyph family={resolved().family} provider={resolved().provider} size={14} /><span class="profile-model-name">{model.name}</span></span></th>
                     <td>{percent.format(Math.max(0, model.tokens) / Math.max(1, props.stats.totalTokens))}</td>
                     <td>{number.format(model.runs)}</td>
                     <td>{formatTokens(model.tokens)}</td>
@@ -317,7 +317,7 @@ function Limits() {
         <ul class="profile-limit-list">
           <For each={ready()}>{(provider) => (
             <li>
-              <span class="profile-model-identity"><ProviderGlyph family={providerBrand(provider)} size={14} /><span class="profile-model-name">{provider.name}</span></span>
+              <span class="profile-model-identity"><ProviderGlyph family={providerBrand(provider)} provider={provider} size={14} /><span class="profile-model-name">{provider.name}</span></span>
               <span class="profile-limit-state">{t("Ikke rapportert")}</span>
             </li>
           )}</For>

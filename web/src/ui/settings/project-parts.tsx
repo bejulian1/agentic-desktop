@@ -71,7 +71,10 @@ export function ModelEffortPicker(props: {
     if (model) return modelDisplayName(model);
     return props.inheritLabel ?? t("Ingen modell");
   };
-  const glyph = (id: string | null | undefined, size = 15) => <ProviderGlyph family={modelProvider(id).family} size={size} />;
+  const glyph = (id: string | null | undefined, size = 15) => {
+    const resolved = modelProvider(id);
+    return <ProviderGlyph family={resolved.family} provider={resolved.provider} size={size} />;
+  };
   const modelEntries = (): MenuEntry[] => [
     ...(props.inheritLabel ? [{ label: props.inheritLabel, icon: (p: { size?: number }) => glyph(app.settings.defaultModelId, p.size), chosen: props.model === null, run: () => props.model !== null && props.onModel(null) } as MenuEntry] : []),
     ...app.models.map((m): MenuEntry => ({ label: modelDisplayName(m), icon: (p) => glyph(m.id, p.size), chosen: props.model === m.id, run: () => props.model !== m.id && props.onModel(m.id) })),
@@ -104,7 +107,10 @@ export const fallbackModelChoices = (chosen: string | null | undefined) =>
 export function FallbackModelPicker(props: { model: string | null | undefined; onModel: (id: string | null) => void; testid?: string }) {
   const value = () => props.model ?? null;
   const globalModel = () => app.models.find((m) => m.id === app.settings.fallbackModelId);
-  const glyph = (id: string | null | undefined, size = 15) => <ProviderGlyph family={modelProvider(id).family} size={size} />;
+  const glyph = (id: string | null | undefined, size = 15) => {
+    const resolved = modelProvider(id);
+    return <ProviderGlyph family={resolved.family} provider={resolved.provider} size={size} />;
+  };
   const none = (size = 14) => <IconCircle size={size} />;
   const effective = () => value() === null ? globalModel() : app.models.find((m) => m.id === value());
   const text = () => {

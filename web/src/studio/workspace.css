@@ -345,7 +345,7 @@
   white-space: nowrap;
 }
 
-@container (max-width: 1000px) {
+@container (max-width: 780px) {
   .studio-toolbar-actions .studio-tool-button > span {
     display: none;
   }

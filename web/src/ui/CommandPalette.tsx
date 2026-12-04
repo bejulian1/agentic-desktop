@@ -82,7 +82,7 @@ const ACTIONS = (): ActionDef[] => [
   { id: "chat.new", label: t("Ny tråd i Chat"), words: t("chat uten prosjekt"), icon: IconChat, run: actions.newChat },
   { id: "folder.open", label: t("Åpne mappe"), words: "prosjekt", icon: IconFolder, keys: "folder.open", quick: true, run: actions.openFolder },
   { id: "settings.open", label: t("Innstillinger"), icon: IconSettings, keys: "settings.open", quick: true, run: () => actions.settings() },
-  { id: "view.codeWorkspace", label: t("Filer og editor"), icon: IconStudio, when: () => mode() === "code", run: toggleCodeWorkspace },
+  { id: "view.codeWorkspace", label: t("Studio"), icon: IconStudio, run: toggleCodeWorkspace },
   { id: "view.mode", label: mode() === "chat" ? t("Bytt til Kode") : t("Bytt til Chat"), words: t("modus chat kode"), icon: mode() === "chat" ? IconCode : IconChat, keys: "view.mode", quick: true, run: actions.toggleMode },
   { id: "pane.new", label: t("Ny rute"), icon: IconSplitRight, keys: "pane.new", run: actions.newPane },
   { id: "thread.search", label: t("Søk i tråder"), icon: IconSearch, keys: "thread.search", run: actions.searchThreads },

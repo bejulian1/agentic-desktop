@@ -106,7 +106,7 @@ function Card(props: { close: () => void }) {
             const provider = () => modelProvider(item().modelId);
             return (
               <div class="details-model" data-testid="details-model" title={provider().label}>
-                <span class="details-row-icon"><ProviderGlyph family={provider().family} size={15} /></span>
+                <span class="details-row-icon"><ProviderGlyph family={provider().family} provider={provider().provider} size={15} /></span>
                 <span class="details-model-name">{modelName(item().modelId)}</span>
               </div>
             );

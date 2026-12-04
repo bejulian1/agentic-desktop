@@ -95,7 +95,7 @@ function ThreadCard(props: { thread: Thread }) {
         {(branch) => <div class="hover-card-row hover-card-branch" data-testid="hover-card-branch"><IconBranch size={14} /><span>{branch()}</span><Show when={git()?.detached}><span class="hover-card-mode">{t("frakoblet HEAD")}</span></Show></div>}
       </Show>
       <div class="hover-card-row muted hover-card-facts" data-testid="hover-card-model">
-        <span class="hover-card-provider" title={provider().label}><ProviderGlyph family={provider().family} size={14} /></span>
+        <span class="hover-card-provider" title={provider().label}><ProviderGlyph family={provider().family} provider={provider().provider} size={14} /></span>
         <span>{modelName(props.thread.modelId)}</span>
         <Show when={model()}>{(m) => <span class="hover-card-count">{messageCount(m())}</span>}</Show>
       </div>

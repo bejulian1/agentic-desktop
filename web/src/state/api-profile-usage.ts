@@ -1,8 +1,10 @@
+import type { ProviderConfig } from "../../../shared/protocol.ts";
 import { BRAND_ACCENT_COLORS, type ProviderBrand } from "./provider-brands.ts";
 
 export interface ApiProviderShare {
   family: ProviderBrand;
   label: string;
+  provider?: ProviderConfig;
   tokens: number;
   share: number;
   color: string;
@@ -14,21 +16,22 @@ export function apiProviderColor(family: ProviderBrand): string {
 }
 
 type ProfileModel = { modelId: string; name: string };
-type ResolvedProvider = { family: ProviderBrand; label: string };
+type ResolvedProvider = { family: ProviderBrand; label: string; provider?: ProviderConfig };
 
 export function aggregateProviderShares(
   byModel: readonly (ProfileModel & { tokens: number })[],
   resolveFamily: (entry: ProfileModel) => ResolvedProvider,
 ): ApiProviderShare[] {
-  const grouped = new Map<ProviderBrand, Omit<ApiProviderShare, "share">>();
+  const grouped = new Map<string, Omit<ApiProviderShare, "share">>();
   for (const model of byModel) {
-    const { family, label } = resolveFamily(model);
-    const group = grouped.get(family);
+    const { family, label, provider } = resolveFamily(model);
+    const key = family === "api" && provider?.id ? `${family}:${provider.id}` : family;
+    const group = grouped.get(key);
     if (group) {
       group.tokens += model.tokens;
       group.models++;
     } else {
-      grouped.set(family, { family, label, tokens: model.tokens, models: 1, color: apiProviderColor(family) });
+      grouped.set(key, { family, label, provider, tokens: model.tokens, models: 1, color: apiProviderColor(family) });
     }
   }
 

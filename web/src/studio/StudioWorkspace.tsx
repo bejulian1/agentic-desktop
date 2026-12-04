@@ -58,9 +58,11 @@ export default function StudioWorkspace(props: { active: Accessor<boolean>; proj
     >
       <Show when={props.active()}>
         <header class="studio-toolbar">
-          <div class="studio-identity">
-            <IconStudio size={17} />
-            <strong>{t("Studio")}</strong>
+          <div class="studio-identity" title={props.project?.path}>
+            <Show when={props.project} fallback={<IconStudio size={17} />}>
+              {(project) => <ProjectGlyph project={project()} size={16} />}
+            </Show>
+            <strong>{props.project ? props.project.name : t("Studio")}</strong>
           </div>
           <div class="studio-toolbar-actions">
             <Show when={props.project}>
@@ -68,16 +70,16 @@ export default function StudioWorkspace(props: { active: Accessor<boolean>; proj
                 <button type="button" aria-pressed={studioMobileView() === "files"} onClick={() => setStudioMobileView("files")}>{t("Filer og editor")}</button>
                 <button type="button" aria-pressed={studioMobileView() === "agent"} onClick={() => { setStudioMobileView("agent"); setStudioAgentOpen(true); }}>{t("Kodeagent")}</button>
               </div>
-              <button type="button" class="studio-tool-button" aria-label={t("Terminal")} aria-pressed={studioTool() === "terminal"} aria-controls="studio-dock" onClick={() => openTool("terminal")}>
+              <button type="button" class="studio-tool-button" aria-label={t("Terminal")} title={t("Terminal")} aria-pressed={studioTool() === "terminal"} aria-controls="studio-dock" onClick={() => openTool("terminal")}>
                 <IconTerminal size={14} /><span>{t("Terminal")}</span>
               </button>
-              <button type="button" class="studio-tool-button" aria-label={t("Forhåndsvisning")} aria-pressed={studioTool() === "browser"} aria-controls="studio-dock" onClick={() => openTool("browser")}>
+              <button type="button" class="studio-tool-button" aria-label={t("Forhåndsvisning")} title={t("Forhåndsvisning")} aria-pressed={studioTool() === "browser"} aria-controls="studio-dock" onClick={() => openTool("browser")}>
                 <IconGlobe size={14} /><span>{t("Forhåndsvisning")}</span>
               </button>
-              <button type="button" class="studio-tool-button" aria-label={t("Endringer")} aria-pressed={studioTool() === "changes"} aria-controls="studio-dock" onClick={() => openTool("changes")}>
+              <button type="button" class="studio-tool-button" aria-label={t("Endringer")} title={t("Endringer")} aria-pressed={studioTool() === "changes"} aria-controls="studio-dock" onClick={() => openTool("changes")}>
                 <IconDiff size={14} /><span>{t("Endringer")}</span>
               </button>
-              <button type="button" class="studio-tool-button studio-agent-toggle" aria-label={t("Agent")} aria-pressed={studioAgentOpen()} onClick={() => setStudioAgentOpen(!studioAgentOpen())}>
+              <button type="button" class="studio-tool-button studio-agent-toggle" aria-label={t("Agent")} title={t("Agent")} aria-pressed={studioAgentOpen()} onClick={() => setStudioAgentOpen(!studioAgentOpen())}>
                 <IconAgent size={14} /><span>{t("Agent")}</span>
               </button>
               <button type="button" class="studio-tool-button" aria-label={t("Åpne prosjektmappe")} title={t("Åpne prosjektmappe")} onClick={() => setFolderPickerOpen(true)}>

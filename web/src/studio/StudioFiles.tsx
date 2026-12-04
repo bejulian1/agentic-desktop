@@ -964,7 +964,7 @@ function StudioFilesRoot(props: StudioFilesProps & { rootPath: string }) {
           <Show when={!current()}>
             <div class="studio-editor-empty">
               <span class="studio-empty-icon"><IconFile size={27} /></span>
-              <h2>{loading() ? t("Åpner fil…") : t("Prosjektet ditt, i arbeid")}</h2>
+              <h2>{loading() ? t("Åpner fil…") : t("Ingen fil er åpen")}</h2>
               <p>{t("Velg en fil til venstre, eller be agenten lage noe. Nye filer og endringer vises her mens dere jobber.")}</p>
               <button class="btn" type="button" disabled={folderMissing()} onClick={() => { setTreeOpen(true); setCreating(true); }}>{t("Opprett en fil")}</button>
               <span>{t("Ctrl+S lagrer · Ctrl+F søker")}</span>

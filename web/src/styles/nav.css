@@ -12,7 +12,7 @@
 .context-menu .menu-item.danger > .icon:first-child { color: var(--danger); }
 .context-menu .menu-keys { margin-left: auto; }
 .context-chevron { display: inline-flex; margin-left: auto; color: var(--text-3); }
-.context-heading { padding: 6px var(--space-2) 4px; }
+.context-heading { padding: 6px var(--space-2) 4px; color: var(--text-3); font-size: var(--text-xs); font-weight: 600; }
 .profile-menu-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .profile-menu-head .avatar-small { width: 28px; height: 28px; font-size: var(--text-2xs); }
 .thread-item.menu-open { background: var(--hover); color: var(--text); }

@@ -106,7 +106,7 @@ const MENUS: Array<{ id: string; label: string; items: Item[] }> = [
     items: [
       { get label() { return t("Chat"); }, run: () => enterMode("chat"), checked: () => mode() === "chat" },
       { get label() { return t("Kode"); }, run: () => enterMode("code"), checked: () => mode() === "code", keys: "view.mode" },
-      { get label() { return t("Filer og editor"); }, run: toggleCodeWorkspace, checked: () => mode() === "code" && studioOpen(), disabled: () => mode() !== "code" },
+      { get label() { return t("Studio"); }, run: toggleCodeWorkspace, checked: () => studioOpen() },
       "sep",
       { get label() { return t("Sidefane"); }, run: actions.toggleSidebar, checked: sidebarOpen, keys: "view.sidebar" },
       { get label() { return t("Sidepanel"); }, run: actions.togglePanel, checked: () => mode() === "code" && (studioOpen() ? studioAgentOpen() : panelOpen()), keys: "view.panel", disabled: () => mode() !== "code" },

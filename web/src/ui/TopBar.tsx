@@ -574,7 +574,7 @@ function ThreadCrumb() {
         </Show>
         <span class="crumb-slash" aria-hidden="true">/</span>
         <span class="topbar-api-provider" title={`${info().label} · ${modelName(thread()?.modelId)}`}>
-          <ProviderGlyph family={info().family} size={14} />
+          <ProviderGlyph family={info().family} provider={info().provider} size={14} />
         </span>
       </span>
     </Show>

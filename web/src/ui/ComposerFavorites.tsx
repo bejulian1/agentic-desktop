@@ -84,7 +84,7 @@ export function ComposerFavorites(props: {
               onMouseDown={(event) => event.preventDefault()}
               onClick={(event) => props.onPickModel(model.id, event.shiftKey)}
             >
-              <ProviderGlyph family={providerFamily(model, provider())} size={13} />
+              <ProviderGlyph family={providerFamily(model, provider())} provider={provider()} size={13} />
               <span class="composer-favorite-name">{modelDisplayName(model)}</span>
             </button>
           );

@@ -4,7 +4,7 @@
 import type { ModelConfig, ProviderConfig } from "../../../shared/protocol";
 import { t } from "../lib/i18n";
 import { app } from "../state/app";
-import { BRAND_NAMES, BrandSvg, providerBrand, type ProviderBrand } from "./ProviderIcon";
+import { BRAND_NAMES, BrandSvg, providerBrand, type BrandSource, type ProviderBrand } from "./ProviderIcon";
 
 export type ProviderFamily = ProviderBrand;
 
@@ -17,11 +17,15 @@ export function providerFamily(
   return providerBrand(provider, model);
 }
 
-export function modelProvider(modelId: string | null | undefined): { family: ProviderFamily; label: string } {
+export function modelProvider(modelId: string | null | undefined): {
+  family: ProviderFamily;
+  label: string;
+  provider?: ProviderConfig;
+} {
   const model = app.models.find((m) => m.id === (modelId ?? app.settings.defaultModelId));
   const provider = model ? app.providers.find((p) => p.id === model.providerId) : undefined;
   const family = providerFamily(model, provider);
-  return { family, label: providerLabel(family, provider?.name) };
+  return { family, label: providerLabel(family, provider?.name), provider };
 }
 
 export function providerLabel(family: ProviderFamily, name?: string): string {
@@ -31,10 +35,11 @@ export function providerLabel(family: ProviderFamily, name?: string): string {
   return BRAND_NAMES[family]();
 }
 
-export function ProviderGlyph(props: { family: ProviderFamily; size?: number; title?: string }) {
+export function ProviderGlyph(props: { family: ProviderFamily; provider?: BrandSource; size?: number; title?: string }) {
   return (
     <BrandSvg
       brand={props.family}
+      provider={props.provider}
       size={props.size ?? 13}
       class="provider-glyph"
       dataProvider

@@ -63,7 +63,7 @@ flow("custom provider badges match the selected model chip and the rail only scr
     await h.api("POST", "/api/providers", { kind: "openai-compatible", name: `Endpoint ${i}`, baseUrl: `https://endpoint-${i}.invalid/v1` });
   }
   const provider = await h.api("POST", "/api/providers", { kind: "openai-compatible", name: "abliteration.ai", baseUrl: "https://api.abliteration.invalid/v1" });
-  await h.api("POST", "/api/models", { providerId: provider.id, model: "abliterated-large", name: "Abliterated Large", contextWindow: 100000 });
+  const abModel = await h.api("POST", "/api/models", { providerId: provider.id, model: "abliterated-large", name: "Abliterated Large", contextWindow: 100000 });
   await h.api("POST", "/api/models", { providerId: provider.id, model: "kimi-k2", name: "Kimi", contextWindow: 100000 });
   const chip = page.getByTestId("model-button");
   await chip.click();
@@ -91,4 +91,38 @@ flow("custom provider badges match the selected model chip and the rail only scr
   await chip.getByText("Abliterated Large").waitFor();
   assert.equal(await chip.locator("svg text").textContent(), "AB");
   assert.equal(await chip.locator("svg rect").getAttribute("fill"), color);
+
+  // The top-bar crumb and sidebar row must show the same AB badge, never generic AP.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const project = await h.createProject("BadgeCheck");
+  const thread = await h.api("POST", "/api/threads", { mode: "code", projectId: project.id, title: "Badge check", modelId: abModel.id });
+  await threadItem(page, thread.id).locator(".thread-text").click();
+  await pane(page, thread.id).waitFor();
+  const crumbBadge = page.getByTestId("topbar-thread-crumb").locator(".topbar-api-provider svg");
+  assert.equal(await crumbBadge.locator("text").textContent(), "AB");
+  assert.equal(await crumbBadge.locator("rect").getAttribute("fill"), color);
 }, { groupByProject: false });
+
+flow("grouped sidebar exposes both Kode and Chat, and Studio stays open when switching Kode threads", async (h) => {
+  const { page } = h;
+  const project = await h.createProject("StudioProj");
+  const codeA = await h.api("POST", "/api/threads", { mode: "code", projectId: project.id, title: "Kode A" });
+  const codeB = await h.api("POST", "/api/threads", { mode: "code", projectId: project.id, title: "Kode B" });
+  const chat = await h.api("POST", "/api/threads", { mode: "chat", title: "Chat C" });
+
+  // Open Chat first in grouped sidebar: Kode project and Chat thread must both be visible.
+  await threadItem(page, chat.id).locator(".thread-text").click();
+  await pane(page, chat.id).waitFor();
+  await page.locator(".sidebar").getByText("StudioProj").waitFor();
+  await threadItem(page, codeA.id).locator(".thread-text").click();
+  await pane(page, codeA.id).waitFor();
+  // Switching back to Kode keeps Chat threads visible in grouped sidebar too.
+  await threadItem(page, chat.id).waitFor();
+
+  // Open Studio and switch to Kode B from the sidebar without exiting Studio.
+  await page.locator(".topbar-mode").getByRole("button", { name: "Studio", exact: true }).click();
+  await page.getByTestId("code-studio").waitFor();
+  await threadItem(page, codeB.id).locator(".thread-text").click();
+  await page.getByTestId("code-studio").waitFor();
+  assert.equal(await page.locator(".topbar-mode").getByRole("button", { name: "Studio", exact: true }).getAttribute("aria-pressed"), "true");
+}, { groupByProject: true });

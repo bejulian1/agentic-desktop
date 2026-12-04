@@ -2,7 +2,7 @@
 
 Hva som er lagt til, runde for runde. Nyeste øverst. Plassholdere er merket **Demo** i appen.
 
-## 1.6.0: Fokusert Direkte API med to moduser (Chat og Kode), T3-innboks med Arbeider/Ferdig, ekte offisielle merkevarelogoer, 1-til-1 meldingsfelt med kompakt Tillatelser-popover, Åpne en flate, Mermaid-diagrammer og 9 Git-tjenester (4. desember 2026, bygg 88)
+## 1.6.0: Fokusert Direkte API med to moduser, T3-innboks med Arbeider/Ferdig, ekte offisielle merkevarelogoer, 1-til-1 meldingsfelt med kompakt Tillatelser-popover, Åpne en flate, Mermaid-diagrammer og 9 Git-tjenester (4. desember 2026, bygg 88)
 
 En stor opprydding og designoppgradering som gjør Agentic Desktop til en rendyrket, rolig og lynrask **Direkte API-app** med to tydelige moduser (**Chat** og **Kode**). Den eksterne ACP-/CLI-orkestreringen lever videre som den frittstående åpen kildekode-appen [Agentic Code](https://github.com/bejulian1/agentic-code). Samler PR #35–#41.
 
