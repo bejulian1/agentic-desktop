@@ -194,7 +194,7 @@ flow("Chat-opprydding: Kode beholder modellvalg, tillatelsesvalg og sidefanen si
   assert.equal(await page.getByTestId("personality-button").count(), 0);
   await page.getByTestId("model-button").getByText("Demo-modell (uten API)", { exact: true }).waitFor();
   assert.equal(await page.getByTestId("model-button").locator(".provider-glyph").count(), 0);
-  await page.getByTestId("model-button").click();
+  await page.getByTestId("permission-button").click();
   await page.getByTestId("model-permissions").getByRole("radio", { name: "Be om godkjenning", checked: true }).waitFor();
   assert.equal(await page.getByTestId("model-permissions").getByRole("radio").count(), 3);
   await page.keyboard.press("Escape");

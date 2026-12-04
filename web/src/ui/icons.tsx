@@ -100,6 +100,7 @@ export const IconBook = (p: P) => <Svg {...p}><path d="M3 3.25A1.25 1.25 0 0 1 4
 export const IconExplore = (p: P) => <Svg {...p}><path d="M3.5 8h.01M8 8h.01M12.5 8h.01" stroke-width="2" /></Svg>;
 export const IconFolderOpen = (p: P) => <Svg {...p}><path d="M2 11.5V4.5A1.5 1.5 0 0 1 3.5 3h2.6l1.5 1.5h4A1.5 1.5 0 0 1 13 6v1" /><path d="M2 11.5 3.6 7.6A1 1 0 0 1 4.5 7h9a.75.75 0 0 1 .7 1L12.6 12a1.5 1.5 0 0 1-1.4 1H3.5A1.5 1.5 0 0 1 2 11.5Z" /></Svg>;
 export const IconShieldCheck = (p: P) => <Svg {...p}><path d="M8 1.75 13 3.5v4c0 3.25-2.2 5.6-5 6.75C5.2 13.1 3 10.75 3 7.5v-4z" /><path d="m5.75 8 1.5 1.5 3-3" /></Svg>;
+export const IconShieldOff = (p: P) => <Svg {...p}><path d="M5.4 2.6 8 1.75 13 3.5v4c0 1.2-.3 2.3-.85 3.25M11.2 12.55A7.4 7.4 0 0 1 8 14.25C5.2 13.1 3 10.75 3 7.5v-4" /><path d="m2.25 2.25 11.5 11.5" /></Svg>;
 export const IconBolt = (p: P) => <Svg {...p}><path d="M8.75 1.75 3.5 9h4l-.75 5.25L12.5 7h-4z" /></Svg>;
 // The start page mark: a prompt in a speech bubble. Our own drawing, larger and thinner.
 export const IconMark = (p: P) => (

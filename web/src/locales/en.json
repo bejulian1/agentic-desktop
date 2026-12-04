@@ -5198,5 +5198,9 @@
   "sidefane sidepanel innboks prosjekter gruppering inbox alle prosjekter": "sidebar inbox projects grouping group all projects",
   "{hours}t": "{hours}h",
   "{name} ({count})": "{name} ({count})",
-  "Åpne Leverandører": "Open Providers"
+  "Åpne Leverandører": "Open Providers",
+  "Spør før endringer, kommandoer og nettleseren.": "Asks before edits, commands and browser use.",
+  "Endrer filer selv. Spør før kommandoer.": "Edits files on its own. Asks before commands.",
+  "Tillater kommandoer og endringer uten å spørre.": "Allows commands and edits without prompts.",
+  "Lager en plan først og endrer ingenting ennå.": "Makes a plan first and changes nothing yet."
 }

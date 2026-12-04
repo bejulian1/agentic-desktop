@@ -5198,5 +5198,9 @@
   "sidefane sidepanel innboks prosjekter gruppering inbox alle prosjekter": "barre latérale boîte de réception projets regroupement inbox tous les projets",
   "{hours}t": "{hours} h",
   "{name} ({count})": "{name} ({count})",
-  "Åpne Leverandører": "Ouvrir Fournisseurs"
+  "Åpne Leverandører": "Ouvrir Fournisseurs",
+  "Spør før endringer, kommandoer og nettleseren.": "Demande avant les modifications, les commandes et le navigateur.",
+  "Endrer filer selv. Spør før kommandoer.": "Modifie les fichiers seul. Demande avant les commandes.",
+  "Tillater kommandoer og endringer uten å spørre.": "Autorise commandes et modifications sans demander.",
+  "Lager en plan først og endrer ingenting ennå.": "Établit d’abord un plan et ne modifie rien pour l’instant."
 }

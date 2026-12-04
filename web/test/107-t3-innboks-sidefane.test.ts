@@ -99,14 +99,15 @@ flow("Modellvelgeren: leverandørskinne, Alt+tall og Tenkeinnsats til høyre; li
   await menu.waitFor({ state: "detached" });
   await button.getByText("Beta", { exact: true }).waitFor();
 
-  // In Kode, once the thread has started, one line under the field says where, which branch and the permission.
+  // In Kode, once the thread has started, one line under the field says where and which branch.
   const project = await h.createProject("Demo");
   const thread = await h.createThread(project.id);
   await page.locator(".topbar .mode-button", { hasText: "Kode" }).click();
   await threadItem(page, thread.id).locator(".thread-text").click();
   const strip = page.getByTestId("composer-strip");
   await strip.getByText("Gjeldende mappe").waitFor();
-  await strip.getByText("Be om godkjenning").waitFor();
+  assert.equal(await strip.getByText("Be om godkjenning").count(), 0, "the permission is in the field, not repeated under it");
+  await page.getByTestId("permission-button").getByText("Be om godkjenning").waitFor();
   const field = (await page.locator(".pane-inner.focused form.composer, .solo .pane-inner form.composer").first().boundingBox())!;
   const under = (await strip.boundingBox())!;
   assert.ok(under.y >= field.y + field.height - 0.5, "the line is under the field");

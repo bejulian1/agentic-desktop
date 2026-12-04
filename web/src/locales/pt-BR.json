@@ -5198,5 +5198,9 @@
   "sidefane sidepanel innboks prosjekter gruppering inbox alle prosjekter": "barra lateral caixa de entrada projetos agrupamento inbox todos os projetos",
   "{hours}t": "{hours} h",
   "{name} ({count})": "{name} ({count})",
-  "Åpne Leverandører": "Abrir Provedores"
+  "Åpne Leverandører": "Abrir Provedores",
+  "Spør før endringer, kommandoer og nettleseren.": "Pergunta antes de alterações, comandos e uso do navegador.",
+  "Endrer filer selv. Spør før kommandoer.": "Edita arquivos sozinho. Pergunta antes de comandos.",
+  "Tillater kommandoer og endringer uten å spørre.": "Permite comandos e alterações sem perguntar.",
+  "Lager en plan først og endrer ingenting ennå.": "Primeiro faz um plano e ainda não altera nada."
 }

@@ -5198,5 +5198,9 @@
   "sidefane sidepanel innboks prosjekter gruppering inbox alle prosjekter": "barra laterale posta in arrivo progetti raggruppamento inbox tutti i progetti",
   "{hours}t": "{hours} h",
   "{name} ({count})": "{name} ({count})",
-  "Åpne Leverandører": "Apri Fornitori"
+  "Åpne Leverandører": "Apri Fornitori",
+  "Spør før endringer, kommandoer og nettleseren.": "Chiede prima di modifiche, comandi e uso del browser.",
+  "Endrer filer selv. Spør før kommandoer.": "Modifica i file da solo. Chiede prima dei comandi.",
+  "Tillater kommandoer og endringer uten å spørre.": "Consente comandi e modifiche senza chiedere.",
+  "Lager en plan først og endrer ingenting ennå.": "Prima crea un piano e non modifica ancora nulla."
 }

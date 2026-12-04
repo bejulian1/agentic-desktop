@@ -5198,5 +5198,9 @@
   "sidefane sidepanel innboks prosjekter gruppering inbox alle prosjekter": "侧栏 收件箱 项目 分组 inbox 所有项目",
   "{hours}t": "{hours}小时",
   "{name} ({count})": "{name} ({count})",
-  "Åpne Leverandører": "打开提供商"
+  "Åpne Leverandører": "打开提供商",
+  "Spør før endringer, kommandoer og nettleseren.": "在修改、命令和使用浏览器前询问。",
+  "Endrer filer selv. Spør før kommandoer.": "自动编辑文件，运行命令前询问。",
+  "Tillater kommandoer og endringer uten å spørre.": "无需询问即可运行命令和修改。",
+  "Lager en plan først og endrer ingenting ennå.": "先制定计划，暂不做任何修改。"
 }

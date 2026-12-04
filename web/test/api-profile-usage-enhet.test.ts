@@ -53,11 +53,13 @@ test("uses a slate fallback and floors the denominator at one token", () => {
   ]);
 });
 
-test("matches the ProviderIcon accent palette without loading JSX in Node", () => {
+test("matches the ProviderIcon accent palette without loading JSX in Node", async () => {
+  // One palette: ProviderIcon re-exports the plain module that the usage view reads.
   const source = readFileSync(new URL("../src/ui/ProviderIcon.tsx", import.meta.url), "utf8");
-  const palette = source.match(/export const BRAND_ACCENT_COLORS[^=]*= \{([^}]+)\}/)?.[1];
-  assert.ok(palette);
-  const expected = Object.fromEntries([...palette.matchAll(/(\w+): "(#[0-9A-Fa-f]{6})"/g)].map(([, family, color]) => [family, color]));
+  assert.match(source, /import \{ BRAND_ACCENT_COLORS[^}]*\} from "\.\.\/state\/provider-brands"/);
+  assert.match(source, /export \{ BRAND_ACCENT_COLORS/);
+  const { BRAND_ACCENT_COLORS } = await import("../src/state/provider-brands.ts");
+  const expected: Record<string, string> = { ...BRAND_ACCENT_COLORS };
   assert.ok(Object.keys(expected).length > 0);
   const shares = aggregateProviderShares(Object.keys(expected).map((family) => ({
     modelId: family, name: family, tokens: 1,

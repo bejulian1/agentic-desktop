@@ -5198,5 +5198,9 @@
   "sidefane sidepanel innboks prosjekter gruppering inbox alle prosjekter": "zijbalk inbox projecten groeperen alle projecten",
   "{hours}t": "{hours} u",
   "{name} ({count})": "{name} ({count})",
-  "Åpne Leverandører": "Aanbieders openen"
+  "Åpne Leverandører": "Aanbieders openen",
+  "Spør før endringer, kommandoer og nettleseren.": "Vraagt vóór wijzigingen, opdrachten en browsergebruik.",
+  "Endrer filer selv. Spør før kommandoer.": "Wijzigt bestanden zelf. Vraagt vóór opdrachten.",
+  "Tillater kommandoer og endringer uten å spørre.": "Staat opdrachten en wijzigingen toe zonder te vragen.",
+  "Lager en plan først og endrer ingenting ennå.": "Maakt eerst een plan en wijzigt nog niets."
 }

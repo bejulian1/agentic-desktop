@@ -39,8 +39,10 @@ flow("modellvelgeren: leverandørfilter, favoritter, tastatur og oppsett i Chat 
   await h.reload();
   await page.locator(".sidebar .mode-button", { hasText: "Kode" }).click();
   await button.click();
-  const codeMenu = menu.getByTestId("model-permissions");
-  await codeMenu.getByRole("radio", { name: "Be om godkjenning", checked: true }).waitFor();
+  // Kode: the bar under the columns names the permission and opens the Tillatelser popover.
+  await menu.getByTestId("model-permission-button").getByText("Be om godkjenning").waitFor();
+  assert.equal(await menu.getByTestId("model-permissions").count(), 0, "tillatelsene har sin egen popover");
+  const codeMenu = page.getByTestId("model-permissions");
   await favoriteTab.click();
   await beta.waitFor();
   await star.click();
@@ -48,6 +50,9 @@ flow("modellvelgeren: leverandørfilter, favoritter, tastatur og oppsett i Chat 
   await page.keyboard.press("Escape");
   assert.equal(await button.evaluate((element) => element === document.activeElement), true);
   await button.click();
+  await menu.getByTestId("model-permission-button").click();
+  await menu.waitFor({ state: "detached" });
+  await codeMenu.getByRole("radio", { name: "Be om godkjenning", checked: true }).waitFor();
   await codeMenu.getByRole("button", { name: "Planmodus" }).click();
   await codeMenu.getByRole("button", { name: "Planmodus", pressed: true }).waitFor();
   await page.keyboard.press("Escape");

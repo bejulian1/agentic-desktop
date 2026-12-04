@@ -1,8 +1,10 @@
 import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, onMount, Show, type JSX } from "solid-js";
-import { modelAllowsTools } from "../../../shared/protocol";
+import { modelAllowsTools, type PermissionMode } from "../../../shared/protocol";
 import { t } from "../lib/i18n";
 import { app, modelDisplayName, modelFor } from "../state/app";
-import { IconCheck, IconSearch, IconSliders } from "./icons";
+import { Dynamic } from "solid-js/web";
+import { IconCheck, IconChevronUp, IconSearch, IconSliders } from "./icons";
+import { permissionIcon, permissionLabel } from "./PermissionPicker";
 import { ProviderIcon, providerBrand } from "./ProviderIcon";
 import { favoriteModels as favorites, toggleFavoriteModel as toggleFavorite } from "../state/favorite-models";
 
@@ -14,6 +16,8 @@ export function ModelMenu(props: {
   allowCompare: boolean;
   onPick: (id: string, shift: boolean) => void;
   onManage: () => void;
+  /** Kode: the permission at the right of the bottom bar, which opens the Tillatelser popover. */
+  permission?: { mode: PermissionMode; onOpen: () => void };
   children: JSX.Element;
 }) {
   const listId = `model-list-${createUniqueId()}`;
@@ -140,7 +144,7 @@ export function ModelMenu(props: {
           <div role="listbox" aria-label={t("Modeller")} aria-multiselectable={props.allowCompare} id={listId}>
             <For each={rows()}>{({ provider, model }, index) => {
               const starred = () => favorites().has(model.id);
-              return <div class="model-menu-row" role="presentation">
+              return <div class="model-menu-row" role="presentation" classList={{ active: active() === model.id }}>
                 <button
                   type="button"
                   role="option"
@@ -183,16 +187,25 @@ export function ModelMenu(props: {
               : tab() === null ? t("Ingen favoritter ennå. Bruk stjernen ved en modell for å legge den til.") : t("Ingen modeller")}</p>
           </Show>
         </div>
-        <div class="model-foot">
-          <Show when={props.allowCompare && app.models.length > 1}>
-            <p class="model-compare-hint">
-              {props.comparing.length >= 2
-                ? t("Sammenlign ({count})", { count: props.comparing.length })
-                : t("Shift+klikk for å sammenligne modeller (maks 4)")}
-            </p>
-          </Show>
-          <button type="button" class="menu-item model-manage" onClick={props.onManage}><IconSliders size={15} /><span class="menu-name">{t("Administrer modeller")}</span></button>
-        </div>
+      </div>
+      {/* The slim bar under all three columns: Administrer modeller, the compare hint, the permission. */}
+      <div class="model-foot model-bar">
+        <button type="button" class="menu-item model-manage" onClick={props.onManage}><IconSliders size={14} /><span class="menu-name">{t("Administrer modeller")}</span></button>
+        <Show when={props.allowCompare && app.models.length > 1}>
+          <p class="model-compare-hint">
+            {props.comparing.length >= 2
+              ? t("Sammenlign ({count})", { count: props.comparing.length })
+              : t("Shift+klikk for å sammenligne modeller (maks 4)")}
+          </p>
+        </Show>
+        <Show when={props.permission}>{(permission) => (
+          <button type="button" class="model-bar-permission" data-testid="model-permission-button" data-mode={permission().mode}
+            aria-label={t("Tillatelse: {mode}", { mode: permissionLabel(permission().mode) })} aria-haspopup="dialog" onClick={() => permission().onOpen()}>
+            <Dynamic component={permissionIcon(permission().mode)} size={14} />
+            <span>{permissionLabel(permission().mode)}</span>
+            <IconChevronUp size={12} />
+          </button>
+        )}</Show>
       </div>
       {/* The rail: ★ Favoritter on top, then one icon per provider. Names are in the tips. */}
       <div class="model-providers" role="group" aria-label={t("Leverandører")}>

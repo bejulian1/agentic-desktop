@@ -5198,5 +5198,9 @@
   "sidefane sidepanel innboks prosjekter gruppering inbox alle prosjekter": "Seitenleiste Posteingang Projekte Gruppierung inbox alle Projekte",
   "{hours}t": "{hours} Std.",
   "{name} ({count})": "{name} ({count})",
-  "Åpne Leverandører": "Anbieter öffnen"
+  "Åpne Leverandører": "Anbieter öffnen",
+  "Spør før endringer, kommandoer og nettleseren.": "Fragt vor Änderungen, Befehlen und Browsernutzung.",
+  "Endrer filer selv. Spør før kommandoer.": "Ändert Dateien selbst. Fragt vor Befehlen.",
+  "Tillater kommandoer og endringer uten å spørre.": "Erlaubt Befehle und Änderungen ohne Rückfrage.",
+  "Lager en plan først og endrer ingenting ennå.": "Erstellt zuerst einen Plan und ändert noch nichts."
 }

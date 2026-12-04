@@ -78,7 +78,7 @@ flow("Jobbet i, grupperte steg, redigerte filer-kortet, og tillatelses- og model
   const { page } = h;
   const project = await openProject(h);
 
-  await page.getByTestId("model-button").click();
+  await page.getByTestId("permission-button").click();
   const menu = page.getByTestId("model-permissions");
   assert.equal(await menu.getByRole("radio").count(), 3);
   await menu.getByRole("radio", { name: "Be om godkjenning", checked: true }).waitFor();

@@ -5198,5 +5198,9 @@
   "sidefane sidepanel innboks prosjekter gruppering inbox alle prosjekter": "sidofält inkorg projekt gruppering inbox alla projekt",
   "{hours}t": "{hours}h",
   "{name} ({count})": "{name} ({count})",
-  "Åpne Leverandører": "Öppna Leverantörer"
+  "Åpne Leverandører": "Öppna Leverantörer",
+  "Spør før endringer, kommandoer og nettleseren.": "Frågar före ändringar, kommandon och webbläsaren.",
+  "Endrer filer selv. Spør før kommandoer.": "Ändrar filer själv. Frågar före kommandon.",
+  "Tillater kommandoer og endringer uten å spørre.": "Tillåter kommandon och ändringar utan att fråga.",
+  "Lager en plan først og endrer ingenting ennå.": "Gör en plan först och ändrar inget ännu."
 }

@@ -5198,5 +5198,9 @@
   "sidefane sidepanel innboks prosjekter gruppering inbox alle prosjekter": "サイドバー 受信トレイ プロジェクト グループ inbox すべてのプロジェクト",
   "{hours}t": "{hours}時間",
   "{name} ({count})": "{name} ({count})",
-  "Åpne Leverandører": "プロバイダーを開く"
+  "Åpne Leverandører": "プロバイダーを開く",
+  "Spør før endringer, kommandoer og nettleseren.": "変更、コマンド、ブラウザーの使用前に確認します。",
+  "Endrer filer selv. Spør før kommandoer.": "ファイルは自動で編集し、コマンドの前に確認します。",
+  "Tillater kommandoer og endringer uten å spørre.": "確認なしでコマンドと変更を許可します。",
+  "Lager en plan først og endrer ingenting ennå.": "まず計画を立て、まだ何も変更しません。"
 }

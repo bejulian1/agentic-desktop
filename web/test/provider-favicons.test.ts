@@ -46,7 +46,37 @@ test("Direct API marks use the same colors in usage analytics", () => {
     const svg = renderToString(() => ProviderIcon({ brand, size: 16 }));
     assert.ok(svg.includes(`data-brand="${brand}"`), svg);
     assert.ok(svg.includes(`aria-label="${BRAND_NAMES[brand]()}"`), svg);
-    assert.ok(svg.includes('width="16" height="16" viewBox="0 0 16 16"'), svg);
+    assert.match(svg, /width="16" height="16"/, brand);
+    assert.match(svg, /viewBox="0 0 (?:16 16|24 24)"/, brand);
     assert.equal(apiProviderColor(brand as ApiProviderShare["family"]), color, brand);
+  }
+});
+
+test("official marks are bundled, and two copies of a gradient mark never share an id", () => {
+  for (const brand of ["anthropic", "openai", "google", "openrouter", "xai", "ollama", "deepseek", "meta"]) {
+    const svg = renderToString(() => ProviderIcon({ brand, size: 16 }));
+    assert.match(svg, /viewBox="0 0 24 24"/, `${brand} uses its official 24px mark`);
+    assert.doesNotMatch(svg, /https?:\/\//, `${brand} loads nothing from the network`);
+  }
+  const ids = (svg: string) => [...svg.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]);
+  // Two copies on one page.
+  const all = ids(renderToString(() => [ProviderIcon({ brand: "google", size: 16 }), ProviderIcon({ brand: "google", size: 16 })]));
+  assert.ok(all.length >= 2, "the Gemini mark has its gradient");
+  assert.equal(new Set(all).size, all.length, all.join());
+  assert.ok(all.every((id) => !id.includes("__UID__")));
+});
+
+test("catalog presets and local servers resolve to their own marks", () => {
+  const cases = [
+    ["ollama", "http://127.0.0.1:11434/v1", "ollama"],
+    ["lm-studio", "http://127.0.0.1:1234/v1", "lmstudio"],
+    ["bedrock", "", "bedrock"],
+    ["azure-openai", "", "azure"],
+    ["zai", "https://api.z.ai/api/paas/v4", "zai"],
+    ["deepinfra", "https://api.deepinfra.com/v1/openai", "deepinfra"],
+    ["docker-model-runner", "http://127.0.0.1:12434/engines/v1", "docker"],
+  ] as const;
+  for (const [presetId, baseUrl, brand] of cases) {
+    assert.equal(providerBrand({ kind: "openai-compatible", name: "API", presetId, baseUrl }), brand, presetId);
   }
 });

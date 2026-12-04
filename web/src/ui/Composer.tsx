@@ -4,6 +4,7 @@ import { lookupMessage, t } from "../lib/i18n";
 import { Dictation } from './Dictation';
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import type { Accessor } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import { ApiError, del, get, patch, post } from "../lib/api";
 import { on as onSocket, onOpen } from "../lib/socket";
 import type { Attachment, AttachmentRef, BusyMessages, CommandInfo, ContextUsage, MentionItem, QueueSnapshot, ReasoningEffort, Thread } from "../../../shared/protocol";
@@ -21,19 +22,19 @@ import { showPanel } from "../state/panel";
 import { revertLastTurn, startPlaytest, stopPlaytest, openVscode } from "../state/project-actions";
 import { formatCost, formatTokens } from "../lib/format";
 import {
-  IconFile, IconFolder, IconBranch, IconSend, IconStop, IconCode, IconSpark, IconClose, IconTerminal, IconChevronDown, IconCheck, IconList, IconPlus,
+  IconFile, IconFolder, IconBranch, IconSend, IconStop, IconCode, IconSpark, IconClose, IconTerminal, IconCheck, IconList, IconPlus,
   IconLaptop, IconBolt, IconSearch, IconImage, IconReset, IconBack, IconSliders,
   IconNewThread, IconBrain, IconInfo, IconTarget, IconBook, IconArchive, IconHelp, IconChat, IconPlay, IconUndo, IconEye, IconUsers, IconSplitRight,
-  IconMonitor, IconWarn, IconAlert, IconDots, IconPencil, IconTrash, IconPaperclip, IconArrowUp, IconChevronUp,
+  IconMonitor, IconWarn, IconDots, IconPencil, IconTrash, IconPaperclip, IconArrowUp, IconChevronUp,
 } from "./icons";
 import { GoalLine } from "./Goal";
 import { ChatToolButton, useChatTools } from "./ChatToolMenu";
 import { ContextMenu, type MenuAnchor, type MenuEntry } from "./ContextMenu";
 import "../styles/queue.css";
 import { Popover } from "./Popover";
-import { PermissionChoices, permissionLabel } from "./PermissionPicker";
+import { PermissionChoices, permissionIcon, permissionLabel } from "./PermissionPicker";
 import { LinkedPrChip } from "./LinkedPrChip";
-import { IconShield, IconWorktree } from "./icons";
+import { IconWorktree } from "./icons";
 import { ModelMenu } from "./ModelMenu";
 import { ComposerFavorites } from "./ComposerFavorites";
 import { ProviderIcon, providerBrand } from "./ProviderIcon";
@@ -575,6 +576,7 @@ export function Composer(props: {
   const [hasText, setHasText] = createSignal(false);
   const [draftModel, setDraftModel] = createSignal<string | null>(null);
   const [modelOpen, setModelOpen] = createSignal(false);
+  const [permissionOpen, setPermissionOpen] = createSignal(false);
   let modelButton!: HTMLButtonElement;
   const [helpQuery, setHelpQuery] = createSignal<string | null>(null);
   const [attachOpen, setAttachOpen] = createSignal(false);
@@ -686,14 +688,6 @@ export function Composer(props: {
     const provider = app.providers.find((p) => p.id === model?.providerId);
     return model ? effortSteps(provider?.kind, model, provider?.baseUrl) : [];
   });
-  const fullAccess = () => {
-    if (!kode()) return false;
-    const raw = project()?.permissionMode ?? app.settings.defaultPermissionMode;
-    const cap = thread()?.permissionCap;
-    const order = ["ask", "accept-edits", "full"] as const;
-    const effective = cap && order.indexOf(raw) > order.indexOf(cap) ? cap : raw;
-    return effective === "full";
-  };
   // v1.6: one quiet line under the field in a Kode thread that has started: where it works
   // (the project folder or a worktree), the branch, a linked pull request and the permission.
   const effectivePermission = () => {
@@ -1952,12 +1946,8 @@ export function Composer(props: {
         </div>
       </div>
     </Show>
-    <Show when={kode()}>
-      <PermissionChoices project={project()} cap={thread()?.permissionCap} plan={panelPlan()}
-        planDisabled={running()}
-        onPlan={(next) => { if (props.threadId()) void setPlan(next).catch(report); else setDraftPlan(next); }} />
-    </Show>
   </>;
+  const permissionIconFor = () => permissionIcon(effectivePermission());
 
   return (
     <div class="composer-wrap">
@@ -2381,8 +2371,6 @@ export function Composer(props: {
                 <Show when={modelFor(comparison.ids()[0] ?? modelId())}>{(chosen) => <ProviderIcon brand={providerBrand(app.providers.find((p) => p.id === chosen().providerId), chosen())} size={14} decorative />}</Show>
                 <span class="model-label">{buttonLabel()}</span>
                 <Show when={panelPlan() || (!comparing() && steps().length)}><span class="model-effort" data-testid="model-button-effort">{panelPlan() ? t("Plan") : effortLabel(visibleEffort()) || t("Standard")}</span></Show>
-                <Show when={fullAccess()}><span class="model-full-warn" data-testid="model-button-full-warn" title={t("Full tilgang")} aria-label={t("Full tilgang")}><IconAlert size={13} /></span></Show>
-                <IconChevronDown size={12} />
               </button>
             }
           >
@@ -2392,8 +2380,36 @@ export function Composer(props: {
               allowCompare={allowCompare()}
               onPick={pickModel}
               onManage={() => { setModelOpen(false); setSettingsOpen("models"); }}
+              permission={kode() ? { mode: effectivePermission(), onOpen: () => { setModelOpen(false); setPermissionOpen(true); } } : undefined}
             >{modelControls()}</ModelMenu>
           </Popover>
+          {/* Kode: the permission sits beside the model and opens the compact Tillatelser popover. */}
+          <Show when={kode()}>
+            <Popover
+              open={permissionOpen()}
+              onClose={() => setPermissionOpen(false)}
+              align="right"
+              stable
+              class="permission-anchor"
+              panelClass="permission-panel"
+              fixed
+              portal
+              returnFocus
+              trigger={
+                <button type="button" class="foot-chip permission-button" data-testid="permission-button" data-mode={effectivePermission()}
+                  title={t("Tillatelse: {mode}", { mode: permissionLabel(effectivePermission()) })}
+                  aria-label={t("Tillatelse: {mode}", { mode: permissionLabel(effectivePermission()) })}
+                  aria-haspopup="dialog" aria-expanded={permissionOpen()} onClick={() => setPermissionOpen(!permissionOpen())}>
+                  <Dynamic component={permissionIconFor()} size={15} />
+                  <span>{permissionLabel(effectivePermission())}</span>
+                </button>
+              }
+            >
+              <PermissionChoices project={project()} cap={thread()?.permissionCap} plan={panelPlan()}
+                planDisabled={running()}
+                onPlan={(next) => { if (props.threadId()) void setPlan(next).catch(report); else setDraftPlan(next); }} />
+            </Popover>
+          </Show>
           <ContextRing threadId={props.threadId} modelId={modelId} projectId={props.projectId} />
           <Dictation draft={draftKey()} disabled={locked()} error={text => setInfo({ title: t("Diktering"), text })} insert={text => { textarea.setRangeText(text, textarea.selectionStart, textarea.selectionEnd, 'end'); onInput(); textarea.focus(); }} />
           <Show when={running()}>
@@ -2414,10 +2430,6 @@ export function Composer(props: {
             {(name) => <span class="composer-strip-item composer-strip-branch" data-testid="composer-strip-branch" title={t("Gren: {name}", { name: name() })}><IconBranch size={13} /><span>{name()}</span></span>}
           </Show>
           <Show when={thread()?.linkedPr}>{(pr) => <LinkedPrChip pr={pr()} />}</Show>
-          <span class="composer-spacer" />
-          <span class="composer-strip-item composer-strip-permission" data-mode={effectivePermission()} title={t("Tillatelse: {mode}", { mode: permissionLabel(effectivePermission()) })}>
-            <IconShield size={13} /><span>{permissionLabel(effectivePermission())}</span>
-          </span>
         </div>
       </Show>
       <Show when={helpQuery() !== null}>
