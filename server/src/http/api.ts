@@ -14,11 +14,6 @@ import type { PromptCompletions } from "../prompt-completion.ts";
 import { cleanContextText, lookupModelContextLocation, modelContextPatch, type ModelContextLookup } from "../model-context.ts";
 import { GitWorkspace } from "../git-workspace.ts";
 import { customGitHostsPatch } from "../git-hosts.ts";
-import { driverRoutes, workspaceSettings } from "./driver-routes.ts";
-import { acpUsageRoutes } from "./acp-usage-routes.ts";
-import type { DriverSetup } from "../drivers/setup.ts";
-import type { DriverRegistry } from "../drivers/registry.ts";
-import type { AcpSessionStore } from "../drivers/session-state.ts";
 import { handoffWorktreeRoute } from "./worktree-handoff-routes.ts";
 import { gitWorkspaceRoutes } from "./git-workspace-routes.ts";
 import { gitHostRoutes } from "./git-host-routes.ts";
@@ -51,12 +46,13 @@ import type {
 } from "../../../shared/protocol.ts";
 import { ACP_LAYOUT_PREFIX, AUTO_SETTLE_HOURS, cleanProjectActions, CODE_FONTS, UI_FONTS, WORKSPACE_MODES, type ProjectAction } from "../../../shared/protocol.ts";
 import { CHAT_WIDTHS, UI_CONTRASTS, BROWSER_ZOOMS, modelContextOf, chatToolsOf, DEFAULT_CHAT_TOOLS, ARTIFACT_LANGS, MAX_ARTIFACT_HTML, chatPersonalityId, PERSONALITIES, PROJECT_COLORS, THEME_PRESETS, TOPBAR_LAYOUTS, COMPOSER_STYLES, isAppIcon, isProjectIcon, isMaxStepsPerTurn, MIN_STEPS_PER_TURN, MAX_STEPS_PER_TURN, threadNotificationsOf, type ProjectConfig } from "../../../shared/protocol.ts";
-import { DEFAULT_LOCAL_CONTEXT_WINDOW, DIRECT_API_FALLBACK_ENGINE, LOCAL_MODEL_CONTEXT_OPTIONS, NO_FALLBACK_MODEL, type AllowRule, type RegenerateTitleResult } from "../../../shared/protocol.ts";
-import { ACP_MCP_BRIDGE_PATH, type AcpMcpBridge } from "../drivers/acp/mcp-bridge.ts";
+import { DEFAULT_LOCAL_CONTEXT_WINDOW, LOCAL_MODEL_CONTEXT_OPTIONS, NO_FALLBACK_MODEL, type AllowRule, type RegenerateTitleResult } from "../../../shared/protocol.ts";
 import { regenerateThreadTitle } from "../agent/title.ts";
 import type { Provider } from "../providers/types.ts";
 import { parseLocalRule, readLocalRules, ruleLabel, writeLocalRules } from "../agent/permissions.ts";
 import { navRoutes } from "./nav-routes.ts";
+import { listCheckpoints } from "../agent/checkpoints.ts";
+import { repoGroupRoutes } from "./repo-group-routes.ts";
 import { harnessRoutes } from "./harness-routes.ts";
 import { hooksRoutes } from "./hooks-routes.ts";
 import type { Hooks } from "../hooks.ts";
@@ -138,12 +134,8 @@ interface Route {
 export const HANDLED = Symbol("handled");
 
 export interface ApiDeps {
-  drivers: DriverRegistry;
-  acpMcpBridge?: AcpMcpBridge; // Wave 5: the ACP agents' thread tools (drivers/acp/mcp-bridge.ts)
   modelProvider?: (model: ModelConfig) => Provider; // Wave 5: the model that writes a new thread title
   knownSecrets?: () => string[];
-  driverSetup?: DriverSetup; // the three setup steps of the built-in agents (drivers/setup.ts)
-  acpSessions?: AcpSessionStore;
   github: GitHub;
   prGuides: PrReviewGuides;
   prWatches: PrWatches;
@@ -268,7 +260,6 @@ export class Api {
     const { security } = this.deps;
     const method = req.method ?? "GET";
     const mutating = method !== "GET" && method !== "HEAD";
-    if (url.pathname === ACP_MCP_BRIDGE_PATH) return this.handleBridge(req, res, method);
     try {
       if (!security.originAllowed(req, mutating)) throw new HttpError(403, "Ugyldig Origin");
       const exchange = url.pathname === "/api/auth/exchange";
@@ -312,36 +303,6 @@ export class Api {
     }
   }
 
-  // Wave 5: the ACP MCP bridge's own door. Only the stdio process an ACP agent started, from this
-  // machine, with a thread's bearer token; never a page in a browser (it always sends an Origin)
-  // and never a call without a token the bridge issued. The UI's cookie is not used here.
-  private async handleBridge(req: IncomingMessage, res: ServerResponse, method: string): Promise<void> {
-    const bridge = this.deps.acpMcpBridge;
-    const remote = req.socket.remoteAddress ?? "";
-    const loopback = remote === "127.0.0.1" || remote === "::1" || remote === "::ffff:127.0.0.1";
-    const auth = req.headers.authorization;
-    const token = typeof auth === "string" && /^Bearer [0-9a-f]{64}$/.test(auth) ? auth.slice(7) : undefined;
-    try {
-      if (!bridge || method !== "POST") throw new HttpError(404, "Fant ikke ressursen");
-      if (!loopback || req.headers.origin !== undefined) throw new HttpError(403, "Forbidden");
-      if (!token || !bridge.threadOf(token)) throw new HttpError(401, "Unauthorized");
-      if (!req.headers["content-type"]?.startsWith("application/json")) throw new HttpError(415, "Forventer JSON");
-      let body: unknown;
-      try {
-        body = JSON.parse(await readBody(req));
-      } catch (error) {
-        if (error instanceof HttpError) throw error;
-        throw new HttpError(400, "Ugyldig JSON");
-      }
-      const closed = new AbortController();
-      res.once("close", () => { if (!res.writableFinished) closed.abort(); });
-      const { status, body: answer } = await bridge.handleRequest(token, body, closed.signal);
-      if (!res.writableEnded && !res.destroyed) json(res, status, answer);
-    } catch (err) {
-      this.sendError(res, err);
-    }
-  }
-
   private sendError(res: ServerResponse, err: unknown): void {
     if (res.headersSent) return void res.destroy();
     if (err instanceof TurnConflict) return json(res, 409, { error: err.message, conflicts: err.conflicts });
@@ -355,15 +316,6 @@ export class Api {
     if (status) return json(res, status, { error: (err as Error).message });
     console.error("API-feil:", (err as Error).message);
     json(res, 500, { error: "Intern feil" });
-  }
-
-  /** "direct", or an external agent that is registered now. */
-  private fallbackAgent(value: unknown): string {
-    if (value === DIRECT_API_FALLBACK_ENGINE) return DIRECT_API_FALLBACK_ENGINE;
-    const id = typeof value === "string" ? value.trim() : "";
-    const driver = id && id.length <= 100 ? this.deps.drivers?.get(id) : undefined;
-    if (!driver || driver.kind === "direct") throw new HttpError(400, "Fant ikke reserveagenten");
-    return id;
   }
 
   private project(id: string): Project {
@@ -527,8 +479,12 @@ export class Api {
     this.route("DELETE","/api/ui-mods/library/:id",({params})=>this.deps.uiMods?.remove(params.id));
     this.route("POST","/api/ui-mods/threads/:id/consent",({params,body})=>{if(typeof body.allowed!=="boolean")throw new HttpError(400,"Bruk true/false.");this.deps.uiMods?.consent(params.id,body.allowed);return this.deps.uiMods?.snapshot();});
     this.route("PUT","/api/ui-mods/threads/:id",({params,body})=>{if(body.modId!==null&&typeof body.modId!=="string")throw new HttpError(400,"Velg et tema eller standard.");return this.deps.uiMods?.select(params.id,body.modId);});
-    driverRoutes((method, spec, handler) => this.route(method, spec, handler), { ...this.deps, settingsChanged: () => this.settingsChanged() }, (id) => this.thread(id));
-    acpUsageRoutes((method, spec, handler) => this.route(method, spec, handler), this.deps);
+    // The current web workspace reads these while it starts up.
+    this.route("GET", "/api/drivers", () => []);
+    this.route("POST", "/api/drivers/discover", () => []);
+    this.route("GET", "/api/threads/:id/checkpoints", ({ params }) => listCheckpoints(store, this.thread(params.id).id));
+    this.route("POST", "/api/threads/:id/checkpoints/:turnId/rewind", ({ params }) => runner.rewindCheckpoint(this.thread(params.id), params.turnId));
+    repoGroupRoutes((method, spec, handler) => this.route(method, spec, handler), this.deps);
     if (this.deps.mcp) mcpRoutes((method, spec, handler) => this.route(method, spec, handler), this.deps.mcp);
     if (this.deps.hooks) hooksRoutes((method, spec, handler) => this.route(method, spec, handler), this.deps.hooks);
     this.route("GET", "/api/chat-workspace/status", () => this.deps.chatWorkspace?.status() ?? {available:false, reason:"Python er ikke tilgjengelig."});
@@ -611,42 +567,13 @@ export class Api {
       if (body.archived !== undefined && typeof body.archived !== "boolean") throw new HttpError(400, "archived må være sann eller usann");
       if (body.defaultReasoningEffort !== undefined && body.defaultReasoningEffort !== null && !EFFORTS.includes(body.defaultReasoningEffort)) throw new HttpError(400, "Ugyldig tenkeinnsats");
       if (body.defaultWorkspaceMode !== undefined && !WORKSPACE_MODES.includes(body.defaultWorkspaceMode)) throw new HttpError(400, "Ugyldig arbeidsområde");
-      // Wave 4: the project's fallback model ("none" turns the app's off here) and its default agent.
+      // Wave 4: the project's fallback model ("none" turns the app's off here).
       let fallbackModelId: string | null | undefined;
       if (body.fallbackModelId !== undefined) {
         if (body.fallbackModelId === null || body.fallbackModelId === "") fallbackModelId = null;
         else if (body.fallbackModelId === NO_FALLBACK_MODEL) fallbackModelId = NO_FALLBACK_MODEL;
         else if (typeof body.fallbackModelId === "string" && store.model(body.fallbackModelId)) fallbackModelId = body.fallbackModelId;
         else throw new HttpError(400, "Fant ikke reservemodellen");
-      }
-      let defaultAcpEngineId: string | null | undefined;
-      if (body.defaultAcpEngineId !== undefined) {
-        if (body.defaultAcpEngineId === null || body.defaultAcpEngineId === "") defaultAcpEngineId = null;
-        else {
-          const engineId = typeof body.defaultAcpEngineId === "string" ? body.defaultAcpEngineId.trim() : "";
-          const driver = engineId && engineId.length <= 100 ? this.deps.drivers?.get(engineId) : undefined;
-          if (!engineId || engineId.length > 100 || (this.deps.drivers && (!driver || driver.kind === "direct"))) throw new HttpError(400, "Fant ikke agenten");
-          defaultAcpEngineId = engineId;
-        }
-      }
-      let defaultAcpModelId: string | null | undefined;
-      if (body.defaultAcpModelId !== undefined) {
-        if (body.defaultAcpModelId === null || body.defaultAcpModelId === "") defaultAcpModelId = null;
-        else {
-          const modelId = typeof body.defaultAcpModelId === "string" ? body.defaultAcpModelId.trim() : "";
-          if (!modelId || modelId.length > 200) throw new HttpError(400, "Ugyldig modell for agenten");
-          defaultAcpModelId = modelId;
-        }
-      } else if (defaultAcpEngineId !== undefined && defaultAcpEngineId !== (current.defaultAcpEngineId ?? null)) {
-        // Another agent, or none: the old agent's model would not belong to it.
-        defaultAcpModelId = null;
-      }
-      // Wave 5: the agent a failed external turn moves to once ("none" turns the app's off here).
-      let fallbackAcpEngineId: string | null | undefined;
-      if (body.fallbackAcpEngineId !== undefined) {
-        if (body.fallbackAcpEngineId === null || body.fallbackAcpEngineId === "") fallbackAcpEngineId = null;
-        else if (body.fallbackAcpEngineId === NO_FALLBACK_MODEL) fallbackAcpEngineId = NO_FALLBACK_MODEL;
-        else fallbackAcpEngineId = this.fallbackAgent(body.fallbackAcpEngineId);
       }
       let actions: ProjectAction[] | undefined;
       if (body.actions !== undefined) {
@@ -680,9 +607,6 @@ export class Api {
         defaultWorkspaceMode: body.defaultWorkspaceMode,
         actions,
         fallbackModelId,
-        defaultAcpEngineId,
-        defaultAcpModelId,
-        fallbackAcpEngineId,
       });
       if (newPath) {
         await this.changeProjectFolder(params.id, () => {
@@ -929,7 +853,7 @@ export class Api {
     this.route("POST", "/api/projects/:id/scripts/:scriptId/run", ({ params, body }) => projectScripts.run(this.project(params.id), params.scriptId, body.repoHash));
     this.route("POST", "/api/projects/:id/scripts/:scriptId/stop", ({ params }) => projectScripts.stop(this.project(params.id).id, params.scriptId));
 
-    this.route("GET", "/api/updates", () => updates.listDiscovered());
+    this.route("GET", "/api/updates", () => updates.list());
     this.route("POST", "/api/updates/check", ({ body }) => {
       if (body.force !== undefined && typeof body.force !== "boolean") throw new HttpError(400, "Ugyldig force");
       return updates.checkAll({ ids: updateIds(body.ids), force: body.force });
@@ -955,23 +879,18 @@ export class Api {
       const chatProjectId: string | null = body.chatProjectId ?? null;
       if (chatProjectId && (mode !== "chat" || projectId || !store.chatProject(chatProjectId))) throw new HttpError(400, "Fant ikke Chat-prosjektet");
       const side = typeof body.sideOf === "string" ? this.thread(body.sideOf) : undefined;
-      const engineId = body.engineId ?? side?.engineId ?? "direct";
-      if (typeof engineId !== "string" || !this.deps.drivers.get(engineId)) throw new HttpError(400, "Ukjent leverandør");
-      if (engineId !== "direct" && mode !== "code") throw new HttpError(400, "Ugyldig modus");
-      if (engineId === "direct" ? body.modelId && !store.model(body.modelId) : body.modelId != null && typeof body.modelId !== "string") throw new HttpError(400, "Fant ikke modellen");
+      if (body.engineId != null && body.engineId !== "direct") throw new HttpError(400, "Ukjent leverandør");
+      if (body.modelId != null && (typeof body.modelId !== "string" || !store.model(body.modelId))) throw new HttpError(400, "Fant ikke modellen");
       const project = projectId ? this.project(projectId) : undefined;
       // Round 12 (SPEC 26.1): the old threads can be read, but no new ones until the folder is back.
       if (project?.folderMissing) throw new HttpError(409, `Fant ikke mappen ${project.path}. Velg mappen på nytt for å lage nye tråder i prosjektet.`);
       const folder = this.deps.config.effective(project);
-      const modelId = engineId === "direct"
-        ? body.modelId ?? project?.defaultModelId ?? this.findModel(folder.model) ?? null
-        // Wave 4: a new thread on the project's default agent starts with that agent's default model.
-        : body.modelId ?? (body.engineId === engineId && project?.defaultAcpEngineId === engineId && project.defaultAcpModelId ? project.defaultAcpModelId : null);
+      const modelId = body.modelId ?? project?.defaultModelId ?? this.findModel(folder.model) ?? null;
       // A side chat: a new thread in the same project that links back to the one it came from.
       if (side && (side.projectId !== projectId || side.mode !== mode || (chatProjectId && side.chatProjectId !== chatProjectId))) throw new HttpError(400, "En sidechat hører til samme prosjekt og modus");
       const thread = side
-        ? store.createThread(projectId, mode, modelId, { title: title ?? `Sidechat: ${side.title}`.slice(0, 80), parentThreadId: side.id, origin: "user", engineId })
-        : store.createThread(projectId, mode, modelId, { title, engineId });
+        ? store.createThread(projectId, mode, modelId, { title: title ?? `Sidechat: ${side.title}`.slice(0, 80), parentThreadId: side.id, origin: "user" })
+        : store.createThread(projectId, mode, modelId, { title });
       const inChatProject = chatProjectId ?? side?.chatProjectId ?? null;
       if (inChatProject) {
         store.setThreadChatProject(thread.id, inChatProject);
@@ -982,7 +901,7 @@ export class Api {
       if (mode === "code" && body.planMode === true) store.updateThread(thread.id, { planMode: true });
       // v1.3.0: a new Kode thread starts with the project's effort, or else the app's default.
       // The composer's own choice is sent right after (PATCH), and wins.
-      if (mode === "code" && !side && engineId === "direct") {
+      if (mode === "code" && !side) {
         const effort = project ? project.defaultReasoningEffort ?? store.settings().defaultReasoningEffort : store.settings().defaultReasoningEffort;
         if (effort && EFFORTS.includes(effort)) store.updateThread(thread.id, { reasoning: effort });
       }
@@ -1029,8 +948,7 @@ export class Api {
         }
         store.setThreadSection(params.id, body.sectionId);
       }
-      const direct = !current.engineId || current.engineId === "direct";
-      if (body.modelId !== undefined && body.modelId !== null && (typeof body.modelId !== "string" || (direct && !store.model(body.modelId)))) throw new HttpError(400, "Fant ikke modellen");
+      if (body.modelId !== undefined && body.modelId !== null && (typeof body.modelId !== "string" || !store.model(body.modelId))) throw new HttpError(400, "Fant ikke modellen");
       if (body.title !== undefined && (typeof body.title !== "string" || !cleanName(body.title))) throw new HttpError(400, "Tittelen er tom");
       // Round 13 (SPEC 27.2): the tools of a chat, for this thread. null follows the defaults again.
       if (body.chatTools !== undefined) {
@@ -1040,7 +958,7 @@ export class Api {
       if (changes.archived === true && (!current.running || current.pendingQuestions)) runner.stop(current.id);
       runner.clearPendingInboxPatch(current.id, changes);
       store.updateThread(params.id, changes);
-      if (direct && body.modelId !== undefined) runner.recordModelChange(params.id, current.modelId);
+      if (body.modelId !== undefined) runner.recordModelChange(params.id, current.modelId);
       threadChanged(params.id);
       if (isGitHubLinkedPr(changes.linkedPr) && store.settings().autoSettleOnPrClose) void this.deps.threadInbox.checkThreadPull(params.id);
       return this.thread(params.id);
@@ -1288,7 +1206,12 @@ export class Api {
     // Settings, providers and models
 
     this.route("PATCH", "/api/settings", ({ body }) => {
-      const patch = { ...inboxSettings(body), ...workspaceSettings(body) };
+      const patch = inboxSettings(body);
+      for (const field of ["workspaceChosen", "showStartScreenOnLaunch"] as const) {
+        if (body[field] === undefined) continue;
+        if (typeof body[field] !== "boolean") throw new HttpError(400, "Bruk true/false.");
+        patch[field] = body[field];
+      }
       if (body.customGitHosts !== undefined) patch.customGitHosts = customGitHostsPatch(body.customGitHosts);
       if (body.agentGitHubAccess !== undefined) {
         if (body.agentGitHubAccess !== "off" && body.agentGitHubAccess !== "read" && body.agentGitHubAccess !== "read-write") {
@@ -1338,10 +1261,6 @@ export class Api {
         if (body.fallbackModelId === null || body.fallbackModelId === "") patch.fallbackModelId = null;
         else if (typeof body.fallbackModelId === "string" && store.model(body.fallbackModelId)) patch.fallbackModelId = body.fallbackModelId;
         else throw new HttpError(400, "Fant ikke reservemodellen");
-      }
-      // Wave 5: the agent (or "direct") a failed external turn moves to once, before it has answered.
-      if (body.fallbackAcpEngineId !== undefined) {
-        patch.fallbackAcpEngineId = body.fallbackAcpEngineId === null || body.fallbackAcpEngineId === "" ? null : this.fallbackAgent(body.fallbackAcpEngineId);
       }
       if (body.autoOpenAgentThreads !== undefined) patch.autoOpenAgentThreads = body.autoOpenAgentThreads === true;
       if (body.memories !== undefined) patch.memories = body.memories === true;

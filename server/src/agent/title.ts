@@ -61,21 +61,24 @@ function cleanLine(line: string): string {
 }
 
 /** A title made here from the thread's messages: the first plain sentence the user wrote. */
-export function deriveSmartTitle(snippets: readonly TitleSnippet[]): string {
+export function deriveSmartTitle(snippets: readonly TitleSnippet[], knownSecrets: readonly string[] = []): string {
+  const secrets = knownSecrets.filter((value) => value.length >= 4);
   const ordered = [...snippets.filter((s) => s.role === "user"), ...snippets.filter((s) => s.role === "assistant")];
   for (const snippet of ordered) {
     const lines = snippet.text.replace(FENCE, "\n").split(/\r?\n/);
     for (const raw of lines) {
-      if (!raw.trim() || COMMAND_LINE.test(raw) || PROMPT_NOISE.test(raw)) continue;
-      let line = cleanLine(raw);
+      const plain = cleanName(raw).trim();
+      if (!plain || COMMAND_LINE.test(plain) || PROMPT_NOISE.test(plain) || looksSecret(plain) || secrets.some((value) => raw.includes(value))) continue;
+      let line = cleanLine(plain);
       if (line.replace(/[^\p{L}]/gu, "").length < 3 || looksSecret(line)) continue;
       // The first sentence is enough.
       const sentence = /^(.{12,}?[.!?])(?:\s|$)/u.exec(line);
       if (sentence) line = sentence[1];
       // Twice, for "Jeg trenger hjelp med å …" and the like.
-      line = line.replace(LEAD_IN, "").replace(LEAD_IN, "").replace(/[.!?:;,\s]+$/u, "").trim();
-      if (line.replace(/[^\p{L}]/gu, "").length < 3) continue;
-      return sentenceCase(clipWords(cleanName(line), MAX_TITLE));
+      line = line.replace(/[.!?:;,\s]+$/u, "").trim();
+      const concise = line.replace(LEAD_IN, "").replace(LEAD_IN, "").trim();
+      if (concise !== line && concise.replace(/[^\p{L}]/gu, "").length >= 3) return sentenceCase(clipWords(concise, MAX_TITLE));
+      return clipWords(line, MAX_TITLE);
     }
   }
   return "Ny tråd";
@@ -87,7 +90,7 @@ export function extractThreadSnippets(store: Store, threadId: string): TitleSnip
     .map((m) => ({ role: m.role, text: blocksText(m.content).trim() }))
     .filter((m) => m.text);
   if (fromMessages.length) return fromMessages;
-  // An ACP thread whose turns were only logged as events (or an imported one).
+  // Older or imported conversations may only have an event log.
   const kinds = new Set(["user.message", "user.checked", "text.delta", "history.answer"]);
   const events = store.eventsTail(threadId, 2000).filter(({ event }) => kinds.has(event.type))
     .map((envelope) => envelope.event.type === "user.message"
@@ -104,8 +107,7 @@ export function titleModel(store: Store, thread: Thread, project: Project | unde
     const provider = model && store.provider(model.providerId);
     return provider && provider.kind !== "mock" ? model : undefined;
   };
-  const direct = !thread.engineId || thread.engineId === "direct";
-  return (direct ? real(thread.modelId) : undefined) ?? real(project?.defaultModelId) ?? real(store.settings().defaultModelId);
+  return real(thread.modelId) ?? real(project?.defaultModelId) ?? real(store.settings().defaultModelId);
 }
 
 function redactor(known: string[]): (text: string) => string {
@@ -167,7 +169,7 @@ export async function regenerateThreadTitle(deps: RegenerateTitleDeps, threadId:
     }
   }
   if (!title) {
-    title = deriveSmartTitle(snippets);
+    title = deriveSmartTitle(snippets, known);
     if (!safe(title)) title = "Ny tråd";
   }
   if (!store.thread(thread.id)) throw new HttpError(404, "Fant ikke tråden");

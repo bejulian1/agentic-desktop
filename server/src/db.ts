@@ -48,8 +48,6 @@ import type {
   WorkspaceMode,
 } from "../../shared/protocol.ts";
 import type { Message } from "./providers/types.ts";
-import type { DriverUsageDelta, ExternalUsageGroup, ExternalUsageRange, ExternalUsageReport, ExternalUsageTotals } from "../../shared/protocol.ts";
-import { apiEquivalent, PRICING_VERSION } from "./pricing.ts";
 import { agentSettingsOf, cleanProjectActions, EFFORT_STEPS, modelContextOf, searchEngineOf, threadNotificationsOf } from "../../shared/protocol.ts";
 
 function parseLinkedPr(raw: unknown): LinkedPr | null {
@@ -221,11 +219,9 @@ export function migrateSettings(raw: Settings): Settings {
   }
   return {
     ...settings,
-    workspaceKind: settings.workspaceKind === "acp" ? "acp" : "api",
+    workspaceKind: "api",
     workspaceChosen: settings.workspaceChosen === true,
     showStartScreenOnLaunch: settings.showStartScreenOnLaunch === true,
-    enabledExternalDrivers: Array.isArray(settings.enabledExternalDrivers) ? settings.enabledExternalDrivers : [],
-    customAcpAgents: Array.isArray(settings.customAcpAgents) ? settings.customAcpAgents : [],
   };
 }
 
@@ -243,7 +239,6 @@ export interface ThreadPatch {
   title?: string;
   archived?: boolean;
   modelId?: string | null;
-  externalSessionId?: string | null;
   goal?: string | null;
   goalPaused?: boolean; // stops or starts the goal's clock
   chapter?: { messageId: string; title: string | null }; // sets or removes one chapter
@@ -391,11 +386,10 @@ export class Store {
     add("projects", "actions", "TEXT");
     add("projects", "scripts_json", "TEXT DEFAULT NULL");
     add("projects", "scripts_trust_hash", "TEXT DEFAULT NULL");
-    // Wave 4: a fallback Direct API model and the default external agent for new threads.
+    // Keep older project defaults readable for databases from the external-agent workspace.
     add("projects", "fallback_model_id", "TEXT");
     add("projects", "default_acp_engine_id", "TEXT");
     add("projects", "default_acp_model_id", "TEXT");
-    // Wave 5: the agent a failed external turn moves to once.
     add("projects", "fallback_acp_engine_id", "TEXT");
     add("threads", "pinned", "INTEGER NOT NULL DEFAULT 0");
     add("threads", "snoozed_until", "INTEGER");
@@ -499,11 +493,13 @@ export class Store {
 
   settings(): Settings {
     const settings = this.storedSettings();
+    // Keep legacy configuration on disk and out of the Direct API client settings.
+    delete settings.enabledExternalDrivers;
+    delete settings.customAcpAgents;
+    delete settings.fallbackAcpEngineId;
     if (settings.promptAutocompleteModelId && !this.model(settings.promptAutocompleteModelId)) settings.promptAutocompleteModelId = null;
     // A fallback model that was deleted falls back to nothing.
     settings.fallbackModelId = typeof settings.fallbackModelId === "string" && this.model(settings.fallbackModelId) ? settings.fallbackModelId : null;
-    // Drivers register after the database opens, so an unknown agent id is kept here; the runner skips one that is gone.
-    settings.fallbackAcpEngineId = typeof settings.fallbackAcpEngineId === "string" && settings.fallbackAcpEngineId ? settings.fallbackAcpEngineId : null;
     // The demo model is preselected until another model is set up.
     if (!settings.defaultModelId || !this.model(settings.defaultModelId)) {
       const other = this.models().find((m) => m.id !== MOCK_MODEL_ID);
@@ -574,11 +570,8 @@ export class Store {
     return this.project(id)!;
   }
 
-  updateProject(id: string, patch: { name?: string; permissionMode?: PermissionMode; color?: string | null; icon?: string | null; defaultModelId?: string | null; path?: string; pinned?: boolean; agentBrowserAccess?: boolean | null; archived?: boolean; defaultReasoningEffort?: ReasoningEffort | null; defaultWorkspaceMode?: WorkspaceMode; actions?: ProjectAction[]; fallbackModelId?: string | null; defaultAcpEngineId?: string | null; defaultAcpModelId?: string | null; fallbackAcpEngineId?: string | null }): void {
-    if (patch.fallbackAcpEngineId !== undefined) this.q("UPDATE projects SET fallback_acp_engine_id = ? WHERE id = ?").run(patch.fallbackAcpEngineId, id);
+  updateProject(id: string, patch: { name?: string; permissionMode?: PermissionMode; color?: string | null; icon?: string | null; defaultModelId?: string | null; path?: string; pinned?: boolean; agentBrowserAccess?: boolean | null; archived?: boolean; defaultReasoningEffort?: ReasoningEffort | null; defaultWorkspaceMode?: WorkspaceMode; actions?: ProjectAction[]; fallbackModelId?: string | null }): void {
     if (patch.fallbackModelId !== undefined) this.q("UPDATE projects SET fallback_model_id = ? WHERE id = ?").run(patch.fallbackModelId, id);
-    if (patch.defaultAcpEngineId !== undefined) this.q("UPDATE projects SET default_acp_engine_id = ? WHERE id = ?").run(patch.defaultAcpEngineId, id);
-    if (patch.defaultAcpModelId !== undefined) this.q("UPDATE projects SET default_acp_model_id = ? WHERE id = ?").run(patch.defaultAcpModelId, id);
     if (patch.archived !== undefined) this.q("UPDATE projects SET archived = ? WHERE id = ?").run(patch.archived ? 1 : 0, id);
     if (patch.defaultReasoningEffort !== undefined) this.q("UPDATE projects SET default_reasoning_effort = ? WHERE id = ?").run(patch.defaultReasoningEffort, id);
     if (patch.defaultWorkspaceMode !== undefined) this.q("UPDATE projects SET default_workspace_mode = ? WHERE id = ?").run(patch.defaultWorkspaceMode, id);
@@ -869,19 +862,17 @@ export class Store {
     mode: Mode,
     modelId: string | null,
     options: { title?: string; parentThreadId?: string; permissionCap?: PermissionMode; origin?: "user" | "agent";
-      planMode?: boolean; worktreePath?: string | null; worktreeBranch?: string | null;
-      engineId?: string; externalSessionId?: string | null } = {},
+      planMode?: boolean; worktreePath?: string | null; worktreeBranch?: string | null } = {},
   ): Thread {
     const id = randomUUID();
     const now = Date.now();
     this.q(
       `INSERT INTO threads (id, project_id, mode, title, model_id, created_at, updated_at, parent_thread_id, origin, permission_cap,
-          plan_mode, worktree_path, worktree_branch, engine_id, external_session_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          plan_mode, worktree_path, worktree_branch)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(id, projectId, mode, options.title ?? "Ny tråd", modelId, now, now, options.parentThreadId ?? null,
       options.origin ?? (options.parentThreadId ? "agent" : "user"), options.permissionCap ?? null,
-      options.planMode ? 1 : 0, options.worktreePath ?? null, options.worktreeBranch ?? null,
-      options.engineId === "direct" ? null : options.engineId ?? null, options.externalSessionId ?? null);
+      options.planMode ? 1 : 0, options.worktreePath ?? null, options.worktreeBranch ?? null);
     return this.thread(id)!;
   }
 
@@ -933,7 +924,6 @@ export class Store {
       } else this.q("UPDATE threads SET archived = 0, updated_at = CASE WHEN archived = 1 THEN ? ELSE updated_at END WHERE id = ?").run(Date.now(), id);
     }
     if (patch.modelId !== undefined) this.q("UPDATE threads SET model_id = ? WHERE id = ?").run(patch.modelId, id);
-    if (patch.externalSessionId !== undefined) this.q("UPDATE threads SET external_session_id = ? WHERE id = ?").run(patch.externalSessionId, id);
     if (patch.goal !== undefined) this.setGoal(id, patch.goal);
     if (patch.goalPaused !== undefined) this.pauseGoal(id, patch.goalPaused);
     if (patch.chapter) this.setChapter(id, patch.chapter.messageId, patch.chapter.title);
@@ -982,7 +972,7 @@ export class Store {
   // rebuilt from them. close ends a run the cut leaves open.
   forkUpTo(sourceId: string, title: string, seq: number, messages: Message[], close: ThreadEvent | null, options: { parentThreadId?: string; permissionCap?: PermissionMode; origin?: "user" | "agent" } = {}): Thread {
     const source = this.thread(sourceId)!;
-    const copy = this.createThread(source.projectId, source.mode, source.modelId, { title, engineId: source.engineId, ...options });
+    const copy = this.createThread(source.projectId, source.mode, source.modelId, { title, ...options });
     if (source.chatProjectId) this.setThreadChatProject(copy.id, source.chatProjectId); // a copy stays in the Chat project
     if (source.temporary) this.markTemporary(copy.id);
     if (source.sectionId) this.setThreadSection(copy.id, source.sectionId); // and in its section
@@ -1015,7 +1005,7 @@ export class Store {
   // the copy starts idle, and Angre tur only works in the original.
   forkThread(sourceId: string, title: string): Thread {
     const source = this.thread(sourceId)!;
-    const copy = this.createThread(source.projectId, source.mode, source.modelId, { title, engineId: source.engineId });
+    const copy = this.createThread(source.projectId, source.mode, source.modelId, { title });
     if (source.chatProjectId) this.setThreadChatProject(copy.id, source.chatProjectId); // a copy stays in the Chat project
     if (source.temporary) this.markTemporary(copy.id);
     if (source.sectionId) this.setThreadSection(copy.id, source.sectionId); // and in its section
@@ -1036,7 +1026,7 @@ export class Store {
   // from 1, so the copy starts small. Usage starts again, since the context is new.
   forkFromLast(sourceId: string, title: string): Thread {
     const source = this.thread(sourceId)!;
-    const copy = this.createThread(source.projectId, source.mode, source.modelId, { title, engineId: source.engineId });
+    const copy = this.createThread(source.projectId, source.mode, source.modelId, { title });
     if (source.chatProjectId) this.setThreadChatProject(copy.id, source.chatProjectId); // a copy stays in the Chat project
     if (source.temporary) this.markTemporary(copy.id);
     if (source.sectionId) this.setThreadSection(copy.id, source.sectionId); // and in its section
@@ -1293,7 +1283,7 @@ export class Store {
       this.q("DELETE FROM runs WHERE thread_id = ? AND start_seq >= ?").run(threadId, seq);
       this.q("DELETE FROM messages WHERE thread_id = ?").run(threadId);
       for (const message of messages) this.appendMessage(threadId, message);
-      this.q("UPDATE threads SET history_revision = history_revision + 1, external_session_id = NULL WHERE id = ?").run(threadId);
+      this.q("UPDATE threads SET history_revision = history_revision + 1 WHERE id = ?").run(threadId);
     });
     this.seqs.delete(threadId);
   }
@@ -1711,149 +1701,6 @@ export class Store {
   }
 
   // Keep usage in sequence order so copied and pre-period events can establish the next delta.
-  externalUsageData(now: number, failureSince: number) {
-    const externalThreads = `t.engine_id IS NOT NULL AND t.engine_id != 'direct'`;
-    const externalEvents = `FROM events e JOIN threads t ON t.id = e.thread_id WHERE ${externalThreads}`;
-    const events = <Kind extends "usage" | "user.received" | "run.finished">(kind: Kind, since: number) => {
-      const query = this.q(`SELECT e.thread_id, e.at, e.event ${externalEvents}
-        AND e.event LIKE '{"type":"${kind}"%' AND e.at >= ? AND e.at <= ? ORDER BY e.thread_id, e.seq`);
-      return (function* () {
-        const rows = query.iterate(since, now) as Iterable<{ thread_id: string; at: number; event: string }>;
-        for (const { thread_id, at, event } of rows) {
-          yield { threadId: thread_id, at, event: JSON.parse(event) as Extract<ThreadEvent, { type: Kind }> };
-        }
-      })();
-    };
-    return {
-      threads: this.q(`SELECT t.id, t.engine_id AS driverId FROM threads t WHERE ${externalThreads}`)
-        .all() as Array<{ id: string; driverId: string }>,
-      runs: (this.q(`SELECT r.id, r.thread_id, r.model_id, r.started_at, t.engine_id
-        FROM runs r JOIN threads t ON t.id = r.thread_id WHERE ${externalThreads} AND r.started_at <= ?`)
-        .all(now) as Array<{ id: string; thread_id: string; model_id: string; started_at: number; engine_id: string }>)
-        .map(({ id, thread_id, model_id, started_at, engine_id }) => ({
-          id, threadId: thread_id, driverId: engine_id, modelId: model_id === engine_id ? null : model_id, startedAt: started_at,
-        })),
-      usage: events("usage", Number.MIN_SAFE_INTEGER),
-      received: events("user.received", Number.MIN_SAFE_INTEGER),
-      finished: events("run.finished", failureSince),
-    };
-  }
-
-  // Bruk (ACP / Pi): tokens, sessions and API-equivalent value of the external agents. A fork
-  // copies its source's events with the source's run IDs, so only events whose run belongs to the
-  // same thread count. Each usage event holds the thread's running total; older events without the
-  // agent's own split count as the difference to the previous event of the thread, also one before
-  // the period, with the model taken from the run and the cache split left unknown.
-  externalUsage(range: ExternalUsageRange, now = Date.now()): ExternalUsageReport {
-    const dayAt = dayLookup();
-    const today = dayOf(now);
-    const first = range === "all" ? "" : range === "today" ? today : minusDays(today, range === "30d" ? 29 : 6);
-    const inRange = (at: number) => dayAt(at) >= first;
-    const external = `JOIN threads t ON t.id = e.thread_id WHERE t.engine_id IS NOT NULL AND t.engine_id != 'direct'`;
-    const runs = new Map<string, { threadId: string; engine: string; modelId: string | null; startedAt: number }>();
-    for (const row of this.q(`SELECT r.id, r.thread_id, r.model_id, r.started_at, t.engine_id FROM runs r JOIN threads t ON t.id = r.thread_id
-      WHERE t.engine_id IS NOT NULL AND t.engine_id != 'direct'`).all() as Array<{ id: string; thread_id: string; model_id: string; started_at: number; engine_id: string }>) {
-      // A run without a chosen model records the driver's id instead.
-      runs.set(row.id, { threadId: row.thread_id, engine: row.engine_id, modelId: row.model_id === row.engine_id ? null : row.model_id, startedAt: row.started_at });
-    }
-    interface Acc { totals: ExternalUsageTotals; sessions: Set<string>; messages: Set<string>; kinds: Set<string>; priced: number }
-    const acc = (): Acc => ({
-      totals: {
-        totalTokens: 0, uncachedInputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, sessions: 0, turns: 0, messages: 0,
-        apiEquivalentUsd: null, pricedTokenShare: 1, unpricedTokens: 0, reportedCostUsd: null, reportedCostKind: null,
-      },
-      sessions: new Set(), messages: new Set(), kinds: new Set(), priced: 0,
-    });
-    const summary = acc();
-    const drivers = new Map<string, Acc>();
-    const models = new Map<string, Acc>();
-    const groups = (engine: string, model: string | null) => [summary,
-      drivers.get(engine) ?? drivers.set(engine, acc()).get(engine)!,
-      models.get(model ?? "") ?? models.set(model ?? "", acc()).get(model ?? "")!];
-
-    for (const run of runs.values()) {
-      if (!inRange(run.startedAt)) continue;
-      for (const group of groups(run.engine, run.modelId)) {
-        group.totals.turns += 1;
-        group.sessions.add(run.threadId);
-      }
-    }
-
-    let thread = "";
-    let previous: Usage = emptyUsage();
-    const rows = this.q(`SELECT e.thread_id, e.at, e.event FROM events e ${external} AND e.event LIKE '{"type":"usage"%' ORDER BY e.thread_id, e.seq`)
-      .all() as Array<{ thread_id: string; at: number; event: string }>;
-    for (const row of rows) {
-      if (row.thread_id !== thread) {
-        thread = row.thread_id;
-        previous = emptyUsage();
-      }
-      const event = JSON.parse(row.event) as Extract<ThreadEvent, { type: "usage" }>;
-      const usage = event.usage;
-      const before = previous;
-      previous = usage;
-      const run = runs.get(event.runId);
-      if (!run || run.threadId !== row.thread_id || !inRange(row.at)) continue;
-      const step: DriverUsageDelta = event.delta ?? (() => {
-        const input = Math.max(0, usage.inputTokens - before.inputTokens);
-        const cached = Math.max(0, usage.cachedInputTokens - before.cachedInputTokens);
-        const cost = usage.costUsd === null ? null : Math.max(0, usage.costUsd - (before.costUsd ?? 0));
-        return {
-          // Pi counted its cache inside inputTokens; ACP adapters did not say.
-          modelId: null, uncachedInputTokens: run.engine === "pi" ? Math.max(0, input - cached) : input,
-          outputTokens: Math.max(0, usage.outputTokens - before.outputTokens), cacheReadTokens: cached, cacheWriteTokens: null,
-          reportedCostUsd: cost, ...(cost !== null && run.engine === "pi" && { reportedCostKind: "cli-estimate" as const }),
-        };
-      })();
-      const modelId = step.modelId ?? run.modelId;
-      const tokens = step.uncachedInputTokens + step.outputTokens + (step.cacheReadTokens ?? 0) + (step.cacheWriteTokens ?? 0);
-      const price = apiEquivalent({ ...step, modelId });
-      for (const group of groups(run.engine, modelId)) {
-        const totals = group.totals;
-        totals.totalTokens += tokens;
-        totals.uncachedInputTokens += step.uncachedInputTokens;
-        totals.outputTokens += step.outputTokens;
-        totals.cacheReadTokens += step.cacheReadTokens ?? 0;
-        totals.cacheWriteTokens += step.cacheWriteTokens ?? 0;
-        totals.unpricedTokens += price.unpricedTokens;
-        group.priced += price.pricedTokens;
-        if (price.pricedTokens) totals.apiEquivalentUsd = (totals.apiEquivalentUsd ?? 0) + price.usd;
-        if (step.reportedCostUsd !== null) {
-          totals.reportedCostUsd = (totals.reportedCostUsd ?? 0) + step.reportedCostUsd;
-          if (step.reportedCostKind) group.kinds.add(step.reportedCostKind);
-        }
-        group.sessions.add(row.thread_id);
-      }
-    }
-
-    const received = this.q(`SELECT e.thread_id, e.at, e.event FROM events e ${external} AND e.event LIKE '{"type":"user.received"%'`)
-      .all() as Array<{ thread_id: string; at: number; event: string }>;
-    for (const row of received) {
-      if (!inRange(row.at)) continue;
-      const event = JSON.parse(row.event) as Extract<ThreadEvent, { type: "user.received" }>;
-      const run = runs.get(event.runId);
-      if (!run || run.threadId !== row.thread_id) continue;
-      for (const group of groups(run.engine, run.modelId)) {
-        group.messages.add(event.messageId);
-        group.sessions.add(row.thread_id);
-      }
-    }
-
-    const finish = (group: Acc): ExternalUsageTotals => {
-      const { totals } = group;
-      const counted = group.priced + totals.unpricedTokens;
-      return {
-        ...totals, sessions: group.sessions.size, messages: group.messages.size,
-        pricedTokenShare: counted ? group.priced / counted : 1,
-        reportedCostKind: group.kinds.size > 1 ? "mixed" : (group.kinds.values().next().value as ExternalUsageTotals["reportedCostKind"]) ?? null,
-      };
-    };
-    const list = (map: Map<string, Acc>): ExternalUsageGroup[] => [...map]
-      .map(([key, group]) => ({ key, name: key, ...finish(group) }))
-      .sort((a, b) => b.totalTokens - a.totalTokens || b.turns - a.turns || a.key.localeCompare(b.key));
-    return { range, pricingVersion: PRICING_VERSION, summary: finish(summary), byDriver: list(drivers), byModel: list(models) };
-  }
-
   // Cost is only known where a price was set, so threads without one are left out, not counted as 0.
   private totalCost(): number | null {
     let total: number | null = null;

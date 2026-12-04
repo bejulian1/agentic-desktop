@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { startHarness, tempDir, until } from "./helpers.ts";
 
@@ -36,7 +37,8 @@ test("worktree handoff preserves the session, staged and unstaged changes, and r
   await h.api("POST", url + "/stop");
   await until(() => !h.app.store.thread(thread.id)?.running, "stopped");
   for (const name of ["-invalid", "bad..branch", "@{-1}"]) await assert.rejects(handoff(name), /400/);
-  h.app.store.updateThread(thread.id, { externalSessionId: "fixture-session" });
+  using db = new DatabaseSync(path.join(h.app.config.dataDir, "agentic-desktop.db"));
+  db.prepare("UPDATE threads SET external_session_id = ? WHERE id = ?").run("fixture-session", thread.id);
   const history = await h.events(thread.id);
   writeFileSync(file, "staged edit\n");
   git(repo, "add", ".");
