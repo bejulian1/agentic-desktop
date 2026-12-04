@@ -9,6 +9,7 @@ import { diffScopeLabel, formatDiffReview, openReviewEditor, reviewDraft, sendin
 import { gridFor } from "../state/grid";
 import { setStudioAgentOpen, setStudioMobileView, studioOpen } from "../state/studio";
 import { openMiniEditor, preloadMiniEditor } from "../ui/MiniEditorHooks";
+import { FileTypeIcon } from "../ui/FileTypeIcon";
 import { IconChevronDown, IconPencil, IconReload } from "../ui/icons";
 import { selectedTurn, setSelectedTurn } from "../state/panel";
 import { revertTurn } from "../state/project-actions";
@@ -106,6 +107,7 @@ function FileDiff(props: {
           onClick={() => setExpanded(!expanded())}
         >
           <span class="diff-chevron" classList={{ open: expanded() }} aria-hidden="true"><IconChevronDown size={13} /></span>
+          <FileTypeIcon name={props.file.path} size={14} />
           <span class="diff-path" title={props.file.oldPath ? `${props.file.oldPath} → ${props.file.path}` : undefined}>
             {props.file.oldPath ? `${props.file.oldPath} → ${props.file.path}` : props.file.path}
           </span>

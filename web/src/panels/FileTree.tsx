@@ -2,7 +2,8 @@ import { t } from "../lib/i18n";
 import { For, Show } from "solid-js";
 import type { ChangedFile, FileEntry } from "../../../shared/protocol";
 import { FileChangeCounts } from "../ui/FileChangeCounts";
-import { IconChevron, IconFile, IconFolder } from "../ui/icons";
+import { FileTypeIcon } from "../ui/FileTypeIcon";
+import { IconChevron, IconFolder } from "../ui/icons";
 
 export function FileTreeEntry(props: {
   entry: FileEntry;
@@ -29,7 +30,7 @@ export function FileTreeEntry(props: {
         onClick={() => (dir() ? props.toggle(props.entry.path) : props.open(props.entry))}
       >
         <span class="fold-chevron" classList={{ open: open(), hidden: !dir() }}><IconChevron size={11} /></span>
-        {dir() ? <IconFolder size={14} /> : <IconFile size={14} />}
+        {dir() ? <IconFolder size={14} /> : <FileTypeIcon name={props.entry.name} size={14} />}
         <span class="tree-name">{props.entry.name}</span>
         <Show when={props.changes.get(props.entry.path)}>{(change) => <FileChangeCounts file={change()} />}</Show>
         <Show when={props.working === props.entry.path}><span class="file-working-dot" title={t("Modellens siste filverktøy")} /></Show>

@@ -4813,7 +4813,6 @@
   "Vis køen eller legg en melding etter den aktive turen": "查看队列或在当前轮次后添加消息",
   "Vis konfigurerte hurtigtaster": "查看已配置的快捷键",
   "Vis lokale Git-grener og arbeidstrær for prosjektet": "查看项目的本地 Git 分支和工作树",
-  "Vis matte": "渲染数学公式",
   "Vis MCP-serverne og statusen deres": "显示 MCP 服务器及其状态",
   "Vis mindre": "收起",
   "Vis minner fra": "显示记忆的范围",
@@ -5202,5 +5201,10 @@
   "Spør før endringer, kommandoer og nettleseren.": "在修改、命令和使用浏览器前询问。",
   "Endrer filer selv. Spør før kommandoer.": "自动编辑文件，运行命令前询问。",
   "Tillater kommandoer og endringer uten å spørre.": "无需询问即可运行命令和修改。",
-  "Lager en plan først og endrer ingenting ennå.": "先制定计划，暂不做任何修改。"
+  "Lager en plan først og endrer ingenting ennå.": "先制定计划，暂不做任何修改。",
+  "Åpne en flate": "打开界面",
+  "Mermaid-diagram": "Mermaid 图表",
+  "Vis som": "显示为",
+  "Diagrammet kunne ikke tegnes. Koden vises i stedet.": "无法绘制图表，改为显示代码。",
+  "Vis matematikk (LaTeX)": "渲染数学公式 (LaTeX)"
 }

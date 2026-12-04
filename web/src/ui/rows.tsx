@@ -11,6 +11,7 @@ import { observeWhile, visibleSignal, whileVisible } from "../lib/visible";
 import { motionOff } from "./Motion";
 import { MarkdownStream, renderStatic } from "../markdown/stream";
 import { disposeArtifactBoxes } from "../markdown/artifact-card";
+import { mathSwitch, mayHoldMath } from "../markdown/options";
 import { githubReference, userGitHubLink } from "../state/github";
 import { app, report } from "../state/app";
 import { formatElapsed, useClock } from "../state/clock";
@@ -391,6 +392,15 @@ function TextBody(props: { row: TextRow }) {
   onCleanup(() => disposeArtifactBoxes(root));
   if (row.done) renderStatic(root, row.text);
   else liveText(row, root);
+  // Innstillinger → Utseende → Vis matematikk: a finished answer with a formula in it follows the
+  // switch at once, also one that streamed in. Answers without one, and one still arriving (its
+  // next blocks follow the switch by themselves), are left alone.
+  createEffect(on(mathSwitch, () => {
+    if (!row.done || !mayHoldMath(row.text)) return;
+    disposeArtifactBoxes(root);
+    root.replaceChildren();
+    renderStatic(root, row.text);
+  }, { defer: true }));
   return root;
 }
 

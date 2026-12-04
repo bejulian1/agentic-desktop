@@ -4813,7 +4813,6 @@
   "Vis køen eller legg en melding etter den aktive turen": "De wachtrij tonen of een bericht achter de actieve beurt zetten",
   "Vis konfigurerte hurtigtaster": "Geconfigureerde sneltoetsen tonen",
   "Vis lokale Git-grener og arbeidstrær for prosjektet": "Lokale Git-branches en worktrees van het project tonen",
-  "Vis matte": "Wiskunde weergeven",
   "Vis MCP-serverne og statusen deres": "De MCP-servers en hun status tonen",
   "Vis mindre": "Minder tonen",
   "Vis minner fra": "Herinneringen tonen van",
@@ -5202,5 +5201,10 @@
   "Spør før endringer, kommandoer og nettleseren.": "Vraagt vóór wijzigingen, opdrachten en browsergebruik.",
   "Endrer filer selv. Spør før kommandoer.": "Wijzigt bestanden zelf. Vraagt vóór opdrachten.",
   "Tillater kommandoer og endringer uten å spørre.": "Staat opdrachten en wijzigingen toe zonder te vragen.",
-  "Lager en plan først og endrer ingenting ennå.": "Maakt eerst een plan en wijzigt nog niets."
+  "Lager en plan først og endrer ingenting ennå.": "Maakt eerst een plan en wijzigt nog niets.",
+  "Åpne en flate": "Een oppervlak openen",
+  "Mermaid-diagram": "Mermaid-diagram",
+  "Vis som": "Weergeven als",
+  "Diagrammet kunne ikke tegnes. Koden vises i stedet.": "Het diagram kon niet worden getekend. De code wordt in plaats daarvan getoond.",
+  "Vis matematikk (LaTeX)": "Wiskunde weergeven (LaTeX)"
 }

@@ -37,6 +37,8 @@ import "./styles/runde15.css"; // round 15 (SPEC 31): the artifact box and panel
 import "./styles/workspace-look.css"; // v1.4.0: T3-like workspace, two-line Kode rows, Arbeidsflate
 import "./styles/sidebar-navigation.css";
 import "./styles/api-taste.css";
+import "./styles/sidebar-calm.css"; // v1.6: a calmer, flatter sidebar
+import "./styles/markdown-extras.css"; // v1.6: file-type icons and Mermaid diagrams
 import "./styles/stream-craft.css"; // exploration runs, the status strip, thinking that folds itself, file jumps and queue actions
 
 // The token is in the fragment so it never reaches a log. It leaves the address bar at once.

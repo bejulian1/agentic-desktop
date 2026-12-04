@@ -4813,7 +4813,6 @@
   "Vis køen eller legg en melding etter den aktive turen": "Show the queue or add a message after the active turn",
   "Vis konfigurerte hurtigtaster": "Show configured keyboard shortcuts",
   "Vis lokale Git-grener og arbeidstrær for prosjektet": "Show local Git branches and worktrees for the project",
-  "Vis matte": "Render math",
   "Vis MCP-serverne og statusen deres": "Show MCP servers and their status",
   "Vis mindre": "Show less",
   "Vis minner fra": "Show memories from",
@@ -5202,5 +5201,10 @@
   "Spør før endringer, kommandoer og nettleseren.": "Asks before edits, commands and browser use.",
   "Endrer filer selv. Spør før kommandoer.": "Edits files on its own. Asks before commands.",
   "Tillater kommandoer og endringer uten å spørre.": "Allows commands and edits without prompts.",
-  "Lager en plan først og endrer ingenting ennå.": "Makes a plan first and changes nothing yet."
+  "Lager en plan først og endrer ingenting ennå.": "Makes a plan first and changes nothing yet.",
+  "Åpne en flate": "Open a surface",
+  "Mermaid-diagram": "Mermaid diagram",
+  "Vis som": "Show as",
+  "Diagrammet kunne ikke tegnes. Koden vises i stedet.": "The diagram could not be drawn. Showing the code instead.",
+  "Vis matematikk (LaTeX)": "Render math (LaTeX)"
 }

@@ -131,7 +131,7 @@ export function InterfaceControls() {
         <Segmented<ChatWidth> label={t("Bredde på samtalen")} value={app.settings.chatWidth ?? "comfortable"} options={WIDTHS()} onChange={(v) => (v === "comfortable" ? reset("chatWidth") : save({ chatWidth: v }))} />
       </Row>
       <Toggle
-        label={t("Vis matte")}
+        label={t("Vis matematikk (LaTeX)")}
         text={t("Viser formler skrevet med LaTeX, som $x^2$, som formler i svarene. Av: formlene vises som teksten de er skrevet som.")}
         checked={app.settings.renderMath !== false}
         onChange={(v) => (v ? reset("renderMath") : save({ renderMath: false }))}

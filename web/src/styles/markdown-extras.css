@@ -1,0 +1,32 @@
+/* v1.6: file-type icons and Mermaid diagrams in answers. Tokens only, so all 34 themes follow. */
+
+/* File-type icons (ui/file-types.ts). Each glyph carries its kind's colour for light and dark
+   themes; mixed with the theme's own text colour it keeps 3:1 against every surface it stands on
+   (checked in web/test/file-type-icons-enhet.test.ts). The share is FILE_ICON_SHARE. */
+.file-type-icon { flex: none; color: color-mix(in srgb, var(--ft-light, var(--text-3)) 72%, var(--text)); }
+:root[data-theme="dark"] .file-type-icon { color: color-mix(in srgb, var(--ft-dark, var(--text-3)) 72%, var(--text)); }
+.file-type-icon text { font-family: var(--font-sans); }
+.md-code-head > .file-type-icon { margin-right: 6px; }
+.md-code-head > .file-type-icon + .md-lang { margin-right: auto; }
+/* The icon takes the place of the small mark in front of the language. */
+.md-code-head > .file-type-icon + .md-lang:not(.md-lang-text):not(:empty)::before { display: none; }
+.diff-file-toggle > .file-type-icon { margin-inline: 1px 0; }
+
+/* Mermaid: the diagram in the block, with «Diagram | Kode» in the head. While Mermaid loads the
+   head says so; on a syntax error it says the code is shown instead, and the code is shown. */
+.md-mermaid-diagram { display: flex; justify-content: center; overflow-x: auto; padding: var(--space-4) var(--space-3); background: var(--surface); }
+.md-mermaid-diagram:empty { display: none; }
+.md-mermaid-diagram > svg { display: block; max-width: 100%; height: auto; }
+.md-mermaid[data-view="diagram"][data-state="ready"] > pre { display: none; }
+.md-mermaid[data-view="code"] > .md-mermaid-diagram { display: none; }
+.md-mermaid-status { min-width: 0; margin-left: var(--space-2); margin-right: auto; overflow: hidden; color: var(--text-3); white-space: nowrap; text-overflow: ellipsis; }
+.md-mermaid-status > span { display: none; }
+.md-mermaid[data-state="loading"] .md-mermaid-loading,
+.md-mermaid[data-state="error"] .md-mermaid-failed { display: inline; }
+.md-mermaid .md-lang { margin-right: 0; }
+.md-mermaid-switch { display: inline-flex; gap: 2px; margin-right: var(--space-1); padding: 0; }
+.md-mermaid-switch > button { height: 22px; padding: 0 8px; border-radius: var(--radius-sm); color: var(--text-2); font-size: var(--text-xs); }
+.md-mermaid-switch > button:hover { background: var(--hover); color: var(--text); }
+.md-mermaid-switch > button[aria-pressed="true"] { background: var(--active); color: var(--text); }
+.md-mermaid[data-state="error"] .md-mermaid-switch > button[data-view="diagram"] { opacity: 0.5; cursor: default; }
+.md-mermaid-switch > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }

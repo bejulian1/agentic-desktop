@@ -4813,7 +4813,6 @@
   "Vis køen eller legg en melding etter den aktive turen": "キューを表示、または現在のターンの後にメッセージを追加",
   "Vis konfigurerte hurtigtaster": "設定済みのキーボードショートカットを表示",
   "Vis lokale Git-grener og arbeidstrær for prosjektet": "プロジェクトのローカル Git ブランチと作業ツリーを表示",
-  "Vis matte": "数式を表示",
   "Vis MCP-serverne og statusen deres": "MCP サーバーとその状態を表示",
   "Vis mindre": "折りたたむ",
   "Vis minner fra": "表示するメモリの範囲",
@@ -5202,5 +5201,10 @@
   "Spør før endringer, kommandoer og nettleseren.": "変更、コマンド、ブラウザーの使用前に確認します。",
   "Endrer filer selv. Spør før kommandoer.": "ファイルは自動で編集し、コマンドの前に確認します。",
   "Tillater kommandoer og endringer uten å spørre.": "確認なしでコマンドと変更を許可します。",
-  "Lager en plan først og endrer ingenting ennå.": "まず計画を立て、まだ何も変更しません。"
+  "Lager en plan først og endrer ingenting ennå.": "まず計画を立て、まだ何も変更しません。",
+  "Åpne en flate": "サーフェスを開く",
+  "Mermaid-diagram": "Mermaid 図",
+  "Vis som": "表示形式",
+  "Diagrammet kunne ikke tegnes. Koden vises i stedet.": "図を描画できませんでした。代わりにコードを表示しています。",
+  "Vis matematikk (LaTeX)": "数式を表示 (LaTeX)"
 }

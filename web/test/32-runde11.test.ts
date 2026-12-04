@@ -184,7 +184,8 @@ flow("sidepanelet: startside med verktøy som tilpasser seg bredden, uten tom si
   await page.locator(".right-panel").getByRole("button", { name: "Åpne verktøy", exact: true }).click();
   await home.waitFor();
 
-  // With a project: one, two or three fields after the width, the keys go first, and nothing is cut.
+  // With a project: v1.6 «Åpne en flate» is one centred column at every width, each row with its
+  // single key, and nothing is cut.
   await openProject(h);
   await home.waitFor();
   const layout = async (width: number) => {
@@ -204,12 +205,12 @@ flow("sidepanelet: startside med verktøy som tilpasser seg bredden, uten tom si
     });
   };
   const narrow = await layout(290);
-  assert.equal(narrow.columns, 1, "ett felt i et smalt panel");
-  assert.ok(narrow.keys > 0, "tastene står når det er plass");
+  assert.equal(narrow.columns, 1, "én kolonne i et smalt panel");
+  assert.ok(narrow.keys >= 6, "tastene står også i et smalt panel");
   const mid = await layout(420);
-  assert.equal(mid.columns, 2, "to felt");
+  assert.equal(mid.columns, 1, "én kolonne");
   const wide = await layout(760);
-  assert.equal(wide.columns, 3, "tre felt i et bredt panel");
+  assert.equal(wide.columns, 1, "én sentrert kolonne i et bredt panel");
   assert.ok(wide.keys >= 6, "tastene står i et bredt panel");
   for (const [name, l] of [["290", narrow], ["420", mid], ["760", wide]] as const) {
     assert.deepEqual(l.cut, [], `${name}: ingen navn kuttes`);

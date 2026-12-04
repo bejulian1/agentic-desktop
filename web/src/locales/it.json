@@ -4813,7 +4813,6 @@
   "Vis køen eller legg en melding etter den aktive turen": "Mostra la coda o metti un messaggio dopo il turno attivo",
   "Vis konfigurerte hurtigtaster": "Mostra le scorciatoie configurate",
   "Vis lokale Git-grener og arbeidstrær for prosjektet": "Mostra i branch Git locali e i worktree del progetto",
-  "Vis matte": "Mostra matematica",
   "Vis MCP-serverne og statusen deres": "Mostra i server MCP e il loro stato",
   "Vis mindre": "Mostra meno",
   "Vis minner fra": "Mostra i ricordi di",
@@ -5202,5 +5201,10 @@
   "Spør før endringer, kommandoer og nettleseren.": "Chiede prima di modifiche, comandi e uso del browser.",
   "Endrer filer selv. Spør før kommandoer.": "Modifica i file da solo. Chiede prima dei comandi.",
   "Tillater kommandoer og endringer uten å spørre.": "Consente comandi e modifiche senza chiedere.",
-  "Lager en plan først og endrer ingenting ennå.": "Prima crea un piano e non modifica ancora nulla."
+  "Lager en plan først og endrer ingenting ennå.": "Prima crea un piano e non modifica ancora nulla.",
+  "Åpne en flate": "Apri una superficie",
+  "Mermaid-diagram": "Diagramma Mermaid",
+  "Vis som": "Mostra come",
+  "Diagrammet kunne ikke tegnes. Koden vises i stedet.": "Impossibile disegnare il diagramma. Viene mostrato il codice.",
+  "Vis matematikk (LaTeX)": "Mostra matematica (LaTeX)"
 }

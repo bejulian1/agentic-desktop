@@ -20,9 +20,42 @@
 .panel-retained-tool { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .panel-retained-tool > * { flex: 1; height: 100%; }
 .panel-retained-tool[hidden] { display: none; }
-.panel-new-sessions { display: flex; gap: 8px; margin-bottom: 20px; flex-wrap: wrap; }
-.panel-new-sessions button { flex: 1; justify-content: center; gap: 7px; min-height: 33px; white-space: nowrap; }
 .terminal-new { flex: none; min-height: 25px; margin-left: 5px; padding: 0 8px; border: 1px solid var(--border); border-radius: 5px; font-size: var(--text-xs); color: var(--text-2); white-space: nowrap; }
 .terminal-new:hover { color: var(--text); background: var(--hover); }
 .terminal-new:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .stack-tabs .terminal-new { min-height: 23px; padding-inline: 6px; font-size: 11px; }
+
+/* v1.6 – «Åpne en flate»: the start page as one calm, centred column. Each row is an icon, a name
+   and the single key that opens it; only the row under the pointer gets a tint. Rows with little
+   to show where the user is now are muted, and a row that cannot open (Sidechat with no thread)
+   is dimmed. Tokens only, so all 34 themes follow. */
+.panel-home { container: panel-home / inline-size; display: flex; flex-direction: column; min-height: 100%; padding: var(--space-6) var(--space-4); }
+.surface-home { width: 100%; max-width: 360px; margin: auto; }
+.surface-title { margin: 0 0 var(--space-4); color: var(--text); font-size: var(--text-lg, 15px); font-weight: var(--weight-medium, 500); text-align: center; }
+.panel-tools { display: flex; flex-direction: column; gap: 2px; }
+.panel-tool { display: block; width: 100%; min-width: 0; padding: 0; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text); text-align: left; transition: background-color var(--dur-1) var(--ease-out); }
+.panel-tool:hover:not([aria-disabled="true"]) { background: var(--hover); }
+.panel-tool:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.panel-tool-inner { display: flex; align-items: center; gap: 12px; min-height: 36px; padding: 4px var(--space-2) 4px 10px; }
+.panel-tool-inner > .icon { flex: none; color: var(--text-2); }
+.panel-tool-name { flex: 1 1 auto; min-width: 0; font-size: var(--text-md); line-height: 1.25; overflow-wrap: anywhere; }
+.surface-key { flex: none; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 22px; height: 22px; padding: 0 6px; border: 0; border-radius: 5px; background: var(--surface-2); box-shadow: none; color: var(--text-2); font: 500 var(--text-xs) / 1 var(--font-sans); }
+.panel-tool[data-quiet] :is(.panel-tool-name, .panel-tool-inner > .icon, .surface-key) { color: var(--text-3); }
+.panel-tool[data-quiet] .surface-key { background: transparent; box-shadow: inset 0 0 0 1px var(--border); }
+.panel-tool[aria-disabled="true"] { cursor: default; }
+.panel-tool[aria-disabled="true"] .panel-tool-inner { opacity: 0.5; }
+
+/* New sessions and suggestions: quiet rows under the list, in the same column. */
+.panel-new-sessions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-1) var(--space-3); margin-top: var(--space-3); }
+.surface-action { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 var(--space-2); border-radius: var(--radius-md); color: var(--text-2); font-size: var(--text-sm); white-space: nowrap; }
+.surface-action:hover { background: var(--hover); color: var(--text); }
+.surface-action:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.surface-home > .surface-subtitle { margin: var(--space-5) 0 var(--space-2); padding-inline: 10px; color: var(--text-3); font-size: var(--text-xs); font-weight: var(--weight-medium, 500); text-transform: none; }
+.surface-home .panel-suggestions { display: flex; flex-direction: column; gap: 2px; }
+.surface-home .newtab-site { flex-direction: row; align-items: center; gap: 12px; min-height: 36px; padding: 4px var(--space-2) 4px 10px; border-radius: var(--radius-md); text-align: left; }
+.surface-home .newtab-site-icon { width: auto; height: auto; background: none; border-radius: 0; color: var(--text-2); }
+.surface-home .newtab-site-label { flex: 1 1 auto; min-width: 0; font-size: var(--text-md); }
+.surface-home .newtab-site-host { flex: none; max-width: 45%; }
+@container panel-home (max-width: 300px) { .panel-home { padding-inline: var(--space-2); } }
+@media (prefers-reduced-motion: reduce) { .panel-tool { transition: none; } }
+:root[data-motion="reduce"] .panel-tool { transition: none; }

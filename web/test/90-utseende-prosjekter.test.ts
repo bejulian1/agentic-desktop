@@ -77,7 +77,7 @@ flow("Utseende: tema som tre kort, orber på fargetemaene og grensesnittkontroll
   assert.equal((await h.api("GET", "/api/bootstrap")).settings.chatWidth, undefined);
 
   // Matte.
-  const math = page.getByRole("switch", { name: "Vis matte" });
+  const math = page.getByRole("switch", { name: "Vis matematikk (LaTeX)" });
   assert.equal(await math.isChecked(), true);
   await math.click();
   await waitFor(async () => (await h.api("GET", "/api/bootstrap")).settings.renderMath === false, "matte er av");

@@ -4813,7 +4813,6 @@
   "Vis køen eller legg en melding etter den aktive turen": "Vis køen, eller sæt en besked i kø efter den igangværende kørsel",
   "Vis konfigurerte hurtigtaster": "Vis konfigurerede tastaturgenveje",
   "Vis lokale Git-grener og arbeidstrær for prosjektet": "Vis projektets lokale Git-grene og arbejdstræer",
-  "Vis matte": "Vis matematik",
   "Vis MCP-serverne og statusen deres": "Vis MCP-serverne og deres status",
   "Vis mindre": "Vis mindre",
   "Vis minner fra": "Vis minder fra",
@@ -5202,5 +5201,10 @@
   "Spør før endringer, kommandoer og nettleseren.": "Spørger før ændringer, kommandoer og browseren.",
   "Endrer filer selv. Spør før kommandoer.": "Ændrer filer selv. Spørger før kommandoer.",
   "Tillater kommandoer og endringer uten å spørre.": "Tillader kommandoer og ændringer uden at spørge.",
-  "Lager en plan først og endrer ingenting ennå.": "Laver en plan først og ændrer intet endnu."
+  "Lager en plan først og endrer ingenting ennå.": "Laver en plan først og ændrer intet endnu.",
+  "Åpne en flate": "Åbn en flade",
+  "Mermaid-diagram": "Mermaid-diagram",
+  "Vis som": "Vis som",
+  "Diagrammet kunne ikke tegnes. Koden vises i stedet.": "Diagrammet kunne ikke tegnes. Koden vises i stedet.",
+  "Vis matematikk (LaTeX)": "Vis matematik (LaTeX)"
 }

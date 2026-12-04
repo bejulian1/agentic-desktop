@@ -4813,7 +4813,6 @@
   "Vis køen eller legg en melding etter den aktive turen": "Afficher la file d’attente ou placer un message après le tour actif",
   "Vis konfigurerte hurtigtaster": "Afficher les raccourcis clavier configurés",
   "Vis lokale Git-grener og arbeidstrær for prosjektet": "Afficher les branches Git locales et les arbres de travail du projet",
-  "Vis matte": "Afficher les formules",
   "Vis MCP-serverne og statusen deres": "Afficher les serveurs MCP et leur état",
   "Vis mindre": "Afficher moins",
   "Vis minner fra": "Afficher les souvenirs de",
@@ -5202,5 +5201,10 @@
   "Spør før endringer, kommandoer og nettleseren.": "Demande avant les modifications, les commandes et le navigateur.",
   "Endrer filer selv. Spør før kommandoer.": "Modifie les fichiers seul. Demande avant les commandes.",
   "Tillater kommandoer og endringer uten å spørre.": "Autorise commandes et modifications sans demander.",
-  "Lager en plan først og endrer ingenting ennå.": "Établit d’abord un plan et ne modifie rien pour l’instant."
+  "Lager en plan først og endrer ingenting ennå.": "Établit d’abord un plan et ne modifie rien pour l’instant.",
+  "Åpne en flate": "Ouvrir une surface",
+  "Mermaid-diagram": "Diagramme Mermaid",
+  "Vis som": "Afficher comme",
+  "Diagrammet kunne ikke tegnes. Koden vises i stedet.": "Impossible de dessiner le diagramme. Le code est affiché à la place.",
+  "Vis matematikk (LaTeX)": "Afficher les formules (LaTeX)"
 }
