@@ -195,6 +195,7 @@ const DEFAULT_SETTINGS: Settings = {
   theme: "system", defaultModelId: null, defaultPermissionMode: "ask", autoOpenAgentThreads: true,
   autoSettleAfterHours: null, autoSettleOnPrClose: false, snoozeWakeOnActivity: true,
   hideWorkingThreads: false, sidebarGroupBy: "project",
+  sidebarGroupByProject: false, sidebarSeparateWorking: true,
 };
 
 // Round 11b (SPEC 25.2): the two old Kode start choices become one. Any "cards" (Prosjektkort, or

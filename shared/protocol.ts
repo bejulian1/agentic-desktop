@@ -673,6 +673,8 @@ export interface Settings {
   snoozeWakeOnActivity?: boolean;
   hideWorkingThreads?: boolean;
   sidebarGroupBy?: "project" | "inbox";
+  sidebarGroupByProject?: boolean; // group inbox threads by project, default false
+  sidebarSeparateWorking?: boolean; // show running threads in their own section, default true
   sidebarCollapsed?: "rail" | "hidden"; // round 10 (SPEC 23.9): a hidden sidebar is a thin row of icons, or gone; default "rail"
   downloadDir?: string; // where the Browser panel saves downloads, an absolute path; unset is the default folder
   // Round 12 (SPEC 26.4): imported cookies. Left out means the default noted on each line.
@@ -1579,6 +1581,7 @@ export interface BrowserImported {
 // POST   /api/projects/:id/playtest/stop    PlaytestState
 //
 // POST   /api/model-context/location        { mode: "chat" | "code" } -> Settings; explicit IP lookup only
+// GET    /api/settings                      Settings
 // PATCH  /api/settings                      Partial<Settings>; modelContext deep-merges each mode
 // POST   /api/providers                     ProviderConfig fields + apiKey?
 // POST   /api/providers/local/detect        DetectedLocalProvider[]; fixed loopback defaults, no credentials
