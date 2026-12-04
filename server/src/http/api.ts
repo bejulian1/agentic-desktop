@@ -1205,6 +1205,7 @@ export class Api {
 
     // Settings, providers and models
 
+    this.route("GET", "/api/settings", () => store.settings());
     this.route("PATCH", "/api/settings", ({ body }) => {
       const patch = inboxSettings(body);
       for (const field of ["workspaceChosen", "showStartScreenOnLaunch"] as const) {
@@ -1708,7 +1709,7 @@ function inboxSettings(body: Record<string, unknown>): Partial<Settings> {
     }
     patch.autoSettleAfterHours = hours;
   }
-  for (const key of ["autoSettleOnPrClose", "snoozeWakeOnActivity", "hideWorkingThreads"] as const) {
+  for (const key of ["autoSettleOnPrClose", "snoozeWakeOnActivity", "hideWorkingThreads", "sidebarGroupByProject", "sidebarSeparateWorking"] as const) {
     const value = body[key];
     if (value === undefined) continue;
     if (typeof value !== "boolean") throw new HttpError(400, "Ugyldig verdi for innboksinnstilling.");

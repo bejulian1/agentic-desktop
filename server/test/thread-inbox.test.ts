@@ -3,7 +3,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { pullWatchVersion } from "../../shared/linked-pr.ts";
-import type { PullWatchStatus, Thread } from "../../shared/protocol.ts";
+import type { Bootstrap, PullWatchStatus, Settings, Thread } from "../../shared/protocol.ts";
 import { Store } from "../src/db.ts";
 import { GitHubError } from "../src/github.ts";
 import { ThreadInbox } from "../src/thread-inbox.ts";
@@ -190,6 +190,42 @@ test("activity clears snooze on messages, completion and requests for approval o
   await h.api("POST", `${threadUrl(chat)}/messages`, { text: "Behold utsettelsen" });
   await h.finished(chat.id, 2);
   assert.equal(h.app.store.thread(chat.id)?.snoozedUntil, untilWake);
+});
+
+test("sidebar settings default for legacy databases and persist partial PATCH updates", async (t) => {
+  const dataDir = tempDir(t);
+  new Store(dataDir).close();
+  {
+    using db = new DatabaseSync(path.join(dataDir, "agentic-desktop.db"));
+    db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('settings', ?)").run(JSON.stringify({ theme: "dark" }));
+  }
+
+  const sidebarSettings = ({ sidebarGroupByProject, sidebarSeparateWorking }: Settings) => ({ sidebarGroupByProject, sidebarSeparateWorking });
+  const defaults = { sidebarGroupByProject: false, sidebarSeparateWorking: true };
+  const updated = { sidebarGroupByProject: true, sidebarSeparateWorking: false };
+
+  await t.test("read defaults and update through the API", async (t) => {
+    const h = await startHarness(t, { dataDir });
+    const getSettings = () => h.api<Settings>("GET", "/api/settings");
+    const patchSettings = (patch: unknown) => h.api<Settings>("PATCH", "/api/settings", patch);
+
+    assert.deepEqual(sidebarSettings(await getSettings()), defaults);
+    assert.deepEqual(sidebarSettings((await h.api<Bootstrap>("GET", "/api/bootstrap")).settings), defaults);
+    assert.deepEqual(sidebarSettings(await patchSettings({ sidebarGroupByProject: true })), { ...defaults, sidebarGroupByProject: true });
+    assert.deepEqual(sidebarSettings(await patchSettings({ sidebarSeparateWorking: false })), updated);
+    await assert.rejects(patchSettings({ sidebarGroupByProject: "false" }), { status: 400 });
+    await assert.rejects(patchSettings({ sidebarGroupByProject: false, sidebarSeparateWorking: null }), { status: 400 });
+    assert.deepEqual(sidebarSettings(await getSettings()), updated);
+  });
+
+  const reopened = new Store(dataDir);
+  try {
+    const settings = reopened.settings();
+    assert.deepEqual(sidebarSettings(settings), updated);
+    assert.equal(settings.theme, "dark");
+  } finally {
+    reopened.close();
+  }
 });
 
 test("inbox settings and thread snooze/PR links validate and persist", async (t) => {
