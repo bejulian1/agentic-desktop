@@ -12,11 +12,11 @@ Prosjekteieren krediterer disse modellene for AI-assistanse i utviklingen:
 
 | Leverandør | Modell |
 |---|---|
-| Anthropic | Claude Opus 5.5 (koordinator for 1.0.0, 1.1.0 og flettingen av 1.5.0) og Claude Sonnet 5.5 |
+| Anthropic | Claude Opus 5.5 (koordinator for 1.0.0, 1.1.0 og flettingen av 1.5.0; hovedimplementering av T3-innboks, ekte merkevareikoner, 1-til-1 meldingsfelt, `Åpne en flate` og Mermaid i 1.6.0) og Claude Sonnet 5.5 |
 | OpenAI | GPT 6.1 Sol |
-| OpenAI | GPT 6.2 Sol og GPT 6.2 Astra |
-| Anthropic | Claude Fable 5.2 |
-| Google | Gemini 4 Neon (koordinator i Google Antigravity for 1.2.0–1.3.1) |
+| OpenAI | GPT 6.2 Sol (fjerning av ACP-server, to moduser, innstillings-API, reservemodeller, 6+utvidbar leverandørkatalog og 9 Git-tjenester i 1.6.0) og GPT 6.2 Astra |
+| Anthropic | Claude Fable 5.2 (blind designrevisjon og visuell QA) |
+| Google | Gemini 4 Neon (koordinator i Google Antigravity for 1.2.0–1.3.1 og 1.6.0) |
 
 ## Claude Code – Anthropic
 

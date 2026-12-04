@@ -4,19 +4,25 @@ En agentisk kodeapp for Linux som bruker språkmodeller med **dine egne API-nøk
 
 Samtaler, prosjekter og innstillinger lagres lokalt. Modellkall går til API-leverandøren du velger, eller til en lokal modell. Du trenger ingen Agentic Desktop-konto, og appen har ingen telemetri. En demo-modell følger med for å prøve grensesnitt og verktøy uten API-nøkkel.
 
-Agentic Desktop er åpen kildekode under [MIT-lisensen](LICENSE). Gjeldende utgave er **v1.5.0 (bygg 87)**.
+Agentic Desktop er åpen kildekode under [MIT-lisensen](LICENSE). Gjeldende utgave er **v1.6.0 (bygg 88)**. *(Vil du kjøre eksterne CLI-/ACP-agenter som Claude Code, Codex, Antigravity, Gemini CLI, OpenCode og Pi med egen innlogging? Se søsterrepoet [bejulian1/agentic-code](https://github.com/bejulian1/agentic-code).)*
 
 [English README](README.md) · [Last ned siste utgave](https://github.com/bejulian1/agentic-desktop/releases/latest) · [Versjonslogg](docs/PATCHLOG.md) · [Bidragsytere](CREDITS.md)
 
-| Kode og endringer | Chat-prosjekt | React-artifacts |
+| T3-innboks og Åpne en flate | Mermaid, LaTeX og filtype-ikoner | 2-kolonners modellvelger |
 |---|---|---|
-| [![Kode og diff](docs/bilder/kode.png)](docs/bilder/kode.png) | [![Chat-prosjekt](docs/bilder/chat-prosjekt.png)](docs/bilder/chat-prosjekt.png) | [![React-forhåndsvisning](docs/bilder/artifact-react.png)](docs/bilder/artifact-react.png) |
+| [![T3-innboks og Åpne en flate](docs/bilder/t3-innboks-flate.png)](docs/bilder/t3-innboks-flate.png) | [![Mermaid-flytskjema, filikon og KaTeX-matte](docs/bilder/flate-mermaid.png)](docs/bilder/flate-mermaid.png) | [![2-kolonners modellvelger med ekte logoer](docs/bilder/modellvelger-t3.png)](docs/bilder/modellvelger-t3.png) |
+| **55 ekte leverandør-SVG-er** | **Kompakt 4-ikoners Tillatelser** | **Kode og endringer** |
+| [![Leverandørkatalog med offisielle SVG-merker](docs/bilder/leverandorer-ikoner.png)](docs/bilder/leverandorer-ikoner.png) | [![Kompakt Tillatelser-popover og meldingsfelt](docs/bilder/tillatelser-t3.png)](docs/bilder/tillatelser-t3.png) | [![Kode og diff](docs/bilder/kode.png)](docs/bilder/kode.png) |
 
-*Klikk på et bilde for full størrelse.*
+*Klikk på et bilde for full størrelse. Alle bruker demo og midlertidige data.*
 
-![Lesestatus i Kode](docs/bilder/lesestatus.png)
+## Nytt i v1.6.0
 
-*Hovedbildene viser v0.21.0; detaljbildene viser v0.21.1/v0.22.0/v0.23.0/v0.24.0/v0.24.2/v0.26.0/v0.28.0. Alle bruker demo og midlertidige data.*
+- **Rendyrket Direkte API-app med to moduser (`Chat | Kode`).** Studio-fanen er slått inn i Kode og ACP-/Pi-kjøretiden er skilt ut til [bejulian1/agentic-code](https://github.com/bejulian1/agentic-code). Inkluderer reservemodeller per prosjekt og smart tittelregenerering.
+- **T3-innboks med `Arbeider` og `Ferdig`.** Samlet innboks på tvers av prosjekter med bunnforankrede seksjoner for aktive (`Arbeider`) og ferdigstilte (`Ferdig`) tråder, roligere venstremeny, og brytere for **Grupper tråder etter prosjekt** og **Flytt aktive tråder til «Arbeider»-seksjonen** under Utseende → Innboks og rydding.
+- **55 ekte leverandør-SVG-er + 7 Git-tjenestelogoer.** Lokalt bundlet uten nettverkskall (`@lobehub/icons-static-svg` og `simple-icons`), 6 primærleverandører + utvidbar katalog (70 leverandører) og 9 Git-tjenester.
+- **1-til-1 meldingsfelt, 2-kolonners modellvelger og 4-ikoners `Tillatelser`-popover.** Ren bunnlinje inne i boksen med binders, modell + tenkeinnsats, tillatelsesknapp, diktering og rund sendeknapp; favorittskinne med `Alt+1…8` i modellvelgeren.
+- **`Åpne en flate`, Mermaid-diagrammer, umiddelbar LaTeX-bryter og filtype-ikoner.** Midtstilt hurtigliste i sidepanelet (`S/O/F/D/T/B/C/M/P/A/L`), lazy-lastede Mermaid-diagrammer (`Diagram | Kode`), `Utseende → Vis matematikk (LaTeX)`, og kontrastkontrollerte filtype-ikoner i Filer, Diff og kodeblokker.
 
 ## Nytt i v1.5.0
 
