@@ -3,7 +3,7 @@
 // The model menu has the provider rail at the left and Tenkeinnsats at the right, and a started
 // Kode thread has one quiet line under the message field.
 import assert from "node:assert/strict";
-import { flow, send, threadItem } from "./harness.ts";
+import { flow, pane, send, threadItem } from "./harness.ts";
 
 flow("Innboks: én liste på tvers av prosjekter, Arbeider og Ferdig nederst, filter og innstillinger", async (h) => {
   const { page } = h;
@@ -11,7 +11,8 @@ flow("Innboks: én liste på tvers av prosjekter, Arbeider og Ferdig nederst, fi
   const first = await h.createThread(project.id);
   const second = await h.createThread(project.id);
   const sidebar = page.locator(".sidebar");
-  await page.locator(".topbar .mode-button", { hasText: "Kode" }).click();
+  await page.locator(".home-actions").getByRole("button", { name: "Velg prosjekt" }).click();
+  await page.getByRole("menuitem", { name: "Demo", exact: true }).click();
 
   // The calm head: search and the project filter, and no mode switch in the sidebar (it is in the top bar).
   await sidebar.getByTestId("sidebar-inbox-head").getByRole("searchbox", { name: "Søk i tråder" }).waitFor();
@@ -43,7 +44,7 @@ flow("Innboks: én liste på tvers av prosjekter, Arbeider og Ferdig nederst, fi
 
   // The filter: a place without threads empties the list and the dock; «Alle prosjekter» brings them back.
   await sidebar.getByTestId("sidebar-project-filter").click();
-  await page.locator(".sidebar-filter-menu").getByRole("menuitemradio", { name: "Denne datamaskinen" }).click();
+  await page.locator(".sidebar-filter-menu").getByRole("menuitemradio", { name: "Denne datamaskinen", exact: true }).click();
   await sidebar.getByTestId("sidebar-inbox-list").getByText("Ingen tråder her").waitFor();
   assert.equal(await sidebar.getByTestId("sidebar-dock").count(), 0);
   await sidebar.getByTestId("sidebar-project-filter").click();
@@ -52,6 +53,7 @@ flow("Innboks: én liste på tvers av prosjekter, Arbeider og Ferdig nederst, fi
 
   // A running thread moves to «Arbeider» with a live «Jobber» mark.
   await row.locator(".thread-text").click();
+  await pane(page, first.id).waitFor();
   await send(page, "Skriv et langt svar");
   const working = sidebar.getByTestId("sidebar-dock-working");
   await working.locator(`[data-thread-item="${first.id}"] [data-testid="thread-working"]`).getByText(/^Jobber \d+s$/).waitFor();
@@ -102,7 +104,8 @@ flow("Modellvelgeren: leverandørskinne, Alt+tall og Tenkeinnsats til høyre; li
   // In Kode, once the thread has started, one line under the field says where and which branch.
   const project = await h.createProject("Demo");
   const thread = await h.createThread(project.id);
-  await page.locator(".topbar .mode-button", { hasText: "Kode" }).click();
+  await page.locator(".home-actions").getByRole("button", { name: "Velg prosjekt" }).click();
+  await page.getByRole("menuitem", { name: "Demo", exact: true }).click();
   await threadItem(page, thread.id).locator(".thread-text").click();
   const strip = page.getByTestId("composer-strip");
   await strip.getByText("Gjeldende mappe").waitFor();

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { flow, waitFor } from "./harness.ts";
+import { flow, openProject, waitFor } from "./harness.ts";
 
 flow("prosjektvelgeren følger toppknappen og prosjektbrikken hver for seg, med søk, tastatur og smalt vindu", async (h) => {
   const { page } = h;
@@ -10,13 +10,13 @@ flow("prosjektvelgeren følger toppknappen og prosjektbrikken hver for seg, med 
     mkdirSync(folder);
     await h.api("POST", "/api/projects", { name: `Prosjekt ${String(index).padStart(2, "0")}`, path: folder });
   }
-  await page.locator(".sidebar .mode-button", { hasText: "Kode" }).click();
+  await openProject(h, "Startprosjekt");
   const top = page.getByTestId("topbar-project-picker");
   const chip = page.locator(".pane-inner.focused").getByTestId("project-picker");
   const popup = page.locator(".popover:has(> .project-picker)");
   const picker = page.getByTestId("project-picker-menu");
   const search = picker.getByRole("combobox", { name: "Søk i prosjekter" });
-  await top.getByText("Denne datamaskinen", { exact: true }).waitFor();
+  await top.getByText("Startprosjekt", { exact: true }).waitFor();
   const field = page.locator(".pane-inner.focused").getByLabel("Melding", { exact: true });
   await field.fill("Utkast fra aktiv rute");
   await top.focus();
@@ -50,8 +50,8 @@ flow("prosjektvelgeren følger toppknappen og prosjektbrikken hver for seg, med 
   await picker.waitFor({ state: "detached" });
   assert.equal(await top.evaluate((element) => element === document.activeElement), true, "valg av samme prosjekt gir fokus tilbake");
   assert.equal(await field.inputValue(), "Utkast fra aktiv rute");
-  await page.locator(".sidebar .mode-button", { hasText: "Chat" }).click();
-  await page.locator(".sidebar .mode-button", { hasText: "Kode" }).click();
+  await page.locator(".topbar-mode").getByRole("button", { name: "Studio", exact: true }).click();
+  await page.locator(".topbar-mode").getByRole("button", { name: "Chat & Kode", exact: true }).click();
   await waitFor(async () => await field.inputValue() === "Utkast fra aktiv rute", "samme prosjektvalg bevarer utkastet etter navigasjon");
 
   await chip.click();
@@ -94,6 +94,7 @@ flow("prosjektvelgeren følger toppknappen og prosjektbrikken hver for seg, med 
     return !!box && !!anchor && box.x >= 7 && box.x + box.width <= 893 && box.y >= anchor.y + anchor.height && box.y + box.height <= 553;
   }, "toppmenyen følger knappen og holder seg i vinduet");
   await page.setViewportSize({ width: 540, height: 600 });
+  await search.press("Escape");
   await picker.waitFor({ state: "detached" });
   await chip.click();
   await search.waitFor();
@@ -106,7 +107,7 @@ flow("prosjektvelgeren følger toppknappen og prosjektbrikken hver for seg, med 
 
 flow("toppens prosjektvelger lukkes ved ny aktiv rute og Innstillinger, og Nytt prosjekt bruker mappe- og tillitsflyten", async (h) => {
   const { page } = h;
-  await page.locator(".sidebar .mode-button", { hasText: "Kode" }).click();
+  await openProject(h, "Startprosjekt");
   const top = page.getByTestId("topbar-project-picker");
   const picker = page.getByTestId("project-picker-menu");
   await top.click();
@@ -165,7 +166,7 @@ flow("miljøknappen følger valgt prosjekt, viser ekte gren og åpner prosjektin
     await route.continue();
   });
   try {
-    await page.locator(".sidebar .mode-button", { hasText: "Kode" }).click();
+    await page.keyboard.press("Control+Shift+m");
     assert.equal(await page.getByTestId("project-environment-button").count(), 0, "ingen miljøknapp uten prosjekt");
     await page.locator(`.group[data-project="${a.name}"] .group-title`).first().click();
     const gear = page.locator(".pane-inner.focused").getByTestId("project-environment-button");

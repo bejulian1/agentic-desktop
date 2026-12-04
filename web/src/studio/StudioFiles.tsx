@@ -8,6 +8,7 @@ import { app, refreshProject } from "../state/app";
 import { fileRequest, noteRecentFile, registerOpenedFile } from "../state/nav";
 import { currentFileActivity, loadModel, peekModel, retainModel, type ThreadModel } from "../state/thread-model";
 import { FileTreeEntry } from "../panels/FileTree";
+import { FileTypeIcon } from "../ui/FileTypeIcon";
 import { FolderMissingBar } from "../ui/FolderMissingBar";
 import { confirmDialog } from "../ui/dialogs";
 import { IconClose, IconFile, IconFolder, IconPlus, IconSearch } from "../ui/icons";
@@ -773,7 +774,7 @@ function StudioFilesRoot(props: StudioFilesProps & { rootPath: string }) {
               <For each={found()} fallback={<p class="studio-tree-empty">{t("Ingen filer funnet")}</p>}>
                 {(entry) => (
                   <button type="button" class="studio-found-file" data-path={entry.path} onClick={() => { if (entry.path) void openFile(entry.path); }} title={entry.path}>
-                    <IconFile size={13} />
+                    <FileTypeIcon name={entry.path} size={15} />
                     <span>{entry.path}</span>
                   </button>
                 )}
@@ -844,7 +845,7 @@ function StudioFilesRoot(props: StudioFilesProps & { rootPath: string }) {
                       onKeyDown={(e) => onTabKeyDown(e, path)}
                       onClick={() => select(path)}
                     >
-                      <IconFile size={13} />
+                      <FileTypeIcon name={path} size={15} />
                       <span>{path.split("/").at(-1)}</span>
                       <Show when={dirty(file)}><span class="studio-dirty" aria-label={t("Ulagrede endringer")}>●</span></Show>
                     </button>

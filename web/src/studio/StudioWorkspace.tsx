@@ -1,7 +1,7 @@
 import { t } from "../lib/i18n";
 import { createEffect, createSignal, For, lazy, onCleanup, Show, Suspense, type Accessor, type JSX } from "solid-js";
-import { app, mode, setFolderPickerOpen, setMode, setProjectId, settingsOpen, sortedProjects } from "../state/app";
-import { studioOpen, setStudioOpen, studioTool, setStudioTool, studioAgentOpen, setStudioAgentOpen, studioMobileView, setStudioMobileView, type StudioTool } from "../state/studio";
+import { app, setFolderPickerOpen, setMode, setProjectId, settingsOpen, sortedProjects } from "../state/app";
+import { studioTool, setStudioTool, studioAgentOpen, setStudioAgentOpen, studioMobileView, setStudioMobileView, type StudioTool } from "../state/studio";
 import type { Project } from "../../../shared/protocol";
 import { IconAgent, IconClose, IconDiff, IconFolderOpen, IconGlobe, IconStudio, IconTerminal } from "../ui/icons";
 import { ProjectGlyph } from "../ui/ProjectGlyph";
@@ -22,7 +22,6 @@ export default function StudioWorkspace(props: { active: Accessor<boolean>; proj
   const visible = () => props.active() && !settingsOpen();
 
   createEffect(() => { if (props.active()) setVisited(true); });
-  createEffect(() => { if (mode() === "chat" && studioOpen()) setStudioOpen(false); });
   // Match RightPanel: if Playtest fails while Studio is active, open Terminal to show the output.
   createEffect(() => {
     const id = projectId();
@@ -61,10 +60,7 @@ export default function StudioWorkspace(props: { active: Accessor<boolean>; proj
         <header class="studio-toolbar">
           <div class="studio-identity">
             <IconStudio size={17} />
-            <strong>{t("Filer og editor")}</strong>
-            <Show when={props.project}>
-              <span class="studio-project-name" title={props.project?.path}>{props.project?.name}</span>
-            </Show>
+            <strong>{t("Studio")}</strong>
           </div>
           <div class="studio-toolbar-actions">
             <Show when={props.project}>
@@ -84,17 +80,16 @@ export default function StudioWorkspace(props: { active: Accessor<boolean>; proj
               <button type="button" class="studio-tool-button studio-agent-toggle" aria-label={t("Agent")} aria-pressed={studioAgentOpen()} onClick={() => setStudioAgentOpen(!studioAgentOpen())}>
                 <IconAgent size={14} /><span>{t("Agent")}</span>
               </button>
+              <button type="button" class="studio-tool-button" aria-label={t("Åpne prosjektmappe")} title={t("Åpne prosjektmappe")} onClick={() => setFolderPickerOpen(true)}>
+                <IconFolderOpen size={15} />
+              </button>
             </Show>
-            <button type="button" class="studio-tool-button" aria-label={t("Åpne prosjektmappe")} title={t("Åpne prosjektmappe")} onClick={() => setFolderPickerOpen(true)}>
-              <IconFolderOpen size={15} />
-            </button>
           </div>
         </header>
         <Show when={!props.project}>
           <section class="studio-landing" data-testid="studio-landing" aria-label={t("Velg prosjekt")}>
             <div class="studio-landing-mark"><IconStudio size={30} /></div>
-            <h1>{t("Prosjektet ditt, mens det blir til")}</h1>
-            <p>{t("Åpne filer i faner, rediger kode og jobb sammen med agenten på samme arbeidsflate. Nye filer og lagrede endringer dukker opp fortløpende.")}</p>
+            <h1>{t("Utforsk og rediger filer side om side med agenten")}</h1>
             <button type="button" class="btn primary" onClick={() => setFolderPickerOpen(true)}>
               <IconFolderOpen size={16} />{t("Åpne prosjektmappe")}
             </button>
@@ -187,7 +182,6 @@ export default function StudioWorkspace(props: { active: Accessor<boolean>; proj
           <header class="studio-agent-heading">
             <IconAgent size={14} />
             <span>{t("Kodeagent")}</span>
-            <small>{t("Samme samtale som i Kode")}</small>
           </header>
         </Show>
         {props.children}

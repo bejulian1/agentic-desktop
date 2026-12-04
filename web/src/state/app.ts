@@ -26,6 +26,7 @@ import type {
   Usage,
   KeyringStatus,
 } from "../../../shared/protocol";
+import { setStudioOpen } from "./studio";
 import { isDirectThread } from "./workspace-kind";
 import { ApiError, del, get, offlineMessage, patch, post } from "../lib/api";
 import { connection, on, startSocket } from "../lib/socket";
@@ -156,6 +157,7 @@ export function setMode(next: Mode): void {
     closeSkills();
     closeArtifacts();
     closeProfile();
+    if (next === "chat") setStudioOpen(false);
     setModeSignal(next);
   });
   savePrefs();

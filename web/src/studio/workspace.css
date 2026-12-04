@@ -67,16 +67,6 @@
   flex-shrink: 0;
 }
 
-.studio-project-name {
-  font-size: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-3);
-  padding-left: 10px;
-  border-left: 1px solid var(--border);
-}
-
 .studio-tool-button {
   display: inline-flex;
   gap: 6px;
@@ -143,17 +133,6 @@
   font-size: 12px;
   font-weight: 500;
   color: var(--text-2);
-}
-
-.studio-agent-heading small {
-  margin-left: auto;
-  font-size: 11px;
-  font-weight: 400;
-  color: var(--text-3);
-  max-width: 200px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 :where(.studio-active) > .studio-agent .pane-inner {
@@ -263,8 +242,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 18px;
+  justify-content: safe center;
+  gap: var(--space-4);
   padding: 40px 24px;
   min-height: 0;
   flex: 1;
@@ -282,21 +261,14 @@
 }
 
 .studio-landing h1 {
+  max-width: 26ch;
+  text-wrap: balance;
   font-size: clamp(22px, 3vw, 30px);
   font-weight: 550;
   letter-spacing: -0.5px;
   margin: 0;
   text-align: center;
   color: var(--text);
-}
-
-.studio-landing > p {
-  max-width: 500px;
-  color: var(--text-3);
-  text-align: center;
-  line-height: 1.6;
-  margin: 0;
-  font-size: 14px;
 }
 
 .studio-landing > .btn {
@@ -377,10 +349,6 @@
   .studio-toolbar-actions .studio-tool-button > span {
     display: none;
   }
-
-  .studio-project-name {
-    display: none;
-  }
 }
 
 @container (max-width: 820px) {
@@ -451,7 +419,7 @@
 }
 
 @container (max-width: 510px) {
-  .studio-identity {
+  .studio-has-project .studio-identity {
     display: none;
   }
 
@@ -467,4 +435,60 @@
   .studio-dock {
     height: 240px;
   }
+}
+
+/* The workspace switch starts after navigation in every sidebar and toolbar layout. */
+.app > .topbar .topbar-mid {
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.app > .topbar[data-layout] .topbar-mode {
+  display: flex;
+  white-space: nowrap;
+}
+
+@media (min-width: 521px) {
+  .app:not(.sidebar-open) > .topbar[data-layout] {
+    grid-template-columns: max-content minmax(0, 1fr) max-content;
+  }
+}
+
+@media (max-width: 680px) {
+  .topbar .topbar-mode .mode-label {
+    display: inline;
+  }
+
+  .topbar-mode .mode-button > .icon {
+    display: none;
+  }
+}
+
+.pane-empty.home-chat {
+  justify-content: safe center;
+  padding-block: var(--space-5);
+}
+
+.home-chat .home-column {
+  max-width: min(100%, 36rem);
+  align-items: center;
+  text-align: center;
+}
+
+.home-chat .home-recent {
+  text-align: start;
+}
+
+.home-chat .examples {
+  gap: var(--space-1);
+}
+
+.home-chat .example {
+  border-color: transparent;
+  background: transparent;
+}
+
+.home-chat .example:hover,
+.home-chat .example:focus-visible {
+  background: var(--hover);
 }

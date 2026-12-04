@@ -92,6 +92,7 @@ export function App() {
   createEffect(() => { if (skillsOpen()) setSkillsVisited(true); });
   onCleanup(wireRepoGroups());
   const away = () => !!githubRoom() || !!room() || profileOpen() || skillsOpen();
+  const studioActive = () => studioOpen() && !away();
   const chatProjectPage = createMemo(() => mode() === "chat" ? app.chatProjects[chatProjectPageId() ?? ""] : undefined);
   createEffect(() => {
     const id = chatProjectPageId();
@@ -188,7 +189,7 @@ export function App() {
     const over = open && ((artifact ? artifactBig() : panelFull()) || narrow());
     const key = scope();
     const panes = !away() && !chatProjectPage() && key ? gridFor(key).count() : 1;
-    const studio = studioOpen() && mode() === "code" && !away();
+    const studio = studioActive();
     const root = document.documentElement.style;
     root.setProperty("--toasts-panel", open && !over ? `${artifact ? artifactWidth() : panelWidth()}px` : "0px");
     root.setProperty("--toasts-down", over ? "124px" : studio ? "50px" : panes > 1 ? "40px" : "0px");
@@ -248,7 +249,7 @@ export function App() {
         <OfflineBanner />
         {/* The panes stay mounted under the Artifacts room, so drafts and scroll survive a visit. */}
         <div class="main-panes" hidden={away() || !!chatProjectPage()}>
-          <StudioWorkspace active={() => studioOpen() && mode() === "code" && !away()} project={currentProject()} threadId={threadId}>
+          <StudioWorkspace active={studioActive} project={mode() === "code" ? currentProject() : undefined} threadId={threadId}>
           {/* Kode without a project is a grid of its own, Denne datamaskinen (round 9). */}
           <Show when={scope()} keyed>
             {(key) => <GridView grid={gridFor(key)} projectId={projectOfScope(key)} code={key !== "chat"} />}

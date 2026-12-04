@@ -1,34 +1,40 @@
-import { t } from "../lib/i18n";
-// Chat and Kode, the most important choice in the app, as icon and word. They sit at the top of
-// the sidebar, and in the top bar when the sidebar is closed or the window is narrow; in a very
-// narrow window only the icons are left (styles.css).
-import { currentProject, mode, refreshProject, setMode } from "../state/app";
+import { batch } from "solid-js";
 import type { Mode } from "../../../shared/protocol";
-import { IconChat, IconCode } from "./icons";
+import { t } from "../lib/i18n";
+import { currentProject, mode, refreshProject, setMode } from "../state/app";
 import { studioOpen, setStudioOpen } from "../state/studio";
+import { IconChat, IconStudio } from "./icons";
 
-// Kode opens the project that was open last. Before any project is chosen, Kode shows the latest
-// project folders as cards to pick from (SPEC 20), so nothing is picked here.
+// Menu and rail actions can still navigate to an existing chat or coding scope.
 export function enterMode(next: Mode): void {
-  setMode(next);
+  batch(() => {
+    setStudioOpen(false);
+    setMode(next);
+  });
+}
+
+function enterStudio(): void {
+  batch(() => {
+    setMode(mode()); // Leave any open room without replacing the conversation.
+    setStudioOpen(true);
+  });
+  const project = currentProject();
+  if (mode() === "code" && project) void refreshProject(project.id);
 }
 
 export function toggleCodeWorkspace(): void {
-  if (mode() !== "code") return;
-  const open = !studioOpen();
-  setStudioOpen(open);
-  const project = currentProject();
-  if (open && project) void refreshProject(project.id);
+  if (studioOpen()) enterMode(mode());
+  else enterStudio();
 }
 
 export function ModeSwitch(props: { class?: string }) {
   return (
-    <div class={`mode-switch ${props.class ?? ""}`} role="group" aria-label={t("Modus")}>
-      <button type="button" class="mode-button" aria-label={t("Chat")} title={t("Chat: samtale uten prosjekt")} data-keys="view.mode" aria-pressed={mode() === "chat"} onClick={() => enterMode("chat")}>
-        <IconChat size={15} /><span class="mode-label">{t("Chat")}</span>
+    <div class={`mode-switch ${props.class ?? ""}`} role="group" aria-label={t("Arbeidsflate")}>
+      <button type="button" class="mode-button" aria-label={t("Chat & Kode")} title={t("Chat & Kode")} aria-pressed={!studioOpen()} onClick={() => enterMode(mode())}>
+        <IconChat size={15} /><span class="mode-label">{t("Chat & Kode")}</span>
       </button>
-      <button type="button" class="mode-button" aria-label={t("Kode")} title={t("Kode: jobb i en prosjektmappe")} data-keys="view.mode" aria-pressed={mode() === "code"} onClick={() => enterMode("code")}>
-        <IconCode size={15} /><span class="mode-label">{t("Kode")}</span>
+      <button type="button" class="mode-button" aria-label={t("Studio")} title={t("Studio")} aria-pressed={studioOpen()} onClick={enterStudio}>
+        <IconStudio size={15} /><span class="mode-label">{t("Studio")}</span>
       </button>
     </div>
   );

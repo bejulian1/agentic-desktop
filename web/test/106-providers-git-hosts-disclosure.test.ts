@@ -162,6 +162,7 @@ const closeSettings = async (page: Page) => {
 // done; animations that run for ever, such as a spinner, are not waited for.
 async function look(page: Page, theme: (typeof THEMES)[number]): Promise<void> {
   await page.emulateMedia({ colorScheme: theme });
+  await page.waitForFunction((tone) => document.documentElement.dataset.theme === tone, theme);
   await page.evaluate(() => Promise.all(document.getAnimations()
     .filter((animation) => animation instanceof CSSTransition)
     .map((animation) => animation.finished.catch(() => undefined))));

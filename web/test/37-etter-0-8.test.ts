@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { flow, openProject } from "./harness.ts";
 
-flow("toppfeltet: ☰ står i hjørnet over ikonraden, og startsiden sier Kode › Denne datamaskinen", async (h) => {
+flow("toppfeltet: ☰ står i hjørnet over ikonraden, og en tom tråd har bare arbeidsflatevelgeren", async (h) => {
   const { page } = h;
-  await page.getByRole("button", { name: "Kode", exact: true }).first().click();
+  await page.keyboard.press("Control+Shift+m");
   await page.getByLabel("Vis eller skjul sidefanen").first().click();
   const rail = page.getByTestId("sidebar-rail");
   await rail.waitFor();
@@ -12,9 +12,9 @@ flow("toppfeltet: ☰ står i hjørnet over ikonraden, og startsiden sier Kode �
   const railBox = (await rail.boundingBox())!;
   const railMiddle = railBox.x + railBox.width / 2;
   assert.ok(Math.abs(menu.x + menu.width / 2 - railMiddle) < 2, "☰ is centred above the row of icons");
-  const crumb = page.getByTestId("topbar-crumb");
-  await crumb.getByText("Kode", { exact: true }).waitFor();
-  await crumb.getByRole("button", { name: /Denne datamaskinen/ }).click();
+  assert.equal(await page.getByTestId("topbar-crumb").count(), 0);
+  await page.locator(".topbar-mode").getByRole("button", { name: "Chat & Kode", pressed: true }).waitFor();
+  await page.getByTestId("project-picker").click();
   await page.getByPlaceholder("Søk på navn eller sti").waitFor();
 });
 

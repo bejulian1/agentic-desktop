@@ -1,5 +1,6 @@
 import { language, plural, t } from "../lib/i18n.ts";
-import {setModsOpen} from '../state/ui-mods';
+import { ContextMenu, type MenuAnchor } from "./ContextMenu";
+import { studioOpen } from "../state/studio";
 import {useTokenTooltip} from "./TokenTooltip";
 // The start page of an empty pane. Chat: a greeting and example cards. Kode, with or without a
 // project (round 11b, SPEC 25.2), shows one of three starts chosen in Innstillinger → Kode:
@@ -8,18 +9,18 @@ import {useTokenTooltip} from "./TokenTooltip";
 //   Prosjektboks: the question, and one box with recent projects (or the project's threads),
 //                 the local environment, and a row for GitHub at the bottom
 // The project name in the question opens the project picker. The statistics only fetch when shown.
-import { createEffect, createMemo, createResource, For, Match, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, For, Match, Show, Switch } from "solid-js";
 import type { GitHubProject, GitHubStatus, HomeStats, Project, Thread } from "../../../shared/protocol";
 import { get } from "../lib/api";
 import { showPanel } from "../state/panel";
 import { formatTokens } from "../lib/format";
-import { app, modelFor, setFolderPickerOpen, setSettingsOpen, sortedProjects } from "../state/app";
+import { app, modelFor, report, setFolderPickerOpen, setSettingsOpen, sortedProjects } from "../state/app";
 import { homeStats, loadHomeStats, runsFinished } from "../state/home";
-import { chatProjectFor, openThread } from "../state/navigate";
+import { chatProjectFor, newThreadIn, openThread } from "../state/navigate";
 import { groupByProjectId } from "../state/repo-groups";
 import { startTemporaryChat, trackTemporary } from "./ChatTools";
 import { chooseProject, openProjectPicker, shortPath } from "./Composer";
-import { IconPalette, IconChat, IconCode, IconChevron, IconClock, IconLaptop, IconMark, IconSpark } from "./icons";
+import { IconFolderOpen, IconChat, IconCode, IconChevron, IconClock, IconLaptop, IconMark, IconSpark } from "./icons";
 import { IconFolderPlus } from "./nav-icons";
 import { ProjectGlyph } from "./ProjectGlyph";
 import { shortTime } from "./rows";
@@ -142,7 +143,7 @@ const RECENT = 3;
 function RecentChats(props: { exclude: string }) {
   const recent = createMemo(() =>
     Object.values(app.threads)
-      .filter((t): t is Thread => !!t && !t.projectId && !t.archived && !t.temporary && t.id !== props.exclude && t.title !== "Ny tråd")
+      .filter((t): t is Thread => !!t && !t.archived && !t.temporary && t.id !== props.exclude && t.title !== "Ny tråd")
       .sort((a, b) => b.updatedAt - a.updatedAt)
       .slice(0, RECENT),
   );
@@ -167,6 +168,7 @@ function RecentChats(props: { exclude: string }) {
 export function Home(props: { projectId: string | null; code?: boolean; paneKey: string; onPick: (text: string) => void }) {
   const project = () => (props.projectId ? app.projects[props.projectId] : undefined);
   const name = () => app.settings.profileName?.trim().split(/\s+/)[0];
+  const [projectAnchor, setProjectAnchor] = createSignal<MenuAnchor | null>(null);
   const demo = () => modelFor(null)?.providerId === "mock";
   // paneKey is the thread's id once the pane has one.
   const temporary = () => app.threads[props.paneKey]?.temporary === true;
@@ -179,6 +181,7 @@ export function Home(props: { projectId: string | null; code?: boolean; paneKey:
     <Show when={!project() && !props.code} fallback={<CodeHome project={project()} paneKey={props.paneKey} onPick={props.onPick} />}>
       <div class="pane-empty home-chat" data-testid="pane-empty">
         <div class="home-column">
+          <span class="home-mark"><IconMark size={44} /></span>
           <Show
             when={!temporary()}
             fallback={
@@ -208,7 +211,21 @@ export function Home(props: { projectId: string | null; code?: boolean; paneKey:
           </div>
           <Show when={!temporary()}>
             <RecentChats exclude={props.paneKey} />
-            <div class="home-actions"><button class="btn btn-small btn-quiet" onClick={()=>setModsOpen(true)}><IconPalette size={14}/>{" "}{t("Tema og bakgrunn")}</button>
+            <div class="home-actions">
+              <button type="button" class="btn btn-small" aria-haspopup="menu" aria-expanded={!!projectAnchor()}
+                onClick={(e) => setProjectAnchor({ x: 0, y: 0, rect: e.currentTarget.getBoundingClientRect(), alignLeft: true })}>
+                <IconFolderOpen size={15} />{t("Velg prosjekt")}
+              </button>
+              <Show when={projectAnchor()}>{(anchor) => (
+                <ContextMenu anchor={anchor()} label={t("Velg prosjekt")} returnFocus onClose={() => setProjectAnchor(null)} entries={[
+                  ...sortedProjects().map((project) => ({
+                    label: project.name, title: project.path, disabled: project.folderMissing,
+                    icon: () => <ProjectGlyph project={project} size={15} />,
+                    run: () => newThreadIn(project.id).catch(report),
+                  })),
+                  { label: t("Åpne prosjektmappe"), icon: IconFolderOpen, run: () => setFolderPickerOpen(true) },
+                ]} />
+              )}</Show>
               <button type="button" class="btn btn-small" title={t("En chat som ikke lagres i historikken, og som slettes når du lukker den")} onClick={() => void startTemporaryChat()}>
                 <IconClock size={14} />{t("Midlertidig chat")}
               </button>
@@ -242,6 +259,11 @@ function CodeHome(props: { project?: Project; paneKey: string; onPick: (text: st
               : part)}
           </Show>
         </h2>
+        <Show when={!studioOpen()}>
+          <button type="button" class="btn btn-small" onClick={() => void newThreadIn(null)}>
+            <IconChat size={15} />{t("Ny chat uten prosjekt")}
+          </button>
+        </Show>
       </div>
       <Switch>
         <Match when={choice() === "tokens"}><TokenHistory /></Match>

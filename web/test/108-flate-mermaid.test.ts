@@ -9,7 +9,8 @@ import { flow, openPanel, send, toolShown, waitFor } from "./harness.ts";
 
 flow("Åpne en flate: én rolig kolonne, en tast per rad, og tasten åpner flaten", async (h) => {
   const { page } = h;
-  await page.locator(".mode-button:visible", { hasText: "Kode" }).first().click();
+  // Open the legacy projectless coding scope, where the side panel is available.
+  await page.keyboard.press("Control+Shift+m");
   await openPanel(page);
   const home = page.getByTestId("panel-home");
   await home.getByRole("heading", { name: "Åpne en flate" }).waitFor();

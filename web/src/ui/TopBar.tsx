@@ -3,15 +3,6 @@ import { language, t } from "../lib/i18n";
 import {setModsOpen} from "../state/ui-mods";
 import {IconPalette} from "./icons";
 import {studioOpen} from "../state/studio";
-// The top of the window. Left: the menu, the sidebar button, and back and forward, small and
-// quiet, in the column they belong to: past the row of icons when the sidebar is that row, and with
-// no sidebar button then, since the row has its own (SPEC 24.1). Middle: Chat and Kode, only when the
-// sidebar is out of sight, and the focused thread's name. Right, in a fixed order so nothing jumps:
-// in Kode the project's name, Stopp alt only while something runs, Playtest and the changes chip;
-// then the pane buttons (Del til høyre, Del nedover, and Lukk ruten only with more than one pane
-// where the panes have no head of their own); then the panel buttons in the style chosen in
-// Innstillinger → Utseende (SPEC 24.2), and last an empty place for the window controls of the
-// Electron version, which takes no width in a browser.
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import type { ReasoningEffort } from "../../../shared/protocol";
 import { formatCost, formatTokens } from "../lib/format";
@@ -33,15 +24,15 @@ import { artifactPanel } from "../state/artifact-panel";
 import { room } from "../state/artifacts";
 import { displayKeys, keysFor } from "../state/shortcuts";
 import {
-  IconArchive, IconBack, IconBranch, IconChat, IconChevron, IconChevronDown, IconClose, IconCode, IconLaptop, IconDetach, IconDots, IconDownload, IconForward, IconKeyboard, IconPanel, IconPanelAdd,
-  IconPin, IconPlay, IconReload, IconSearch, IconSidebar, IconSplitDown, IconSplitRight, IconStop, IconStudio, IconTerminal, IconVsCode,
+  IconArchive, IconBack, IconBranch, IconChevronDown, IconClose, IconDetach, IconDots, IconDownload, IconForward, IconKeyboard, IconPanel, IconPanelAdd,
+  IconPin, IconPlay, IconReload, IconSearch, IconSidebar, IconSplitDown, IconSplitRight, IconStop, IconTerminal, IconVsCode,
 } from "./icons";
 import { MainMenu } from "./MenuBar";
 import { WindowControls } from "./WindowControls";
 import { ProjectPicker } from "./Composer";
 import { useProjectPicker } from "../state/project-picker";
 import { skillsOpen } from "../state/skills-workspace";
-import { ModeSwitch, toggleCodeWorkspace } from "./ModeSwitch";
+import { ModeSwitch } from "./ModeSwitch";
 import { PinnedSummary } from "./PinnedSummary";
 import { ThreadDetailsButton } from "./ThreadDetails";
 import { TerminalDrawerButton } from "./TerminalDrawer";
@@ -71,7 +62,7 @@ function ThreadTitle() {
   const [editWidth, setEditWidth] = createSignal(240);
   let editRevision = 0;
   let editThreadId: string | null = null;
-  const thread = createMemo(() => (room() || profileOpen() || skillsOpen() ? undefined : focusedThread()));
+  const thread = createMemo(() => (away() || studioLanding() ? undefined : focusedThread()));
   const model = createMemo(() => (thread() ? peekModel(thread()!.id) : undefined));
   let input!: HTMLInputElement;
   let trigger: HTMLButtonElement | undefined;
@@ -192,6 +183,7 @@ const narrowWindow = matchMedia("(max-width: 860px)");
 const [narrow, setNarrow] = createSignal(narrowWindow.matches);
 narrowWindow.addEventListener("change", () => setNarrow(narrowWindow.matches));
 
+const studioLanding = () => studioOpen() && (mode() !== "code" || !currentProject());
 const away = () => !!githubRoom() || !!room() || profileOpen() || skillsOpen() || (mode() === "chat" && !!chatProjectPageId());
 const grid = () => {
   const key = scope();
@@ -447,15 +439,6 @@ function PanelButtons() {
   );
 }
 
-function CodeWorkspaceToggle() {
-  return <Show when={mode() === "code" && !away()}>
-    <button type="button" class="icon-button" data-testid="code-workspace-toggle" title={t("Filer og editor")}
-      aria-label={t("Filer og editor")} aria-pressed={studioOpen()} onClick={toggleCodeWorkspace}>
-      <IconStudio />
-    </button>
-  </Show>;
-}
-
 export function TopBar(props: { sidebarToggleRef: (button: HTMLButtonElement) => void }) {
   const project = currentProject;
   const running = createMemo(() => {
@@ -485,13 +468,13 @@ export function TopBar(props: { sidebarToggleRef: (button: HTMLButtonElement) =>
         {/* v1.4.0: while the sidebar is open in a wide window, its search, notifications and ⋯ stand
             here, at the right of this column, above the sidebar (Sidebar.tsx renders them in). */}
         <div class="topbar-sidebar-tools" ref={setSidebarToolsSlot} />
-        <Show when={!sidebarOpen() && !narrow()}><StartCrumb /></Show>
       </div>
       <div class="topbar-mid">
-        {/* With the sidebar open the left column is only as wide as the sidebar, so the crumb stands
-            where the main area starts instead, with room for the project's whole name. */}
-        <Show when={sidebarOpen() || narrow()}><StartCrumb /></Show>
         <ModeSwitch class="topbar-mode" />
+        <Show when={!away() && !studioLanding() && (!untitled(focusedThread()) || (mode() === "code" && currentProject()))}>
+          <span class="topbar-divider" aria-hidden="true" />
+        </Show>
+        <StartCrumb />
         <Show when={skillsOpen()}><span class="topbar-title-button" data-testid="topbar-workspace-title">{t("Skills")}</span></Show>
         <ThreadCrumb />
         <ThreadTitle />
@@ -534,7 +517,6 @@ export function TopBar(props: { sidebarToggleRef: (button: HTMLButtonElement) =>
           <ThreadDetailsButton />
           <TerminalDrawerButton />
         </div>
-        <CodeWorkspaceToggle />
         <PanelButtons />
         {/* The window controls of the Electron version (minimise, maximise, close), right of the panel
             buttons. Empty and without width in a browser (WindowControls.tsx). */}
@@ -557,7 +539,6 @@ function MinimalRight() {
         <span class="topbar-divider" aria-hidden="true" />
       </Show>
       <Show when={!narrow()}><ThreadDetailsButton /><TerminalDrawerButton /></Show>
-      <CodeWorkspaceToggle />
       <Show when={narrow()}><MoreMenu /></Show>
       <Show when={code()}><PanelToggle /></Show>
       <WindowControls />
@@ -568,18 +549,18 @@ function MinimalRight() {
 // v1.4.0: before a named thread's title, where it is: the project's icon and name, Denne
 // datamaskinen, or Chat (with its Chat project), then a slash. As in T3 Code: Prosjekt / Tråd.
 function ThreadCrumb() {
-  const thread = createMemo(() => (away() ? undefined : focusedThread()));
+  const thread = createMemo(() => (away() || studioLanding() ? undefined : focusedThread()));
   const named = () => !!thread() && !untitled(thread());
   const project = () => (thread()?.projectId ? app.projects[thread()!.projectId!] : undefined);
   const chatProject = () => (thread()?.chatProjectId ? app.chatProjects[thread()!.chatProjectId!] : undefined);
   const code = () => thread()?.mode === "code";
   const info = createMemo(() => modelProvider(thread()?.modelId));
   return (
-    <Show when={named()}>
+    <Show when={named() && (code() || chatProject())}>
       <span class="topbar-thread-crumb" data-testid="topbar-thread-crumb" title={project()?.path}>
         <Show
           when={code()}
-          fallback={<Show when={chatProject()} fallback={<><IconChat size={14} /><span class="crumb-name">{t("Chat")}</span></>}>{(p) => <><ChatProjectGlyph project={p()} size={14} /><span class="crumb-name">{p().name}</span></>}</Show>}
+          fallback={<Show when={chatProject()}>{(p) => <><ChatProjectGlyph project={p()} size={14} /><span class="crumb-name">{p().name}</span></>}</Show>}
         >
           <Show when={project()} fallback={<><IconMonitor size={14} /><span class="crumb-name">{t("Denne datamaskinen")}</span></>}>
             {(p) => <><ProjectGlyph project={p()} fallbackProjectId={groupByProjectId().get(p().id)?.mainProjectId ?? undefined} size={14} /><span class="crumb-name">{p().name}</span>
@@ -600,55 +581,42 @@ function ThreadCrumb() {
   );
 }
 
-// On a start page, where the thread has no name yet, the left of the top bar says where you are:
-// Kode › the project (or Denne datamaskinen), and a click on the project opens the project picker
-// beside this trigger, for the focused pane. In Chat it is just Chat. With a named thread the name
-// in the middle says it.
+// An empty project pane keeps its project picker beside the workspace switch.
 function StartCrumb() {
-  const show = () => !away() && untitled(focusedThread());
+  const project = () => !away() && mode() === "code" && untitled(focusedThread()) ? currentProject() : undefined;
   const paneKey = () => focusedThreadId() ?? grid()?.focused() ?? null;
-  const project = () => (mode() === "code" ? currentProject() : undefined);
   const picker = useProjectPicker(paneKey, "topbar");
   let trigger: HTMLButtonElement | undefined;
-  createEffect(() => { if (!show()) picker.close(); });
+  createEffect(() => { if (!project()) picker.close(); });
   return (
-    <Show when={show()}>
+    <Show when={project()}>{(current) => (
       <nav class="topbar-crumb" aria-label={t("Hvor du er")} data-testid="topbar-crumb">
-        <span class="crumb-mode">
-          <Show when={mode() === "code"} fallback={<><IconChat size={14} />{t("Chat")}</>}>
-            <IconCode size={14} />{t("Kode")}
-          </Show>
-        </span>
-        <Show when={mode() === "code"}>
-          <span class="crumb-sep" aria-hidden="true"><IconChevron size={11} /></span>
-          <Popover
-            class="crumb-project-anchor"
-            fixed portal below returnFocus
-            open={picker.open()}
-            onClose={picker.close}
-            trigger={<button
+        <Popover
+          class="crumb-project-anchor"
+          fixed portal below returnFocus
+          open={picker.open()}
+          onClose={picker.close}
+          trigger={<button
             type="button"
             class="crumb-project"
             data-testid="topbar-project-picker"
             ref={trigger}
             aria-haspopup="dialog"
             aria-expanded={picker.open()}
-            title={project() ? t("{path}: bytt prosjekt", { path: project()!.path }) : t("Velg prosjekt")}
+            title={t("{path}: bytt prosjekt", { path: current().path })}
             onPointerDown={(event) => { if (picker.open()) event.preventDefault(); }}
             onClick={(event) => { const closing = picker.open(); picker.toggle(); if (closing) event.currentTarget.focus({ preventScroll: true }); }}
             onKeyDown={(event) => { if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); picker.show(); } }}
           >
-            <Show when={project()} fallback={<><IconLaptop size={13} /><span>{t("Denne datamaskinen")}</span></>}>
-              {(p) => <><ProjectGlyph project={p()} fallbackProjectId={groupByProjectId().get(p().id)?.mainProjectId ?? undefined} size={13} /><span>{p().name}</span></>}
-            </Show>
+            <ProjectGlyph project={current()} fallbackProjectId={groupByProjectId().get(current().id)?.mainProjectId ?? undefined} size={14} />
+            <span>{current().name}</span>
             <IconChevronDown size={11} />
           </button>}
-          >
-            <ProjectPicker current={project()?.id ?? null} paneKey={paneKey()!} onDone={picker.close} onCancel={() => { picker.close(); trigger?.focus({ preventScroll: true }); }} />
-          </Popover>
-        </Show>
+        >
+          <ProjectPicker current={current().id} paneKey={paneKey()!} onDone={picker.close} onCancel={() => { picker.close(); trigger?.focus({ preventScroll: true }); }} />
+        </Popover>
       </nav>
-    </Show>
+    )}</Show>
   );
 }
 

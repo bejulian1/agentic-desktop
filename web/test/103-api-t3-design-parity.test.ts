@@ -154,22 +154,15 @@ test("Direkte API Kode: the mode switch and the three views, Trenger deg, quick 
     assert.deepEqual(await inboxSections(inbox), [["Trenger deg", [waiting.id, unread.id].sort()], ["Nylig", [done.id]]]);
     assert.equal(await inbox.locator(".inbox-label").first().locator(".sidebar-count").textContent(), "2");
 
-    // Chat | Kode and the three views are two switches of one shape, at one pair of edges.
-    const modeSwitch = sidebar.locator(".sidebar-mode");
-    assert.deepEqual(await modeSwitch.locator(".mode-label").allTextContents(), ["Chat", "Kode"]);
-    assert.deepEqual(await modeSwitch.getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-pressed"))), ["false", "true"]);
+    const modeSwitch = page.locator(".topbar-mode");
+    assert.deepEqual(await modeSwitch.locator(".mode-label").allTextContents(), ["Chat & Kode", "Studio"]);
+    assert.deepEqual(await modeSwitch.getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-pressed"))), ["true", "false"]);
     await page.mouse.move(900, 500);
-    const modeBox = await box(modeSwitch);
     const switchBox = await box(views);
-    assert.deepEqual([modeBox.left, modeBox.right, modeBox.height], [switchBox.left, switchBox.right, switchBox.height]);
     assert.ok(inside(switchBox, await box(sidebar)));
-    const shape = (locator: Locator) => locator.evaluate((element) => { const style = getComputedStyle(element); return [style.borderRadius, style.borderTopWidth, style.backgroundColor, style.padding]; });
-    assert.deepEqual(await shape(modeSwitch), await shape(views));
-    // The chosen view fades in over 150 ms; after that it is drawn as the chosen mode is.
-    await waitFor(async () => JSON.stringify(await shape(view("inbox"))) === JSON.stringify(await shape(modeSwitch.locator('[aria-pressed="true"]'))), "the chosen mode and the chosen view are drawn alike", 3000);
     const viewBoxes = await boxes(views.getByRole("button"));
     assert.ok(same(viewBoxes.map((item) => item.top)), "the three views share one row");
-    for (const item of [...viewBoxes, ...await boxes(modeSwitch.getByRole("button"))]) assert.ok(item.left >= switchBox.left && item.right <= switchBox.right, "every button is inside its switch");
+    for (const item of viewBoxes) assert.ok(item.left >= switchBox.left && item.right <= switchBox.right, "every view is inside its switch");
     assert.deepEqual(await views.locator(".sidebar-view-label").allTextContents(), ["Innboks", "Tråder", "Prosjekter"]);
     for (const label of await views.locator(".sidebar-view-label").all()) assert.ok(!await cut(label), `«${await label.textContent()}» is not cut`);
 
@@ -371,7 +364,7 @@ test("Direkte API Kode: the mode switch and the three views, Trenger deg, quick 
     await page.setViewportSize({ width: 760, height: 720 });
     const topMode = page.locator(".topbar-mode");
     await topMode.waitFor();
-    assert.deepEqual(await topMode.getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label"))), ["Chat", "Kode"]);
+    assert.deepEqual(await topMode.getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label"))), ["Chat & Kode", "Studio"]);
     assert.equal(await crumbName.textContent(), worktree.name);
     assert.ok((await box(crumbName)).width > 40, "the project keeps a readable label");
     assert.ok((await box(title)).width >= 60, "the thread keeps a readable label");
@@ -634,7 +627,7 @@ test("Direkte API Chat: the same three views, inbox rows in title, mark and age 
     const views = sidebar.getByTestId("sidebar-views");
     const view = (id: "inbox" | "threads" | "projects") => views.locator(`[data-sidebar-view="${id}"]`);
     const pressed = () => views.getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-pressed")));
-    assert.deepEqual(await sidebar.locator(".sidebar-mode").getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-pressed"))), ["true", "false"]);
+    assert.deepEqual(await page.locator(".topbar-mode").getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-pressed"))), ["true", "false"]);
     assert.deepEqual(await pressed(), ["false", "false", "true"]);
     for (const testId of ["api-nav-usage", "api-nav-providers"]) await sidebar.getByTestId(testId).waitFor();
 
@@ -695,20 +688,12 @@ test("Direkte API Chat: the same three views, inbox rows in title, mark and age 
     await h.api("PATCH", `/api/threads/${fresh.id}`, { snoozedUntil: null });
     await threadItem(page, fresh.id).waitFor();
 
-    // The top bar of a chat: Chat, a slash, the provider's mark, the title.
+    // A projectless chat needs only its thread title after the workspace switch.
     await threadItem(page, fresh.id).locator(".thread-text").focus();
     await page.keyboard.press("Enter");
     await pane(page, fresh.id).waitFor();
-    const crumb = page.getByTestId("topbar-thread-crumb");
-    assert.equal(await crumb.locator(".crumb-name").textContent(), "Chat");
-    assert.equal(await crumb.locator(".topbar-api-provider svg.provider-glyph").getAttribute("data-provider"), "demo");
-    assert.equal(await crumb.locator(".topbar-api-provider").getAttribute("title"), "Demo · Demo-modell (uten API)");
+    assert.equal(await page.getByTestId("topbar-thread-crumb").count(), 0);
     assert.equal(await page.getByTestId("topbar-title").textContent(), "Middagsforslag");
-    const name = await box(crumb.locator(".crumb-name"));
-    const slash = await box(crumb.locator(".crumb-slash"));
-    const mark = await box(crumb.locator(".topbar-api-provider svg"));
-    assert.ok(Math.abs((slash.left - name.right) - (mark.left - slash.right)) <= 0.5, "the slash stands midway between Chat and the provider");
-    assert.ok(mark.right <= (await box(page.getByTestId("topbar-title"))).left + 6.5);
     assert.deepEqual(errors, []);
   } finally {
     await closeChrome(browser);
