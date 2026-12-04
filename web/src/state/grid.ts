@@ -6,6 +6,7 @@ import { createMemo, createRoot, createSignal, type Accessor, type Setter } from
 import { ApiError, get, put } from "../lib/api";
 import { on, onOpen } from "../lib/socket";
 import { app, report, scopeOf, toast } from "./app";
+import { isDirectThread } from "./workspace-kind";
 
 export const MAX_PANES = 6;
 
@@ -490,7 +491,7 @@ export function wireGridEvents(): void {
   // Threads an agent makes open beside the thread that made them, in the window showing it.
   const known = new Set(Object.keys(app.threads));
   on("thread.changed", ({ thread }) => {
-    if (known.has(thread.id)) return;
+    if (!isDirectThread(thread) || known.has(thread.id)) return;
     known.add(thread.id);
     if (thread.origin !== "agent" || !thread.parentThreadId || !app.settings.autoOpenAgentThreads) return;
     const grid = grids.get(scopeOf(thread));

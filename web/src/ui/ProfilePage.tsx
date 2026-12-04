@@ -7,7 +7,7 @@ import { app, setSettingsOpen } from "../state/app";
 import { aggregateProviderShares, apiProviderColor, type ApiProviderShare } from "../state/api-profile-usage.ts";
 import { runsFinished } from "../state/home";
 import { closeProfile } from "../state/nav";
-import { restorePageFocus } from "./acp-page-focus";
+import { restorePageFocus } from "./restore-page-focus";
 import { IconBack } from "./icons";
 import { providerFamily, ProviderGlyph, providerLabel } from "./ProviderGlyph";
 import { providerBrand } from "./ProviderIcon";
@@ -25,6 +25,16 @@ const monthFormat = localizedFormat(locale => new Intl.DateTimeFormat(locale, { 
 const number = localizedFormat(locale => new Intl.NumberFormat(locale));
 const percent = localizedFormat(locale => new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 }));
 type Day = ProfileStats["year"][number];
+const usd = localizedFormat(locale => new Intl.NumberFormat(locale, { style: "currency", currency: "USD", maximumFractionDigits: 2 }));
+
+// v1.6: the page has three views, like the usage pages it follows: what it cost, the tokens, and
+// the providers' limits. Tokens is the default and holds the charts.
+type UsageView = "cost" | "tokens" | "limits";
+const usageViews: Array<{ value: UsageView; label: () => string }> = [
+  { value: "cost", label: () => t("Kostnad") },
+  { value: "tokens", label: () => t("Tokens") },
+  { value: "limits", label: () => t("Grenser") },
+];
 
 const activityViews = [
   { value: "daily", label: () => t("Daglig") },
@@ -250,6 +260,74 @@ function Models(props: { stats: ProfileStats }) {
   );
 }
 
+function Cost(props: { stats: ProfileStats }) {
+  const headingId = createUniqueId();
+  const kpis = () => [
+    { label: t("Kostnad"), value: props.stats.costUsd === null ? "–" : usd.format(props.stats.costUsd), title: t("Summert over tråder med modellpris. Sett pris per million tokens i Leverandører.") },
+    { label: t("Tokens inn"), value: formatTokens(props.stats.inputTokens), title: t("{tokens} tokens", { tokens: number.format(props.stats.inputTokens) }) },
+    { label: t("Tokens ut"), value: formatTokens(props.stats.outputTokens), title: t("{tokens} tokens", { tokens: number.format(props.stats.outputTokens) }) },
+    { label: t("Kjøringer"), value: number.format(props.stats.runs), title: undefined },
+  ];
+  return (
+    <>
+      <div class="profile-kpis" data-testid="profile-cost">
+        <For each={kpis()}>{(kpi) => (
+          <div class="profile-kpi" title={kpi.title}>
+            <span class="profile-tile-label">{kpi.label}</span>
+            <strong class="profile-kpi-value">{kpi.value}</strong>
+          </div>
+        )}</For>
+      </div>
+      <section class="profile-card" aria-labelledby={headingId}>
+        <h2 id={headingId}>{t("Fordeling")}</h2>
+        <Show when={props.stats.byModel.length} fallback={<p class="profile-foot">{t("Ingen bruk ennå.")}</p>}>
+          <table class="profile-table">
+            <thead><tr><th scope="col">{t("Modell")}</th><th scope="col">{t("Andel")}</th><th scope="col">{t("Kjøringer")}</th><th scope="col">{t("Tokens")}</th></tr></thead>
+            <tbody>
+              <For each={props.stats.byModel}>{(model) => {
+                const family = createMemo(() => resolveModelProvider(model).family);
+                return (
+                  <tr>
+                    <th scope="row"><span class="profile-model-identity"><ProviderGlyph family={family()} size={14} /><span class="profile-model-name">{model.name}</span></span></th>
+                    <td>{percent.format(Math.max(0, model.tokens) / Math.max(1, props.stats.totalTokens))}</td>
+                    <td>{number.format(model.runs)}</td>
+                    <td>{formatTokens(model.tokens)}</td>
+                  </tr>
+                );
+              }}</For>
+            </tbody>
+          </table>
+        </Show>
+        <p class="profile-foot">{props.stats.costUsd === null
+          ? t("Ingen av modellene har pris ennå. Sett pris per million tokens i Leverandører for å se kostnaden.")
+          : t("Kostnaden regnes bare for modeller med pris, med prisene du har satt i Leverandører.")}</p>
+      </section>
+    </>
+  );
+}
+
+function Limits() {
+  const headingId = createUniqueId();
+  const ready = () => app.providers.filter((provider) => provider.kind !== "mock" && (provider.hasKey || provider.localKind));
+  return (
+    <section class="profile-card" aria-labelledby={headingId} data-testid="profile-limits">
+      <h2 id={headingId}>{t("Grenser")}</h2>
+      <p class="profile-foot">{t("Leverandørene sender ikke kvoter eller grenser til appen. Grensene for kontoen din står hos hver leverandør.")}</p>
+      <Show when={ready().length} fallback={<p class="profile-foot">{t("Ingen leverandører er koblet til ennå.")}</p>}>
+        <ul class="profile-limit-list">
+          <For each={ready()}>{(provider) => (
+            <li>
+              <span class="profile-model-identity"><ProviderGlyph family={providerBrand(provider)} size={14} /><span class="profile-model-name">{provider.name}</span></span>
+              <span class="profile-limit-state">{t("Ikke rapportert")}</span>
+            </li>
+          )}</For>
+        </ul>
+      </Show>
+      <div><button type="button" class="btn btn-small" onClick={() => setSettingsOpen("providers")}>{t("Åpne Leverandører")}</button></div>
+    </section>
+  );
+}
+
 function rememberPageOpener(): HTMLElement | null {
   return document.activeElement instanceof HTMLElement ? document.activeElement : null;
 }
@@ -270,6 +348,18 @@ export default function ProfilePage() {
   // Counted again when a run ends while the page is open, never on a timer.
   createEffect(on(runsFinished, () => void refetch(), { defer: true }));
   const name = () => app.settings.profileName?.trim() || t("Profil");
+  const [usageView, setUsageView] = createSignal<UsageView>("tokens");
+  const usageTabs: HTMLButtonElement[] = [];
+  const usagePanelId = createUniqueId();
+  const pickView = (event: KeyboardEvent, index: number) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const last = usageViews.length - 1;
+    const next = event.key === "ArrowLeft" ? (index === 0 ? last : index - 1) : event.key === "ArrowRight" ? (index === last ? 0 : index + 1) : event.key === "Home" ? 0 : event.key === "End" ? last : -1;
+    if (next < 0) return;
+    event.preventDefault();
+    setUsageView(usageViews[next].value);
+    usageTabs[next].focus();
+  };
 
   const tiles = (s: ProfileStats) => [
     { label: t("Totalt antall tokens"), value: formatTokens(s.totalTokens), title: t("{tokens} tokens", { tokens: s.totalTokens.toLocaleString(language()) }) },
@@ -297,11 +387,23 @@ export default function ProfilePage() {
           </div>
         </div>
         <div class="profile-actions">
+          <div class="profile-segments" role="tablist" aria-label={t("Bruksvisning")} data-testid="profile-segments">
+            <For each={usageViews}>{(option, index) => (
+              <button ref={(button) => { usageTabs[index()] = button; }} type="button" role="tab" id={`${usagePanelId}-${option.value}`}
+                aria-controls={usagePanelId} aria-selected={usageView() === option.value} tabIndex={usageView() === option.value ? 0 : -1}
+                onClick={() => setUsageView(option.value)} onKeyDown={(event) => pickView(event, index())}>{option.label()}</button>
+            )}</For>
+          </div>
           <button type="button" class="btn btn-small" onClick={() => setSettingsOpen("usage")}>{t("Bruk og navn")}</button>
           <button type="button" class="profile-back" title={t("Lukk profilen")} onClick={close}><IconBack size={16} />{t("Tilbake til tråder")}</button>
         </div>
       </header>
-      <div class="profile-page-body">
+      <div class="profile-page-body" id={usagePanelId} role="tabpanel" aria-labelledby={`${usagePanelId}-${usageView()}`}>
+        <Show when={usageView() === "tokens"} fallback={
+          <Show when={stats()} fallback={<div class="profile-tiles profile-loading" role="status"><span class="sr-only">{t("Teller…")}</span></div>}>
+            {(s) => usageView() === "cost" ? <Cost stats={s()} /> : <Limits />}
+          </Show>
+        }>
         <Show
           when={stats()}
           fallback={
@@ -334,6 +436,7 @@ export default function ProfilePage() {
               </Show>
             </>
           )}
+        </Show>
         </Show>
       </div>
     </section>

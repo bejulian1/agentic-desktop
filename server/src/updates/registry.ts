@@ -1,9 +1,7 @@
 import { sourceText } from "../../../shared/i18n.ts";
 import { UPDATE_LOG_LIMIT, type UpdateItemStatus, type UpdateTargetKind } from "../../../shared/protocol.ts";
-import type { DriverRegistry } from "../drivers/registry.ts";
 import { HttpError } from "../errors.ts";
 
-export type InstalledHarness = Pick<UpdateItemStatus, "installedVersion" | "canAutoUpdate">;
 type CheckResult = Pick<UpdateItemStatus, "installedVersion" | "latestVersion" | "updateAvailable" | "releaseUrl" | "releaseNotes" | "assets" | "error">
   & Partial<Pick<UpdateItemStatus, "canAutoUpdate">>;
 
@@ -11,10 +9,8 @@ export interface UpdateProvider {
   id: string;
   kind: UpdateTargetKind;
   name: string;
-  driverId?: string;
   installedVersion?: string | null;
   canAutoUpdate?: boolean;
-  detectInstalled?(signal: AbortSignal): Promise<InstalledHarness>;
   check(signal: AbortSignal): Promise<CheckResult>;
   update?(onLog: (line: string) => void, signal: AbortSignal): Promise<void | string>;
   isRunning?(): boolean;
@@ -45,21 +41,17 @@ export class UpdateRegistry {
   private checking = 0;
   private updateQueue: Array<() => void> = [];
   private applying = 0;
-  private discovery?: Promise<void>;
   private pending = new Set<Promise<void>>();
 
   private publish: (items: UpdateItemStatus[]) => void;
   private onLog?: (id: string, line: string, sequence: number) => void;
-  private drivers?: Pick<DriverRegistry, "activeRunsForDriver"> & Partial<Pick<DriverRegistry, "closeIdleSessions">>;
 
   constructor(
     publish: (items: UpdateItemStatus[]) => void,
     onLog?: (id: string, line: string, sequence: number) => void,
-    drivers?: Pick<DriverRegistry, "activeRunsForDriver"> & Partial<Pick<DriverRegistry, "closeIdleSessions">>,
   ) {
     this.publish = publish;
     this.onLog = onLog;
-    this.drivers = drivers;
   }
 
   register(provider: UpdateProvider): void {
@@ -91,24 +83,6 @@ export class UpdateRegistry {
   private set(entry: Entry, item: UpdateItemStatus): void {
     entry.item = item;
     this.publish(this.list());
-  }
-
-  async listDiscovered(): Promise<UpdateItemStatus[]> {
-    await (this.discovery ??= this.track(this.discoverInstalled()));
-    return this.list();
-  }
-
-  private async discoverInstalled(): Promise<void> {
-    await Promise.allSettled([...this.entries.values()].map(async (entry) => {
-      if (!entry.provider.detectInstalled || entry.check || entry.updating || entry.item.checkedAt) return;
-      const initial = entry.item;
-      const signal = AbortSignal.any([this.shutdown.signal, AbortSignal.timeout(CHECK_TIMEOUT)]);
-      const installed = await entry.provider.detectInstalled(signal);
-      // Local discovery must not replace a newer check or update snapshot.
-      if (entry.item === initial && !entry.check && !entry.updating && !signal.aborted && installed.installedVersion) {
-        this.set(entry, { ...initial, ...installed });
-      }
-    }));
   }
 
   async checkAll({ ids, force }: { ids?: string[]; force?: boolean } = {}): Promise<UpdateItemStatus[]> {
@@ -200,13 +174,6 @@ export class UpdateRegistry {
     const { provider } = entry;
     try {
       if (this.shutdown.signal.aborted) return;
-      if (provider.driverId && (this.drivers?.activeRunsForDriver(provider.driverId) ?? 0) > 0) {
-        this.set(entry, {
-          ...entry.item, status: "skipped", error: undefined,
-          reason: sourceText("Hoppet over fordi agenten har en aktiv kjøring"),
-        });
-        return;
-      }
       this.set(entry, { ...entry.item, status: "updating", error: undefined, reason: undefined, logs: [] });
       const signal = AbortSignal.any([this.shutdown.signal, AbortSignal.timeout(UPDATE_TIMEOUT)]);
       const installedVersion = await provider.update!((line) => {
@@ -219,8 +186,6 @@ export class UpdateRegistry {
       }, signal);
       signal.throwIfAborted();
       entry.item = { ...entry.item, installedVersion: installedVersion ?? entry.item.installedVersion };
-      // Idle adapter processes still run the old files. A run that started meanwhile keeps its own.
-      if (provider.driverId) await this.drivers?.closeIdleSessions?.(provider.driverId).catch(() => false);
     } catch (error) {
       this.failed(entry, error);
       return;
@@ -228,11 +193,6 @@ export class UpdateRegistry {
       entry.updating = undefined;
     }
     await this.check(entry, true);
-  }
-
-  /** True while an update of this driver's harness is queued or running. Its files change; do not start a run. */
-  isUpdating(driverId: string): boolean {
-    return [...this.entries.values()].some(({ provider, updating }) => !!updating && provider.driverId === driverId);
   }
 
   private track(work: Promise<void>): Promise<void> {

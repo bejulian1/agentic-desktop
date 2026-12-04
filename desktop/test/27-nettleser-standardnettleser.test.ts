@@ -28,7 +28,7 @@ test("Åpne i standardnettleseren sender aktiv fanes adresse til systemnettleser
     running = await launch(box);
     const { page, windowState } = running;
     await apiCall(page, "PATCH", "/api/settings", { cookieOffer: "never", panelButtons: "separate" });
-    await page.locator(".sidebar .mode-button").filter({ hasText: "Kode" }).click();
+    await page.locator(".mode-button").filter({ hasText: "Kode" }).first().click();
 
     // Open the Browser panel from the panel buttons.
     await page.getByRole("group", { name: "Panelknapper" }).getByRole("button", { name: "Nettleser" }).click();

@@ -1,16 +1,13 @@
 // Keyboard shortcuts in one table, so the menus, the help and Settings → Hurtigtaster show the
 // same keys the handler listens for. Rebinds are stored in the server settings.
 import { t } from "../lib/i18n";
-import type { WorkspaceKind } from "../../../shared/protocol";
 import { app } from "./app";
-import { workspaceKind } from "./workspace-kind";
 
 export interface ShortcutDef {
   id: string;
   label: string;
   group: "Tråder" | "Vindu" | "Visning" | "Panel";
   keys: string; // "Mod+B": Mod is Ctrl, or Cmd on a Mac.
-  workspace?: WorkspaceKind;
 }
 
 export const SHORTCUTS: ShortcutDef[] = [
@@ -29,8 +26,7 @@ export const SHORTCUTS: ShortcutDef[] = [
   { id: "view.terminalDrawer", get label() { return t("Vis eller skjul terminalfeltet"); }, group: "Visning", keys: "Mod+J" },
   { id: "view.summary", get label() { return t("Festet sammendrag"); }, group: "Visning", keys: "Mod+Shift+S" },
   { id: "view.details", get label() { return t("Vis eller skjul tråddetaljer"); }, group: "Visning", keys: "Mod+Shift+D" },
-  { id: "view.mode", get label() { return t("Bytt mellom Chat, Kode og Kode Studio"); }, group: "Visning", keys: "Mod+Shift+M", workspace: "api" },
-  { id: "agent.model", get label() { return t("Velg agent og modell"); }, group: "Visning", keys: "Mod+Shift+M", workspace: "acp" },
+  { id: "view.mode", get label() { return t("Bytt mellom Chat og Kode"); }, group: "Visning", keys: "Mod+Shift+M" },
   { id: "help.shortcuts", get label() { return t("Hurtigtaster"); }, group: "Vindu", keys: "Mod+/" },
   // v0.5: the command palette, and the thread menu on the focused thread.
   { id: "palette.open", get label() { return t("Kommandopalett"); }, group: "Vindu", keys: "Mod+K" },
@@ -86,16 +82,12 @@ function comboWithKey(event: KeyboardEvent, key: string): string {
   return parts.join("+");
 }
 
-/** The shortcuts of the workspace in use. Two workspaces may give the same keys to different things. */
-export function activeShortcuts(): ShortcutDef[] {
-  const workspace = workspaceKind();
-  return SHORTCUTS.filter((def) => !def.workspace || def.workspace === workspace);
-}
+export const activeShortcuts = () => SHORTCUTS;
 
 export function matchShortcut(event: KeyboardEvent): string | null {
   const combo = comboOf(event);
   if (!combo) return null;
-  const active = activeShortcuts();
+  const active = SHORTCUTS;
   const exact = active.find((def) => keysFor(def.id) === combo);
   if (exact) return exact.id;
 

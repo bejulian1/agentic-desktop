@@ -6,6 +6,8 @@ import { highlightWhenVisible } from "./highlight";
 import { renderMath } from "./math";
 import { mathRendering } from "./options";
 import { renderChart } from "./chart";
+import { enhanceMermaid } from "./mermaid";
+import { fileTypeSvg, langKind } from "../ui/file-types";
 import { openCodeBlock } from "../ui/MiniEditorHooks";
 import { app } from "../state/app";
 import { ICONS, monogramFor, SITE_COLORS, siteOfHost, type SiteKind } from "./site-icons";
@@ -480,6 +482,8 @@ export function addRunButton(root: HTMLElement, lang: string, text: string): voi
 
 // Round 15 (SPEC 31.3): a block marked text, or without a language, is text to copy, not code. It
 // gets a small «Tekst» mark instead of a language, keeps Kopier, and wraps its lines.
+export const isMermaid = (lang: string) => lang.toLowerCase() === "mermaid";
+
 const TEXT_LANGS = new Set(["", "text", "txt", "plaintext", "plain", "tekst"]);
 export const isTextBlock = (lang: string) => TEXT_LANGS.has(lang.toLowerCase());
 
@@ -493,6 +497,9 @@ export function createCodeBlock(lang: string, text: string): { root: HTMLElement
     label.textContent = t("Tekst");
   } else label.textContent = lang;
   const actions = el("span", "md-code-actions");
+  // v1.6: the language's file-type icon before its name, when it has one.
+  const kind = isTextBlock(lang) ? null : langKind(lang);
+  if (kind) head.appendChild(fileTypeSvg(kind, 13));
   const copy = el("button", "md-copy");
   copy.type = "button";
   copy.title = t("Kopier koden");
@@ -602,7 +609,9 @@ export function renderBlocks(tokens: Token[], parent: Node, tight = false, highl
         const block = createCodeBlock(lang, code.text);
         parent.appendChild(block.root);
         if (highlight) {
-          highlightWhenVisible(highlight, block.code, lang, code.text);
+          // A finished ```mermaid block becomes a diagram; the live tail stays code.
+          if (isMermaid(lang)) enhanceMermaid(block.root);
+          else highlightWhenVisible(highlight, block.code, lang, code.text);
           finishedCodeBlock(parent, lang, code.text, info);
         }
         break;

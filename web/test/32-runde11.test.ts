@@ -1,5 +1,5 @@
 // Round 11 (SPEC 24): a tidy top bar, panel buttons in two styles, a side panel with a start page,
-// Chatter in Kode, no side panel in Chat, and the sidebar's ⋯ menu with sections.
+// Tråder in Kode, no side panel in Chat, and the sidebar's ⋯ menu with sections.
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
@@ -184,7 +184,8 @@ flow("sidepanelet: startside med verktøy som tilpasser seg bredden, uten tom si
   await page.locator(".right-panel").getByRole("button", { name: "Åpne verktøy", exact: true }).click();
   await home.waitFor();
 
-  // With a project: one, two or three fields after the width, the keys go first, and nothing is cut.
+  // With a project: v1.6 «Åpne en flate» is one centred column at every width, each row with its
+  // single key, and nothing is cut.
   await openProject(h);
   await home.waitFor();
   const layout = async (width: number) => {
@@ -204,12 +205,12 @@ flow("sidepanelet: startside med verktøy som tilpasser seg bredden, uten tom si
     });
   };
   const narrow = await layout(290);
-  assert.equal(narrow.columns, 1, "ett felt i et smalt panel");
-  assert.ok(narrow.keys > 0, "tastene står når det er plass");
+  assert.equal(narrow.columns, 1, "én kolonne i et smalt panel");
+  assert.ok(narrow.keys >= 6, "tastene står også i et smalt panel");
   const mid = await layout(420);
-  assert.equal(mid.columns, 2, "to felt");
+  assert.equal(mid.columns, 1, "én kolonne");
   const wide = await layout(760);
-  assert.equal(wide.columns, 3, "tre felt i et bredt panel");
+  assert.equal(wide.columns, 1, "én sentrert kolonne i et bredt panel");
   assert.ok(wide.keys >= 6, "tastene står i et bredt panel");
   for (const [name, l] of [["290", narrow], ["420", mid], ["760", wide]] as const) {
     assert.deepEqual(l.cut, [], `${name}: ingen navn kuttes`);
@@ -253,14 +254,14 @@ flow("Chat har ikke sidepanel: ingen Nettleser i panelknappene, menyen eller hur
   await page.getByRole("button", { name: "Legg til sidepanel" }).waitFor();
 });
 
-flow("Kode-sidefanen: «Chatter» i stedet for «Prosjekter +», og prosjektet dukker opp av seg selv", async (h) => {
+flow("Kode-sidefanen: «Tråder» i stedet for «Prosjekter +», og prosjektet dukker opp av seg selv", async (h) => {
   const { page } = h;
   await page.locator(".sidebar .mode-button", { hasText: "Kode" }).click();
   const heads = () => page.locator(".sidebar-scroll .section-head").evaluateAll((els) => els.map((el) => el.textContent?.trim()));
-  await waitFor(async () => (await heads()).join() === "Chatter", "bare Chatter");
-  assert.equal(await page.locator('.section-head[data-section="chats"]').getByRole("button").count(), 0, "ingen + ved Chatter");
+  await waitFor(async () => (await heads()).join() === "Tråder", "bare Tråder");
+  assert.equal(await page.locator('.section-head[data-section="chats"]').getByRole("button").count(), 0, "ingen + ved Tråder");
   assert.equal(await page.getByRole("button", { name: "Nytt prosjekt", exact: true }).count(), 0);
-  // A named project created in the message field comes into Chatter by itself.
+  // A named project created in the message field comes into Tråder by itself.
   const folder = path.join(h.home, "kalkulator");
   mkdirSync(folder);
   await page.getByTestId("project-picker").click();
@@ -276,12 +277,12 @@ flow("Kode-sidefanen: «Chatter» i stedet for «Prosjekter +», og prosjektet d
   await page.locator('.group[data-project="kalkulator"]').waitFor();
   await send(page, "hei der");
   await page.locator('.group[data-project="kalkulator"] .thread-item', { hasText: "hei der" }).waitFor();
-  // Threads without a project are under Denne datamaskinen, and Festet stays above Chatter.
+  // Threads without a project are under Denne datamaskinen, and Festet stays above Tråder.
   const local = await h.api("POST", "/api/threads", { projectId: null, mode: "code" });
   await h.api("PATCH", `/api/threads/${local.id}`, { title: "Uten mappe", pinned: false });
   await page.getByTestId("local-group").locator(".thread-item", { hasText: "Uten mappe" }).waitFor();
   await h.api("PATCH", `/api/threads/${local.id}`, { pinned: true });
-  await waitFor(async () => (await heads()).join() === "Festet,Chatter", "Festet over Chatter");
+  await waitFor(async () => (await heads()).join() === "Festet,Tråder", "Festet over Tråder");
 });
 
 flow("sidefanens ⋯-meny: organiser, sorter, vis, og Ny seksjon som tar imot tråder", async (h) => {

@@ -1,11 +1,14 @@
 import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, onMount, Show, type JSX } from "solid-js";
-import { modelAllowsTools, type DriverListing, type DriverSetupStep } from "../../../shared/protocol";
+import { modelAllowsTools, type PermissionMode } from "../../../shared/protocol";
 import { t } from "../lib/i18n";
 import { app, modelDisplayName, modelFor } from "../state/app";
-import { IconCheck, IconCpu, IconSearch, IconSliders } from "./icons";
-import { driverStatus, drivers, driverUsable, setupStep } from "../state/workspace-kind";
-import { brandFromDriver, ProviderIcon, providerBrand } from "./ProviderIcon";
-import { externalFavoriteKey as externalKey, favoriteModels as favorites, toggleFavoriteModel as toggleFavorite } from "../state/favorite-models";
+import { Dynamic } from "solid-js/web";
+import { IconCheck, IconChevronUp, IconSearch, IconSliders } from "./icons";
+import { permissionIcon, permissionLabel } from "./PermissionPicker";
+import { ProviderIcon, providerBrand } from "./ProviderIcon";
+import { favoriteModels as favorites, toggleFavoriteModel as toggleFavorite } from "../state/favorite-models";
+
+const SHORTCUT_PREFIX = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌥" : "Alt+";
 
 export function ModelMenu(props: {
   chosen: string | null;
@@ -13,6 +16,8 @@ export function ModelMenu(props: {
   allowCompare: boolean;
   onPick: (id: string, shift: boolean) => void;
   onManage: () => void;
+  /** Kode: the permission at the right of the bottom bar, which opens the Tillatelser popover. */
+  permission?: { mode: PermissionMode; onOpen: () => void };
   children: JSX.Element;
 }) {
   const listId = `model-list-${createUniqueId()}`;
@@ -28,13 +33,15 @@ export function ModelMenu(props: {
   );
   const [query, setQuery] = createSignal("");
   const [active, setActive] = createSignal<string | null>(props.chosen);
+  const searchWords = createMemo(() => query().trim().toLowerCase().split(/\s+/).filter(Boolean));
+  const searching = () => searchWords().length > 0;
   const favoriteCount = () => providers().reduce((count, group) => count + group.models.filter((m) => favorites().has(m.id)).length, 0);
   const rows = createMemo(() => {
-    const words = query().trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const words = searchWords();
     return providers().flatMap(({ provider, models }) => {
-      if (tab() !== null && tab() !== provider.id) return [];
+      if (!words.length && tab() !== null && tab() !== provider.id) return [];
       return models.filter((model) => {
-        if (tab() === null && !favorites().has(model.id)) return false;
+        if (!words.length && tab() === null && !favorites().has(model.id)) return false;
         const text = `${modelDisplayName(model)} ${model.model} ${provider.name}`.toLowerCase();
         return words.every((word) => text.includes(word));
       }).map((model) => ({ provider, model }));
@@ -78,6 +85,15 @@ export function ModelMenu(props: {
       if (index >= 0) props.onPick(options[index].model.id, event.shiftKey);
       return;
     }
+    // Alt+1…8 picks one of the first eight rows, as the badges at the right say.
+    const digit = /^Digit([1-8])$/.exec(event.code)?.[1];
+    if (event.altKey && !event.ctrlKey && !event.metaKey && digit) {
+      const pick = options[Number(digit) - 1];
+      if (!pick) return;
+      event.preventDefault();
+      props.onPick(pick.model.id, event.shiftKey);
+      return;
+    }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "d") {
       event.preventDefault();
       if (index >= 0) toggleFavorite(options[index].model.id);
@@ -95,6 +111,7 @@ export function ModelMenu(props: {
   };
 
   const showTab = (id: string | null) => {
+    setQuery("");
     setActive(props.chosen);
     setTab(id);
     search.focus({ preventScroll: true });
@@ -115,7 +132,7 @@ export function ModelMenu(props: {
             aria-controls={listId}
             aria-autocomplete="list"
             aria-activedescendant={active() ? optionId(active()!) : undefined}
-            placeholder={t("Søk etter modeller")}
+            placeholder={t("Søk etter modeller…")}
             spellcheck={false}
             autocomplete="off"
             value={query()}
@@ -125,9 +142,9 @@ export function ModelMenu(props: {
         </label>
         <div class="model-list" ref={list}>
           <div role="listbox" aria-label={t("Modeller")} aria-multiselectable={props.allowCompare} id={listId}>
-            <For each={rows()}>{({ provider, model }) => {
+            <For each={rows()}>{({ provider, model }, index) => {
               const starred = () => favorites().has(model.id);
-              return <div class="model-menu-row" role="presentation">
+              return <div class="model-menu-row" role="presentation" classList={{ active: active() === model.id }}>
                 <button
                   type="button"
                   role="option"
@@ -143,8 +160,10 @@ export function ModelMenu(props: {
                 >
                   <ProviderIcon brand={providerBrand(provider, model)} size={14} decorative />
                   <span class="menu-name">{modelDisplayName(model)}</span>
+                  <Show when={searching()}><span class="model-source" title={provider.name}>{provider.name}</span></Show>
                   <Show when={provider.localKind}><span class="model-tools">{modelAllowsTools(model, provider.localKind) ? t("Verktøy på") : t("Verktøy av")}</span></Show>
                   <span class="menu-check"><Show when={selected(model.id)}><IconCheck size={14} /></Show></span>
+                  <Show when={index() < 8}><kbd class="model-shortcut" aria-hidden="true">{SHORTCUT_PREFIX}{index() + 1}</kbd></Show>
                 </button>
                 <button
                   type="button"
@@ -163,179 +182,42 @@ export function ModelMenu(props: {
             }}</For>
           </div>
           <Show when={!rows().length}>
-            <p class="model-none" role="status">{tab() === null && !favoriteCount()
-              ? t("Ingen favoritter ennå. Bruk stjernen ved en modell for å legge den til.")
-              : query().trim() ? t("Ingen modeller passer «{query}».", { query: query().trim() }) : t("Ingen modeller")}</p>
+            <p class="model-none" role="status">{searching()
+              ? t("Ingen modeller passer «{query}».", { query: query().trim() })
+              : tab() === null ? t("Ingen favoritter ennå. Bruk stjernen ved en modell for å legge den til.") : t("Ingen modeller")}</p>
           </Show>
-        </div>
-        <div class="model-foot">
-          <Show when={props.allowCompare && app.models.length > 1}>
-            <p class="model-compare-hint">
-              {props.comparing.length >= 2
-                ? t("Sammenlign ({count})", { count: props.comparing.length })
-                : t("Shift+klikk for å sammenligne modeller (maks 4)")}
-            </p>
-          </Show>
-          <button type="button" class="menu-item model-manage" onClick={props.onManage}><IconSliders size={15} /><span class="menu-name">{t("Administrer modeller")}</span></button>
         </div>
       </div>
+      {/* The slim bar under all three columns: Administrer modeller, the compare hint, the permission. */}
+      <div class="model-foot model-bar">
+        <button type="button" class="menu-item model-manage" onClick={props.onManage}><IconSliders size={14} /><span class="menu-name">{t("Administrer modeller")}</span></button>
+        <Show when={props.allowCompare && app.models.length > 1}>
+          <p class="model-compare-hint">
+            {props.comparing.length >= 2
+              ? t("Sammenlign ({count})", { count: props.comparing.length })
+              : t("Shift+klikk for å sammenligne modeller (maks 4)")}
+          </p>
+        </Show>
+        <Show when={props.permission}>{(permission) => (
+          <button type="button" class="model-bar-permission" data-testid="model-permission-button" data-mode={permission().mode}
+            aria-label={t("Tillatelse: {mode}", { mode: permissionLabel(permission().mode) })} aria-haspopup="dialog" onClick={() => permission().onOpen()}>
+            <Dynamic component={permissionIcon(permission().mode)} size={14} />
+            <span>{permissionLabel(permission().mode)}</span>
+            <IconChevronUp size={12} />
+          </button>
+        )}</Show>
+      </div>
+      {/* The rail: ★ Favoritter on top, then one icon per provider. Names are in the tips. */}
       <div class="model-providers" role="group" aria-label={t("Leverandører")}>
-        <button type="button" class="menu-item model-provider" aria-pressed={tab() === null} onClick={() => showTab(null)}>
-          <span class="model-provider-star" aria-hidden="true">★</span><span class="menu-name">{t("Favoritter")}</span><span class="model-count">{favoriteCount()}</span>
+        <button type="button" class="model-provider model-rail-button" aria-label={t("Favoritter")} title={t("Favoritter ({count})", { count: favoriteCount() })} aria-pressed={!searching() && tab() === null} onClick={() => showTab(null)}>
+          <span class="model-provider-star" aria-hidden="true">★</span>
         </button>
         <div class="model-provider-list">
           <For each={providers()}>{({ provider, models }) => (
-            <button type="button" class="menu-item model-provider" title={provider.name} aria-pressed={tab() === provider.id} onClick={() => showTab(provider.id)}>
-              <ProviderIcon brand={providerBrand(provider)} size={16} decorative />
-              <span class="menu-name">{provider.name}</span><span class="model-count">{models.length}</span>
+            <button type="button" class="model-provider model-rail-button" aria-label={provider.name} title={t("{name} ({count})", { name: provider.name, count: models.length })} aria-pressed={!searching() && tab() === provider.id} onClick={() => showTab(provider.id)}>
+              <ProviderIcon brand={providerBrand(provider)} size={18} decorative />
             </button>
           )}</For>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-export function AgentIcon(props: { driver?: DriverListing; engineId?: string; size?: number }) {
-  const brand = () => brandFromDriver(props.driver ?? props.engineId);
-  return <Show when={brand()} fallback={<IconCpu size={props.size ?? 16} />}>
-    {(value) => <ProviderIcon brand={value()} size={props.size ?? 16} decorative />}
-  </Show>;
-}
-
-export function AcpModelMenu(props: {
-  engineId?: string;
-  modelId: string | null;
-  fixedEngine: boolean;
-  onPick: (engineId: string, modelId: string | null, close: boolean) => void;
-  onManage: () => void;
-  /** Opens the agent's setup steps in Innstillinger at the step it needs. */
-  onSetup: (engineId: string, step: DriverSetupStep | null) => void;
-  children: JSX.Element;
-}) {
-  // Built-in adapters are listed even when missing; open on one that is installed, else the empty state.
-  const [tab, setTab] = createSignal<string | null>(props.engineId ?? drivers().find((driver) => driver.availability?.installed)?.id ?? null);
-  const [query, setQuery] = createSignal("");
-  // Only an agent that has passed all three setup steps can start a turn.
-  const pickable = (driver: DriverListing) => driverUsable(driver) && (!props.fixedEngine || driver.id === props.engineId);
-  const current = () => drivers().find((driver) => driver.id === tab());
-  const blocked = (driver: DriverListing) => !(props.fixedEngine && driver.id !== props.engineId) && setupStep(driver) !== null;
-  const unavailable = (driver: DriverListing) => {
-    if (props.fixedEngine && driver.id !== props.engineId) return t("Start en ny tråd for å bruke en annen agent.");
-    switch (setupStep(driver)) {
-      case 1: return t("CLI-en er ikke installert ennå.");
-      case 2: return t("Agenten krever innlogging.");
-      case 3: return t("Agenten er ikke testet og aktivert ennå.");
-      default: return driver.availability?.authHint ?? driverStatus(driver);
-    }
-  };
-  const status = (driver: DriverListing) => {
-    switch (setupStep(driver)) {
-      case 1: return t("Ikke installert");
-      case 2: return t("Krever innlogging");
-      case 3: return t("Ikke aktivert");
-      default: return driverStatus(driver);
-    }
-  };
-  const rows = createMemo(() => {
-    const words = query().trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return drivers()
-      .filter((driver) => tab() === null ? pickable(driver) : driver.id === tab())
-      .flatMap((driver) => (driver.availability?.models ?? [])
-        .filter((model) => (tab() !== null || favorites().has(externalKey(driver.id, model.id))) &&
-          words.every((word) => `${model.name} ${model.id} ${driver.name}`.toLowerCase().includes(word)))
-        .map((model) => ({ driver, model })));
-  });
-  const selected = (driverId: string, modelId: string | null) => props.engineId === driverId && props.modelId === modelId;
-  let search!: HTMLInputElement;
-  onMount(() => search.focus({ preventScroll: true }));
-
-  return (
-    <div class="model-menu acp-model-menu" role="dialog" aria-label={t("Velg agent og modell")} data-testid="model-menu">
-      <div class="model-extra">{props.children}</div>
-      <div class="model-middle">
-        <label class="model-search">
-          <IconSearch size={14} />
-          <input ref={search} type="search" aria-label={t("Søk etter modeller")} placeholder={t("Søk etter modeller")} autocomplete="off"
-            value={query()} onInput={(event) => setQuery(event.currentTarget.value)} />
-        </label>
-        <div class="model-list" role="group" aria-label={t("Modeller")}>
-          <Show when={current()}>{(driver) =>
-            <Show when={pickable(driver()) && !query().trim()}>
-              <button type="button" class="menu-item model-option" aria-pressed={selected(driver().id, null)}
-                onClick={() => props.onPick(driver().id, null, true)}>
-                <AgentIcon driver={driver()} size={14} /><span class="menu-name">{t("Agentens standardmodell")}</span>
-                <Show when={selected(driver().id, null)}><IconCheck size={14} /></Show>
-              </button>
-            </Show>
-          }</Show>
-          <For each={rows()}>{({ driver, model }) => {
-            const key = externalKey(driver.id, model.id);
-            const starred = () => favorites().has(key);
-            return (
-              <div class="model-menu-row">
-                <button type="button" class="menu-item model-option" disabled={!pickable(driver)} aria-pressed={selected(driver.id, model.id)}
-                  title={model.description ?? model.id} onClick={() => props.onPick(driver.id, model.id, true)}>
-                  <AgentIcon driver={driver} size={14} /><span class="menu-name">{model.name}</span>
-                  <Show when={selected(driver.id, model.id)}><IconCheck size={14} /></Show>
-                </button>
-                <button type="button" class="icon-button model-favorite" aria-label={t("Favoritt: {model}", { model: model.name })}
-                  aria-pressed={starred()} onClick={() => toggleFavorite(key)}>{starred() ? "★" : "☆"}</button>
-              </div>
-            );
-          }}</For>
-          <Show when={current()}>{(driver) =>
-            <Show when={!pickable(driver())}>
-              <div class="acp-model-setup" role="status" data-testid="acp-model-setup">
-                <p class="model-none">{unavailable(driver())}</p>
-                <Show when={blocked(driver())}>
-                  <button type="button" class="btn btn-small btn-primary" onClick={() => props.onSetup(driver().id, setupStep(driver()))}>
-                    {t("Sett opp {name}", { name: driver().name })}
-                  </button>
-                </Show>
-              </div>
-            </Show>
-          }</Show>
-          <Show when={query().trim() && !rows().length}><p class="model-none" role="status">{t("Ingen modeller passer «{query}».", { query: query().trim() })}</p></Show>
-          <Show when={tab() === null && !query().trim() && !rows().length && drivers().some(pickable)}>
-            <p class="model-none">{t("Ingen favoritter ennå. Bruk stjernen ved en modell for å legge den til.")}</p>
-          </Show>
-          {/* Nothing to pick yet: say so where the models would be, with the way to the agent settings. */}
-          <Show when={tab() === null && !query().trim() && !drivers().some(pickable)}>
-            <div class="acp-model-empty" role="status" data-testid="acp-model-empty">
-              {/* The built-in adapters are always listed, so this means none of them is installed. */}
-              <Show when={!drivers().some((driver) => driver.availability?.installed)}><p class="model-none">{t("Ingen eksterne agenter funnet.")}</p></Show>
-              <button type="button" class="btn btn-small btn-primary" onClick={props.onManage}>{t("Sett opp agenter i Innstillinger")}</button>
-            </div>
-          </Show>
-        </div>
-        <div class="model-foot">
-          <button type="button" class="menu-item model-manage" onClick={props.onManage}>
-            <IconSliders size={15} /><span class="menu-name">{t("Sett opp agenter i Innstillinger")}</span>
-          </button>
-        </div>
-      </div>
-      <div class="model-providers" role="group" aria-label={t("Agenter")}>
-        <button type="button" class="menu-item model-provider" aria-pressed={tab() === null} onClick={() => setTab(null)}>
-          <span class="model-provider-star" aria-hidden="true">★</span><span class="menu-name">{t("Favoritter")}</span>
-        </button>
-        <div class="model-provider-list">
-          <For each={drivers()}>{(driver) =>
-            <button type="button" class="menu-item model-provider acp-model-driver" aria-pressed={tab() === driver.id}
-              data-setup-step={setupStep(driver) ?? undefined}
-              onClick={() => {
-                // An agent that is not set up opens its setup at the step it needs.
-                if (blocked(driver)) return props.onSetup(driver.id, setupStep(driver));
-                setTab(driver.id);
-                setQuery("");
-                if (pickable(driver) && props.engineId !== driver.id) props.onPick(driver.id, null, false);
-              }}>
-              <AgentIcon driver={driver} /><span class="menu-stack">
-                <span class="menu-name">{driver.name}</span>
-                <span class="muted acp-status" data-state={setupStep(driver) === null ? driver.availability?.authState : setupStep(driver) === 2 ? "needs-auth" : undefined}>{status(driver)}</span>
-              </span>
-            </button>
-          }</For>
         </div>
       </div>
     </div>

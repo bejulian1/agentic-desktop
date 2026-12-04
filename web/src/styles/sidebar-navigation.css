@@ -1,0 +1,357 @@
+.sidebar-views-nav {
+  display: grid;
+  gap: var(--space-0);
+  margin-block-start: var(--space-1);
+}
+
+/* Each view is as wide as its label needs, plus an equal share of what is left: «Innboks» with its
+   count is never cut at the narrowest sidebar, and a longer translation gives way with an ellipsis. */
+.sidebar-views {
+  display: flex;
+  gap: var(--space-0);
+  padding: var(--space-0);
+  margin-block-end: var(--space-1);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.sidebar-views button {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-width: 0;
+  min-height: var(--space-6);
+  padding-inline: var(--space-1);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--muted, var(--text));
+  font-size: 0.75rem;
+  font-weight: 500;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.sidebar-view-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-views button:hover { background: var(--accent-soft); color: var(--text); }
+.sidebar-views button[aria-pressed="true"] {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--text);
+  font-weight: 650;
+}
+
+.sidebar-views button:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+
+.sidebar-views-nav .nav-item {
+  min-width: 0;
+  height: auto;
+  min-height: calc(var(--space-6) + var(--space-1));
+  padding-block: var(--space-0);
+}
+
+.sidebar-views-nav .nav-item:hover,
+.sidebar-views-nav .nav-item[aria-current="page"] { background: var(--accent-soft); }
+
+.sidebar-count {
+  flex: none;
+  min-width: 1.25em;
+  padding: var(--space-0) var(--space-1);
+  border-radius: var(--radius-full);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  text-align: center;
+}
+
+.sidebar-views .sidebar-count { background: var(--accent-soft); }
+
+/* Usage and providers share an aligned count. */
+.sidebar-views-nav .nav-item .sidebar-count {
+  box-sizing: border-box;
+  min-width: var(--space-10);
+  margin-inline-start: auto;
+  padding: var(--space-0) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text-2, var(--text));
+  font-size: 0.6875rem;
+  line-height: 1.25;
+  text-align: center;
+}
+
+.inbox-label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-2) var(--space-1);
+  color: var(--muted, var(--text));
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+/* An inbox row keeps its whole first line for the title and the age. The quick-triage buttons lie
+   over the end of that line while the row is hovered or focused, and the text under them fades
+   out: nothing in the row moves, and no text shows through the buttons. */
+.thread-item.code-row[data-inbox-triage] { --triage-idle: 0px; --triage-actions: calc(4 * var(--space-6)); }
+.thread-item.code-row[data-inbox-triage]:is(.pinned, .snoozed) { --triage-idle: var(--space-6); }
+.thread-item.code-row[data-inbox-triage].pinned.snoozed { --triage-idle: calc(2 * var(--space-6)); }
+.thread-item.code-row[data-inbox-triage].snoozed { --triage-actions: calc(5 * var(--space-6)); }
+
+.thread-item.code-row[data-inbox-triage] .thread-text .thread-line,
+.thread-item.code-row[data-inbox-triage]:is(:hover, :focus-within, .menu-open) .thread-text .thread-line {
+  padding-right: 0;
+  padding-inline-end: var(--triage-idle);
+}
+
+.thread-item.code-row[data-inbox-triage]:is(:hover, :focus-within, .menu-open) .thread-text .thread-line {
+  mask-image: linear-gradient(to left, transparent var(--triage-actions), #000 calc(var(--triage-actions) + var(--space-4)));
+}
+
+.inbox-age {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  margin-inline-start: auto;
+}
+
+/* The check stands a gap away from the age it belongs to, as it does in a project's own list. */
+.inbox-age .thread-done { margin-right: 0; }
+
+/* The age and its check keep their place under the buttons, so the title and its badge stand still. */
+.thread-item[data-inbox-triage]:not(.pinned):is(:hover, :focus-within, .menu-open) .inbox-age .thread-time { display: inline; }
+.thread-item[data-inbox-triage]:not(.pinned):is(:hover, :focus-within, .menu-open) .inbox-age .thread-done { display: inline-flex; }
+
+.thread-triage-done.icon-button,
+.thread-triage-snooze.icon-button {
+  flex: none;
+  width: var(--space-6);
+  height: var(--space-6);
+}
+
+.thread-item :is(.thread-triage-done, .thread-triage-snooze).icon-button { display: none; }
+.thread-item:is(:hover, :focus-within, .menu-open) :is(.thread-triage-done, .thread-triage-snooze).icon-button { display: inline-flex; }
+
+.smart-card :is(.thread-triage-done, .thread-triage-snooze).icon-button {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease;
+}
+.smart-card:is(:hover, :focus-within, .menu-open) :is(.thread-triage-done, .thread-triage-snooze).icon-button {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Without hover the buttons always show, so the line makes room for them instead. */
+@media (hover: none) {
+  .thread-item.code-row[data-inbox-triage] .thread-text .thread-line {
+    padding-inline-end: var(--triage-actions);
+    mask-image: none;
+  }
+  .thread-item[data-inbox-triage] .inbox-age { display: none; }
+  .thread-item[data-inbox-triage] :is(.thread-pin, .thread-menu, .thread-triage-done.icon-button, .thread-triage-snooze.icon-button) { display: inline-flex; }
+  .smart-card :is(.thread-triage-done, .thread-triage-snooze).icon-button { opacity: 1; pointer-events: auto; }
+}
+
+/* With the sidebar closed the middle of the top bar is as wide as what it holds, and a share of
+   that width would cut a project's name while there is room beside it. The name gets a width of
+   its own, and gives way before the title when the window is narrow. */
+@media (min-width: 861px) {
+  .app:not(.sidebar-open) > .topbar[data-layout="full"] .topbar-thread-crumb { max-width: 20rem; flex-shrink: 2; }
+}
+
+.worktree-glyph {
+  position: relative;
+  display: inline-flex;
+}
+
+/* The badge hangs off the corner, so the repository's own icon stays readable under it. */
+.worktree-glyph > svg {
+  position: absolute;
+  inset-inline-end: calc(-1 * (var(--space-1) + 1px));
+  inset-block-end: calc(-1 * var(--space-1));
+  box-sizing: content-box;
+  width: var(--space-2);
+  height: var(--space-2);
+  padding: 1px;
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  color: var(--text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-views button, .smart-card :is(.thread-triage-done, .thread-triage-snooze).icon-button { transition: none; }
+}
+:root[data-motion="reduce"] :is(.sidebar-views button, .smart-card :is(.thread-triage-done, .thread-triage-snooze).icon-button) { transition: none; }
+
+/* v1.6 – the Inbox sidebar (T3). One calm list across projects, «Arbeider» and «Ferdig» docked at
+   the bottom, and a foot of icons. Tokens only, so all 34 themes follow. */
+.sidebar-t3 { --t3-row-gap: 2px; }
+.app:has(> .sidebar-t3) > .topbar .topbar-mode { display: flex; }
+
+.t3-inbox-head,
+.t3-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  padding-inline: var(--space-2);
+}
+.t3-inbox-head { margin-top: var(--space-2); }
+.t3-inbox-head .t3-search {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  background: transparent;
+  border-color: transparent;
+}
+.t3-inbox-head .t3-search:hover,
+.t3-inbox-head .t3-search:focus-within { background: var(--hover); }
+.t3-inbox-head .icon-button,
+.t3-filter-row .icon-button { width: 28px; height: 28px; flex: none; color: var(--text-3); }
+.t3-inbox-head .icon-button:hover,
+.t3-filter-row .icon-button:hover { color: var(--text); }
+.t3-filter-row { margin-block: 2px var(--space-2); }
+
+.t3-project-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  height: 28px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-md);
+  color: var(--text-2);
+  font-size: var(--text-md);
+}
+.t3-project-filter:hover,
+.t3-project-filter[aria-expanded="true"] { background: var(--hover); color: var(--text); }
+.t3-project-filter > .icon { flex: none; color: var(--text-3); }
+.t3-project-filter-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.sidebar-t3 .t3-scroll { padding-top: 0; }
+.sidebar-t3 .t3-list { display: flex; flex-direction: column; gap: var(--t3-row-gap); }
+
+/* A row: where it lives and how it is doing, the title, then branch, PR and the model's mark. */
+.thread-item.t3-row { align-items: flex-start; padding: 7px var(--space-2) 7px var(--space-3); }
+.thread-item.t3-row .thread-dot { display: none; }
+.thread-item.t3-row .thread-text { gap: 3px; }
+.thread-item.t3-row .t3-top { color: var(--text-3); font-size: var(--text-xs); line-height: 16px; }
+.thread-item.t3-row .t3-top .thread-where { flex: 1 1 auto; }
+.thread-item.t3-row .t3-title { color: var(--text); font-size: var(--text-md); line-height: 19px; }
+.thread-item.t3-row:not(.active):not(:hover) .t3-title { color: var(--text-2); }
+.thread-item.t3-row .thread-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 16px;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+}
+.thread-item.t3-row .t3-title .thread-provider { display: inline-flex; flex: none; margin-left: auto; padding-left: var(--space-1); }
+.thread-item.t3-row .thread-branch { display: inline-flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; }
+.thread-item.t3-row .thread-branch > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thread-item.t3-row .thread-meta .thread-provider { display: inline-flex; margin-left: auto; padding-left: var(--space-1); }
+.thread-item.t3-row .inbox-age { color: var(--text-3); }
+.thread-item.t3-row .thread-actions { position: absolute; top: 4px; right: var(--space-1); display: flex; align-items: center; }
+.thread-item.t3-row:is(:hover, :focus-within, .menu-open) .t3-top { padding-right: 52px; }
+.thread-item.t3-row:is(:hover, :focus-within, .menu-open) .t3-top :is(.inbox-age, .thread-working, .badge) { visibility: hidden; }
+.thread-item.t3-row.pinned .t3-top { padding-right: 26px; }
+
+.t3-no-project {
+  display: inline-block;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border: 1px dashed var(--text-3);
+  border-radius: 3px;
+}
+
+/* «Jobber 12s»: a quiet ring that turns, in the accent's readable shade. */
+.thread-working {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--accent-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.thread-working-ring {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border: 1.5px dashed currentColor;
+  border-radius: 50%;
+  animation: t3-turn 2.4s linear infinite;
+}
+@keyframes t3-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .thread-working-ring { animation: none; } }
+:root[data-motion="reduce"] .thread-working-ring { animation: none; }
+
+/* «Arbeider» and «Ferdig» at the bottom. The dock scrolls on its own when «Ferdig» is long. */
+.t3-dock {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  max-height: 55%;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-1) var(--space-2) 0;
+  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+.t3-dock-section + .t3-dock-section { margin-top: 2px; }
+.t3-dock-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  height: 30px;
+  padding: 0 var(--space-2) 0 var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--bg-sidebar);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+.t3-dock-head:hover { background: linear-gradient(var(--hover), var(--hover)), var(--bg-sidebar); color: var(--text); }
+.t3-dock-label { flex: 1; min-width: 0; text-align: left; }
+.t3-dock-count { color: var(--text-3); font-variant-numeric: tabular-nums; }
+.t3-dock-head .fold-chevron { display: inline-flex; color: var(--text-3); }
+.t3-dock-body { display: flex; flex-direction: column; gap: var(--t3-row-gap); padding-bottom: var(--space-1); }
+.t3-dock .show-more { margin-inline: var(--space-3); }
+
+/* «Ferdig»: one muted line each. */
+.thread-item.settled-row { min-height: 30px; padding: 2px var(--space-2) 2px var(--space-3); color: var(--text-3); }
+.thread-item.settled-row .thread-dot { display: none; }
+.thread-item.settled-row .thread-line { gap: var(--space-2); }
+.thread-item.settled-row .thread-title { flex: 1; min-width: 0; color: inherit; }
+.thread-item.settled-row:is(:hover, .active) { color: var(--text-2); }
+.thread-item.settled-row .thread-where { flex: none; opacity: .8; }
+.thread-item.settled-row .thread-actions { display: flex; align-items: center; }
+.thread-item.settled-row:not(:hover, :focus-within, .menu-open) .thread-actions :is(.thread-pin, .thread-menu) { display: none; }
+
+/* The foot: icons only, no boxes. */
+.sidebar-foot.t3-foot { gap: 2px; padding: var(--space-2) var(--space-2) var(--space-3); border-top: 0; }
+.t3-foot .icon-button { width: 30px; height: 30px; color: var(--text-3); background: transparent; border: 0; }
+.t3-foot .icon-button:hover,
+.t3-foot .icon-button[aria-current="page"] { color: var(--text); background: var(--hover); }
+.t3-foot .profile-button { flex: none; width: 32px; padding: 0; justify-content: center; }
+.t3-foot .profile-text { display: none; }

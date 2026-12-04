@@ -1,4 +1,3 @@
-import { chooseWorkspace, isAcpWorkspace, openWorkspaceStart } from "../state/workspace-kind";
 import { IconPullRequest } from "./GitHubShared";
 import { openGitHubRoom } from "../state/github";
 // The command palette (Ctrl+K): one field for actions, chats, files in the project and the text of
@@ -15,16 +14,15 @@ import { on } from "../lib/socket";
 import { gitInfo } from "../state/home";
 import { threadState, STATE_LABEL } from "../state/thread-status";
 import { threadSlashActions } from "./slash-thread";
-import { acpPaletteItems } from "./command-palette-acp";
 import { confirmDialog } from "./dialogs";
 import { ScriptIcon } from "./project-script-icons";
 import { actions, focusedThread } from "../state/actions";
 import { openArtifacts, closeArtifacts } from "../state/artifacts";
 import { closePalette, openProfile, palette, recentFiles, requestFile, type PaletteTab } from "../state/nav";
 import { openThread } from "../state/navigate";
+import { isDirectThread } from "../state/workspace-kind";
 import { requestBrowserTab, showPanel } from "../state/panel";
-import { studioOpen } from "../state/studio";
-import { enterMode, enterStudio } from "./ModeSwitch";
+import { enterMode, toggleCodeWorkspace } from "./ModeSwitch";
 import { openChromeImport, openCookieImport } from "./dialog-state";
 import { displayKeys, keysFor } from "../state/shortcuts";
 import { IconArchive, IconArtifact, IconChat, IconCode, IconCompose, IconFile, IconFolder, IconHelp, IconInfo, IconIssue, IconKeyboard, IconPanel, IconSearch, IconSettings, IconSidebar, IconSpark, IconSplitRight, IconStudio, IconSun, IconUser, IconClock, IconPin, IconBranch, IconGlobe, IconBookmark } from "./icons";
@@ -76,21 +74,16 @@ const hasListedThread = () => listed(focusedThread());
 
 const ACTIONS = (): ActionDef[] => [
   { id: "thread.new", label: t("Ny tråd"), icon: IconCompose, keys: "thread.new", quick: true, run: actions.newThread },
-  ...acpPaletteItems({ thread: focusedThread(), project: currentProject() }),
-  { id: "workspace.start", workspace: true, label: t("Åpne startskjerm"), icon: IconCode, run: () => openWorkspaceStart() },
-  { id: "workspace.acp", workspace: true, label: t("Bytt til ACP & Pi"), icon: IconCode, when: () => !isAcpWorkspace(), run: () => chooseWorkspace("acp") },
-  { id: "workspace.api", workspace: true, label: t("Bytt til Direkte API"), icon: IconChat, when: isAcpWorkspace, run: () => chooseWorkspace("api") },
   { id: "thread.settle", workspace: true, label: t("Merk tråd ferdig"), words: "settle", icon: IconArchive, when: hasListedThread, run: () => threadSlashActions.settle({ thread: focusedThread(), arg: "" }) },
   { id: "thread.snooze", workspace: true, label: t("Slumre tråd"), words: "snooze", icon: IconClock, keys: "thread.snooze", when: hasListedThread, run: () => threadSlashActions.snooze({ thread: focusedThread(), arg: "" }) },
   { id: "thread.handoff", workspace: true, label: t("Flytt tråd til nytt Git-arbeidstre…"), words: "worktree handoff", icon: IconBranch,
     when: () => !!focusedThread()?.projectId && !focusedThread()?.worktreePath && !focusedThread()?.running,
     run: () => { const thread = focusedThread(); if (thread) return import("./WorktreeHandoffDialog").then(m => m.openWorktreeHandoff(thread)); } },
-  { id: "chat.new", label: t("Ny tråd i Chat"), when: () => !isAcpWorkspace(), words: t("chat uten prosjekt"), icon: IconChat, run: actions.newChat },
+  { id: "chat.new", label: t("Ny tråd i Chat"), words: t("chat uten prosjekt"), icon: IconChat, run: actions.newChat },
   { id: "folder.open", label: t("Åpne mappe"), words: "prosjekt", icon: IconFolder, keys: "folder.open", quick: true, run: actions.openFolder },
   { id: "settings.open", label: t("Innstillinger"), icon: IconSettings, keys: "settings.open", quick: true, run: () => actions.settings() },
-  { id: "view.mode", label: mode() === "chat" ? t("Bytt til Kode") : studioOpen() ? t("Bytt til Chat") : t("Bytt til Kode Studio"), words: t("modus chat kode studio"), icon: mode() === "chat" ? IconCode : studioOpen() ? IconChat : IconStudio, keys: "view.mode", quick: true, when: () => !isAcpWorkspace(), run: actions.toggleMode },
-  { id: "studio.open", label: t("Åpne Kode Studio"), words: t("studio editor arbeidsflate filer"), icon: IconStudio, when: () => !isAcpWorkspace() && !(mode() === "code" && studioOpen()), run: enterStudio },
-  { id: "code.open", label: t("Bytt til vanlig Kode"), words: t("kode samtale panel"), icon: IconCode, when: () => mode() === "code" && studioOpen(), run: () => enterMode("code") },
+  { id: "view.codeWorkspace", label: t("Filer og editor"), icon: IconStudio, when: () => mode() === "code", run: toggleCodeWorkspace },
+  { id: "view.mode", label: mode() === "chat" ? t("Bytt til Kode") : t("Bytt til Chat"), words: t("modus chat kode"), icon: mode() === "chat" ? IconCode : IconChat, keys: "view.mode", quick: true, run: actions.toggleMode },
   { id: "pane.new", label: t("Ny rute"), icon: IconSplitRight, keys: "pane.new", run: actions.newPane },
   { id: "thread.search", label: t("Søk i tråder"), icon: IconSearch, keys: "thread.search", run: actions.searchThreads },
   { id: "view.sidebar", label: t("Vis eller skjul sidefanen"), icon: IconSidebar, keys: "view.sidebar", run: actions.toggleSidebar },
@@ -102,13 +95,13 @@ const ACTIONS = (): ActionDef[] => [
   { id: "import.cookies", label: t("Importer informasjonskapsler"), words: t("nettleser cookies innlogget logg inn chrome chromium firefox import"), icon: IconCookie, run: openCookieImport }, // round 12
   { id: "thread.rename", label: t("Gi tråden nytt navn"), icon: IconPencil, keys: "thread.rename", when: () => !!focusedThread(), run: actions.rename },
   { id: "thread.fork", label: t("Lag gaffel av tråden"), words: t("gaffel forgrening forgren fork kopier"), icon: IconBranch, when: () => !!focusedThread(), run: actions.fork },
-  { id: "profile.open", label: t("Profil"), when: () => !isAcpWorkspace(), words: t("statistikk tokens"), icon: IconUser, run: () => { closeArtifacts(); openProfile(); } },
+  { id: "profile.open", label: t("Profil"), words: t("statistikk tokens"), icon: IconUser, run: () => { closeArtifacts(); openProfile(); } },
   { id: "github.pulls", label: t("Pull requests"), icon: IconPullRequest, run: () => openGitHubRoom("pull") },
   { id: "github.issues", label: t("Issues"), icon: IconIssue, run: () => openGitHubRoom("issues") },
-  { id: "artifacts.open", label: t("Artifacts"), when: () => !isAcpWorkspace(), icon: IconArtifact, run: () => openArtifacts() },
-  { id: "skills.open", label: t("Skills"), when: () => !isAcpWorkspace(), icon: IconSpark, run: actions.skills },
-  { id: "schedules.open", label: t("Planlagte oppgaver"), when: () => !isAcpWorkspace(), words: "planlagt", icon: IconClock, run: actions.scheduled },
-  { id: "archive.open", label: t("Arkiverte tråder"), when: () => !isAcpWorkspace(), icon: IconArchive, run: () => setSettingsOpen("archived") },
+  { id: "artifacts.open", label: t("Artifacts"), icon: IconArtifact, run: () => openArtifacts() },
+  { id: "skills.open", label: t("Skills"), icon: IconSpark, run: actions.skills },
+  { id: "schedules.open", label: t("Planlagte oppgaver"), words: "planlagt", icon: IconClock, run: actions.scheduled },
+  { id: "archive.open", label: t("Arkiverte tråder"), icon: IconArchive, run: () => setSettingsOpen("archived") },
   { id: "theme.light", label: t("Lyst tema"), words: "tema", icon: IconSun, run: () => actions.theme("light") },
   { id: "theme.dark", label: t("Mørkt tema"), words: "tema", icon: IconSun, run: () => actions.theme("dark") },
   { id: "theme.system", label: t("Følg systemets tema"), words: "tema", icon: IconSun, run: () => actions.theme("system") },
@@ -287,7 +280,7 @@ function Palette(props: { initial: PaletteTab; initialQuery: string }) {
     timer = setTimeout(() => {
       if (wantThreads) {
         get<Thread[]>(`/api/threads/search?q=${encodeURIComponent(q)}`)
-          .then((threads) => id === seq && setFound({ query: q, threads: threads.filter((th) => listed(th) && !th.archived) }))
+          .then((threads) => id === seq && setFound({ query: q, threads: threads.filter((th) => isDirectThread(th) && listed(th) && !th.archived) }))
           .catch(() => undefined);
       }
       if (wantFiles) {

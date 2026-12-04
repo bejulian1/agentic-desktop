@@ -117,21 +117,22 @@ flow("Arbeidsflate: fargede prosjektikoner, tolinjers Kode-rader, verktøy og br
   // The message field: one calm box once the thread has started.
   assert.equal(await page.locator(".composer-context").count(), 0, "ingen prosjektlinje over feltet");
   // v1.4.1, Romslig (T3-stil): a taller field, a paperclip that opens the file picker at once, and
-  // one menu for model, effort and permissions.
+  // the model and effort beside the permission.
   const composer = page.locator(".pane-inner.focused form.composer");
   assert.equal(await composer.evaluate((el) => el.classList.contains("composer-large")), true);
   assert.ok((await composer.boundingBox())!.height >= 104, "høyere felt");
   const chooser = page.waitForEvent("filechooser");
   await composer.getByTestId("attach-files").click();
   assert.equal((await chooser).isMultiple(), true, "filvelgeren åpnes direkte");
-  for (const gone of ["effort-button", "permission-button"]) assert.equal(await composer.getByTestId(gone).count(), 0, gone);
-  await composer.getByTestId("model-button").click();
-  const menu = page.getByTestId("model-menu");
-  const permissions = menu.getByTestId("model-permissions");
-  await permissions.getByRole("radio", { name: "Godkjenn for meg" }).click();
-  await waitFor(async () => (await h.api("GET", "/api/bootstrap")).projects.find((p: any) => p.id === project.id)?.permissionMode === "accept-edits", "tillatelsen er lagret fra modellmenyen");
-  await permissions.getByRole("radio", { name: "Godkjenn for meg", checked: true }).waitFor();
-  assert.equal(await menu.isVisible(), true, "menyen er fortsatt åpen");
+  assert.equal(await composer.getByTestId("effort-button").count(), 0, "innsatsen er i modellvelgeren");
+  // The permission sits beside the model in the row and opens the compact Tillatelser popover.
+  await composer.getByTestId("permission-button").click();
+  const menu = page.getByTestId("model-permissions");
+  await menu.getByRole("radio", { name: "Godkjenn for meg" }).click();
+  await waitFor(async () => (await h.api("GET", "/api/bootstrap")).projects.find((p: any) => p.id === project.id)?.permissionMode === "accept-edits", "tillatelsen er lagret fra feltet");
+  await menu.getByRole("radio", { name: "Godkjenn for meg", checked: true }).waitFor();
+  await composer.getByTestId("permission-button").getByText("Godkjenn for meg").waitFor();
+  assert.equal(await menu.isVisible(), true, "popoveren er fortsatt åpen");
   await page.keyboard.press("Escape");
   // Search from the field still finds the thread.
   await quick.getByRole("searchbox", { name: "Søk i tråder" }).fill("demo");

@@ -3,9 +3,7 @@
 // costs the same at message 5 and at message 5 000.
 import { batch, createSignal, type Accessor, type Setter } from "solid-js";
 import type {
-  AcpToolDetail,
   ApprovalDecision,
-  ApprovalPreview,
   AnswerModel,
   Attachment,
   ChangedFile,
@@ -21,9 +19,6 @@ import type {
   Usage,
   WebSource,
 } from "../../../shared/protocol";
-import { acpPlans } from "./acp-plan";
-import { setLastFailure } from "./acp-session";
-import { applyToolDetail } from "./acp-tool-detail";
 import type { HookEvent, HookOutcome } from "../../../shared/hooks";
 import type { ImportedToolNote } from "../../../shared/history-import";
 import { ApiError, getWithHeaders } from "../lib/api";
@@ -128,7 +123,6 @@ export interface ToolRow extends RowBase {
   screenshotId?: string;
   files?: ChatFile[];
   sources?: WebSource[]; // round 13: what a web search found, or the page that was read
-  acp?: AcpToolDetail;
   onOutput?: () => void;
 }
 
@@ -139,7 +133,6 @@ export interface ApprovalRow extends RowBase {
   detail: string;
   canAllowAlways: boolean;
   allowAlways?: string; // what "Tillat alltid" saves: "git status …", an exact command or a tool
-  preview?: ApprovalPreview;
   callId: string;
   tool?: string; // the tool that asks, and what it was given, for a card in plain words
   input?: unknown;
@@ -360,7 +353,7 @@ class Folder {
     if (task) Object.assign(task, change);
   }
 
-  constructor(private code: boolean, private threadId?: string) {}
+  constructor(private code: boolean) {}
 
   private add(row: Row): void {
     this.finishText(); // Whatever comes next, earlier text in this run is complete.
@@ -509,10 +502,6 @@ class Folder {
         }
         return;
       }
-      case "tool.updated": {
-        applyToolDetail(this.tools.get(event.callId), event);
-        return;
-      }
       case "tool.finished": {
         const row = this.tools.get(event.callId);
         if (!row) return;
@@ -524,10 +513,6 @@ class Folder {
         if (event.files) row.files = event.files;
         row.touch();
         this.task(event.callId, { status: event.status });
-        return;
-      }
-      case "plan.updated": {
-        if (this.threadId) acpPlans.apply(this.threadId, event.entries);
         return;
       }
       case "question.requested": {
@@ -552,7 +537,6 @@ class Folder {
           detail: event.detail,
           canAllowAlways: event.canAllowAlways,
           allowAlways: event.allowAlways,
-          preview: event.preview,
           callId: event.callId,
           tool: asking?.tool,
           input: asking?.input,
@@ -682,7 +666,6 @@ class Folder {
         }
         this.work = null;
         this.agents = null;
-        if (this.threadId) setLastFailure(this.threadId, event.failure);
         if (event.status !== "done") this.add({ ...base(`end-${event.runId}`), kind: "notice", status: event.status, error: event.error, ...(event.failure ? { failure: event.failure } : {}) });
         // A turn that did something ends with one short line about it (done or stopped; an error
         // has its own card).
@@ -701,7 +684,6 @@ class Folder {
         }
         return;
       case "run.started": {
-        if (this.threadId) setLastFailure(this.threadId, undefined);
         const model = event.model ?? { modelId: event.modelId };
         if (this.selectedModel && this.selectedModel.modelId !== model.modelId) {
           this.add({ ...base(`model-change-run-${event.runId}`), kind: "model-change", from: this.selectedModel, to: model });
@@ -793,7 +775,7 @@ export class ThreadModel {
   constructor(id: string, code: boolean) {
     this.id = id;
     this.code = code;
-    this.folder = new Folder(code, id);
+    this.folder = new Folder(code);
     [this.questions, this.setQuestions] = createSignal<QuestionRow[]>([]);
     [this.chunks, this.setChunks] = createSignal<Chunk[]>([]);
     [this.queued, this.setQueued] = createSignal<QueuedMessage[]>([]);
@@ -1085,8 +1067,6 @@ export function retainModel(model: ThreadModel): () => void {
 
 export function forgetModel(id: string): void {
   models.delete(id);
-  acpPlans.clear(id);
-  setLastFailure(id, undefined);
 }
 
 // The log was cut back (Chat: an edited message or a new answer), so what is in memory no longer
@@ -1094,8 +1074,6 @@ export function forgetModel(id: string): void {
 function resetModel(id: string, revision?: number): void {
   const model = models.get(id);
   if (!model || model.historyRevision === revision) return;
-  acpPlans.clear(id);
-  setLastFailure(id, undefined);
   if (model.refs > 0) void model.reload();
   else models.delete(id);
 }

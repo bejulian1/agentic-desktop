@@ -6,9 +6,8 @@ import { t } from "../lib/i18n";
 import { For, Show } from "solid-js";
 import { NO_FALLBACK_MODEL, type PermissionMode, type ProjectConfig } from "../../../shared/protocol";
 import { app } from "../state/app";
-import { drivers, isAcpWorkspace } from "../state/workspace-kind";
 import { Select } from "./Select";
-import { AcpFallbackPicker, AcpProjectDefaultsPicker, fallbackModelChoices } from "./settings/project-parts";
+import { fallbackModelChoices } from "./settings/project-parts";
 
 export { openProjectSettings } from "./dialog-state";
 
@@ -29,11 +28,6 @@ export function AgentTab(props: {
   onModel: (id: string | null) => void;
   fallback?: string | null;
   onFallback?: (id: string | null) => void;
-  acpEngine?: string | null;
-  acpModel?: string | null;
-  onAcp?: (engine: string | null, model: string | null) => void;
-  acpFallback?: string | null;
-  onAcpFallback?: (id: string | null) => void;
   permission: PermissionMode;
   onPermission: (mode: PermissionMode) => void;
   browserAccess: boolean | null;
@@ -49,7 +43,7 @@ export function AgentTab(props: {
   const browserValue = () => (props.browserAccess === null ? "inherit" : props.browserAccess ? "allow" : "block");
   return (
     <div class="project-agent">
-      <Show when={!isAcpWorkspace()}><div class="project-agent-row">
+      <div class="project-agent-row">
         <div class="setting-text"><strong>{t("Standardmodell")}</strong><span class="muted">{t("Nye tråder i prosjektet bruker denne.")}</span></div>
         <Select<string | null>
           label={t("Standardmodell")}
@@ -57,8 +51,8 @@ export function AgentTab(props: {
           options={[{ value: null, label: t("Appens standard") }, ...app.models.map((m) => ({ value: m.id as string | null, label: m.name }))]}
           onChange={props.onModel}
         />
-      </div></Show>
-      <Show when={!isAcpWorkspace() && props.onFallback}><div class="project-agent-row">
+      </div>
+      <Show when={props.onFallback}><div class="project-agent-row">
         <div class="setting-text"><strong>{t("Reservemodell")}</strong><span class="muted">{t("Brukes automatisk én gang hvis hovedmodellen er midlertidig utilgjengelig eller treffer en grense.")}</span></div>
         <Select<string | null>
           label={t("Reservemodell")}
@@ -71,19 +65,10 @@ export function AgentTab(props: {
           onChange={(id) => props.onFallback?.(id)}
         />
       </div></Show>
-      <Show when={isAcpWorkspace() && props.onAcp}><div class="project-agent-row">
-        <div class="setting-text"><strong>{t("Standard ACP-agent")}</strong><span class="muted">{t("Agenten og modellen nye tråder i dette prosjektet starter med i ACP & Pi-arbeidsflaten.")}</span></div>
-        <AcpProjectDefaultsPicker engine={props.acpEngine ?? null} model={props.acpModel ?? null} onChange={(engine, model) => props.onAcp?.(engine, model)} />
-      </div></Show>
-      <Show when={isAcpWorkspace() && props.onAcpFallback && drivers().length > 0}><div class="project-agent-row">
-        <div class="setting-text"><strong>{t("Reserveagent (ACP)")}</strong><span class="muted">{t("Overstyrer appens reserveagent for ACP-tråder i dette prosjektet.")}</span></div>
-        <AcpFallbackPicker engineId={props.acpFallback ?? null} project={{ fallbackModelId: props.fallback, defaultModelId: props.model }} inheritLabel={t("Appens standard")} onEngine={(id) => props.onAcpFallback?.(id)} testid="edit-project-acp-fallback" />
-      </div></Show>
       <div class="project-agent-row">
         <div class="setting-text"><strong>{t("Tillatelser")}</strong><span class="muted">{PERMISSION_TEXT[props.permission]}</span></div>
         <Select<PermissionMode> label={t("Tillatelser")} value={props.permission} options={PERMISSIONS} onChange={props.onPermission} />
       </div>
-      <Show when={!isAcpWorkspace()}>
       <div class="project-agent-row">
         <div class="setting-text"><strong>{t("Agenttilgang til nettleseren")}</strong><span class="muted">{t("Overstyrer den globale innstillingen for dette prosjektet.")}</span></div>
         <Select<string>
@@ -104,7 +89,6 @@ export function AgentTab(props: {
           placeholder={t("Gjelder bare dette prosjektet, og går foran de globale instruksjonene.")}
         />
       </label>
-      </Show>
     </div>
   );
 }

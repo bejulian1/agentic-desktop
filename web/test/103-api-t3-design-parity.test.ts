@@ -1,4 +1,4 @@
-// Direkte API with the look of the ACP workspace, end to end in headless Chrome: the Innboks |
+// Direct API in headless Chrome: the Innboks |
 // Tråder | Prosjekter sidebar with quick triage in Kode and Chat, a worktree that inherits its
 // repository's icon, the project and provider marks in the top bar, and the Bruk page with its
 // totals, provider shares, charts and models. Every turn is answered by the demo model, the
@@ -11,7 +11,7 @@ import { test, type TestContext } from "node:test";
 import type { Browser, Locator, Page } from "playwright-core";
 import type { Project, Thread } from "../../shared/protocol.ts";
 import { startHarness, tempDir } from "../../server/test/helpers.ts";
-import { closeChrome, launchChrome, pane, ROOT, threadItem, waitFor, watchErrors } from "./harness.ts";
+import { closeChrome, launchChrome, pane, ROOT, threadItem, waitFor, watchErrors, GROUPED_SIDEBAR } from "./harness.ts";
 
 const FAVICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="3" fill="#e2572b"/><path d="M4 11V5h2l2 3 2-3h2v6h-2V8l-2 3-2-3v3z" fill="#fff"/></svg>';
 const DEMO = "mock-demo";
@@ -40,6 +40,7 @@ async function workspace(context: TestContext): Promise<Workspace> {
     else process.env.HOME = realHome;
   });
   const h = await startHarness(context, { webDist, homeDir: home, mockDelayMs: 1 });
+  h.app.store.updateSettings(GROUPED_SIDEBAR);
 
   const folder = path.join(root, "kontrollplan");
   mkdirSync(path.join(folder, "src"), { recursive: true });
@@ -69,7 +70,7 @@ async function openApp(browser: Browser, link: string, errors: string[], options
   watchErrors(page, errors);
   await page.goto(link);
   await page.locator('[data-testid="connection"][data-state="online"]').first().waitFor({ state: "attached" });
-  await page.locator(".sidebar").getByTestId("acp-sidebar-views").waitFor();
+  await page.locator(".sidebar").getByTestId("sidebar-views").waitFor();
   return page;
 }
 
@@ -99,7 +100,7 @@ const rgb = (hex: string) => `rgb(${[1, 3, 5].map((at) => parseInt(hex.slice(at,
 const inboxSections = (inbox: Locator) => inbox.evaluate((list) => {
   const out: Array<[string, string[]]> = [];
   for (const child of list.children) {
-    if (child.matches(".acp-inbox-label")) out.push([child.firstElementChild?.textContent ?? child.textContent!, []]);
+    if (child.matches(".inbox-label")) out.push([child.firstElementChild?.textContent ?? child.textContent!, []]);
     else if (child instanceof HTMLElement && child.dataset.threadItem) out.at(-1)![1].push(child.dataset.threadItem);
   }
   return out.map(([label, ids]) => [label, ids.sort()] as const);
@@ -134,8 +135,8 @@ test("Direkte API Kode: the mode switch and the three views, Trenger deg, quick 
     const page = await openApp(browser, h.app.link, errors, { mode: "code", sidebarWidth: 240 });
     const sidebar = page.locator(".sidebar");
     assert.equal((await box(sidebar)).width, 240);
-    const views = sidebar.getByTestId("acp-sidebar-views");
-    const view = (id: "inbox" | "threads" | "projects") => views.locator(`[data-acp-view="${id}"]`);
+    const views = sidebar.getByTestId("sidebar-views");
+    const view = (id: "inbox" | "threads" | "projects") => views.locator(`[data-sidebar-view="${id}"]`);
     const pressed = () => views.getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-pressed")));
     assert.deepEqual(await pressed(), ["false", "false", "true"], "Direkte API starts in Prosjekter");
     assert.equal(await views.getAttribute("aria-label"), "Sidepanelets visning");
@@ -149,14 +150,14 @@ test("Direkte API Kode: the mode switch and the three views, Trenger deg, quick 
     assert.deepEqual(await pressed(), ["true", "false", "false"]);
     await waitFor(() => h.app.store.settings().sidebarGroupBy === "inbox", "the view is saved");
     const inbox = sidebar.getByTestId("sidebar-inbox");
-    await view("inbox").locator(".acp-sidebar-count").getByText("2", { exact: true }).waitFor();
+    await view("inbox").locator(".sidebar-count").getByText("2", { exact: true }).waitFor();
     assert.deepEqual(await inboxSections(inbox), [["Trenger deg", [waiting.id, unread.id].sort()], ["Nylig", [done.id]]]);
-    assert.equal(await inbox.locator(".acp-inbox-label").first().locator(".acp-sidebar-count").textContent(), "2");
+    assert.equal(await inbox.locator(".inbox-label").first().locator(".sidebar-count").textContent(), "2");
 
-    // Kode | Chat | Studio and the three views are two switches of one shape, at one pair of edges.
+    // Chat | Kode and the three views are two switches of one shape, at one pair of edges.
     const modeSwitch = sidebar.locator(".sidebar-mode");
-    assert.deepEqual(await modeSwitch.locator(".mode-label").allTextContents(), ["Chat", "Kode", "Studio"]);
-    assert.deepEqual(await modeSwitch.getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-pressed"))), ["false", "true", "false"]);
+    assert.deepEqual(await modeSwitch.locator(".mode-label").allTextContents(), ["Chat", "Kode"]);
+    assert.deepEqual(await modeSwitch.getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-pressed"))), ["false", "true"]);
     await page.mouse.move(900, 500);
     const modeBox = await box(modeSwitch);
     const switchBox = await box(views);
@@ -169,8 +170,8 @@ test("Direkte API Kode: the mode switch and the three views, Trenger deg, quick 
     const viewBoxes = await boxes(views.getByRole("button"));
     assert.ok(same(viewBoxes.map((item) => item.top)), "the three views share one row");
     for (const item of [...viewBoxes, ...await boxes(modeSwitch.getByRole("button"))]) assert.ok(item.left >= switchBox.left && item.right <= switchBox.right, "every button is inside its switch");
-    assert.deepEqual(await views.locator(".acp-sidebar-view-label").allTextContents(), ["Innboks", "Tråder", "Prosjekter"]);
-    for (const label of await views.locator(".acp-sidebar-view-label").all()) assert.ok(!await cut(label), `«${await label.textContent()}» is not cut`);
+    assert.deepEqual(await views.locator(".sidebar-view-label").allTextContents(), ["Innboks", "Tråder", "Prosjekter"]);
+    for (const label of await views.locator(".sidebar-view-label").all()) assert.ok(!await cut(label), `«${await label.textContent()}» is not cut`);
 
     // Bruk, Leverandører, Artifacts and Skills under it: one row height, one rhythm, icons in one
     // column, and counts in pills of one shape that end at one edge.
@@ -186,12 +187,12 @@ test("Direkte API Kode: the mode switch and the three views, Trenger deg, quick 
     assert.deepEqual([rowBoxes[0].left, rowBoxes[0].right], [switchBox.left, switchBox.right], "at the edges of the switch above them");
     const icons = await Promise.all(rows.map((row) => box(row.locator("svg").first())));
     assert.ok(same(icons.map((icon) => icon.left + icon.width / 2)), "the icons stand in one column");
-    const pills = [usage.locator(".acp-sidebar-count"), providers.locator(".acp-sidebar-count"), artifacts.locator(".nav-count")];
+    const pills = [usage.locator(".sidebar-count"), providers.locator(".sidebar-count"), artifacts.locator(".nav-count")];
     const pillBoxes = await Promise.all(pills.map(box));
     assert.ok(same(pillBoxes.map((pill) => pill.right)) && same(pillBoxes.map((pill) => pill.height)), "the pills end at one edge and are equally tall");
     const pillShape = (pill: Locator) => pill.evaluate((element) => { const style = getComputedStyle(element); return [style.borderRadius, style.borderTopWidth, style.fontSize, style.paddingLeft]; });
     assert.deepEqual(await pillShape(pills[2]), await pillShape(pills[0]), "Artifacts counts in the same pill as Bruk");
-    assert.equal(await usage.locator(".acp-sidebar-count").getAttribute("title"), "Siste 7 dager");
+    assert.equal(await usage.locator(".sidebar-count").getAttribute("title"), "Siste 7 dager");
     assert.deepEqual([await text(pills[1]), await pills[1].getAttribute("data-tone")], ["0", "warn"], "no provider has a key in this test");
     // The rows light up alike under the pointer, once the colour has faded in (150 ms at most).
     const idle = await background(artifacts);
@@ -218,13 +219,13 @@ test("Direkte API Kode: the mode switch and the three views, Trenger deg, quick 
     assert.equal(await row.locator(".thread-provider svg.provider-glyph").getAttribute("data-provider"), "demo");
     const doneRow = threadItem(page, done.id);
     await waitFor(() => loaded(doneRow.locator(".thread-where img.project-favicon")), "the repository's own icon has loaded");
-    const age = await box(doneRow.locator(".acp-inbox-age"));
+    const age = await box(doneRow.locator(".inbox-age"));
     const longTitle = await box(doneRow.locator(".thread-title"));
     assert.ok(await cut(doneRow.locator(".thread-title")), "a long title ends in an ellipsis");
     assert.ok(longTitle.right <= age.left && age.left - longTitle.right <= 12, "and uses the line up to the age");
     // A finished thread has a check before its age, a gap away from it and inside the row.
-    const check = await box(doneRow.locator(".acp-inbox-age .thread-done"));
-    const time = await box(doneRow.locator(".acp-inbox-age .thread-time"));
+    const check = await box(doneRow.locator(".inbox-age .thread-done"));
+    const time = await box(doneRow.locator(".inbox-age .thread-time"));
     assert.ok(time.left - check.right >= 3, `the check does not touch the age: ${time.left - check.right}px`);
     assert.ok(time.right <= (await box(doneRow)).right);
 
@@ -272,7 +273,7 @@ test("Direkte API Kode: the mode switch and the three views, Trenger deg, quick 
     const until = h.app.store.thread(unread.id)!.snoozedUntil!;
     assert.ok(until >= snoozeFrom + 2 * 3_600_000 - 1000 && until <= Date.now() + 2 * 3_600_000 + 1000, "for two hours");
     await waitFor(async () => JSON.stringify(await inboxSections(inbox)) === JSON.stringify([["Trenger deg", [waiting.id]], ["Nylig", [done.id]]]), "the snoozed thread left the inbox");
-    await view("inbox").locator(".acp-sidebar-count").getByText("1", { exact: true }).waitFor();
+    await view("inbox").locator(".sidebar-count").getByText("1", { exact: true }).waitFor();
 
     // ✓ archives the finished thread, with a way to undo it.
     await doneRow.hover();
@@ -288,7 +289,7 @@ test("Direkte API Kode: the mode switch and the three views, Trenger deg, quick 
     await inbox.waitFor({ state: "detached" });
     await sidebar.getByTestId("project-list").waitFor();
     await threadItem(page, waiting.id).waitFor();
-    assert.equal(await sidebar.locator(".acp-worktree").count(), 0, "no project groups in the thread list");
+    assert.equal(await sidebar.locator(".worktree").count(), 0, "no project groups in the thread list");
     assert.equal(h.app.store.settings().sidebarGroupBy, "project");
 
     // Prosjekter: the worktree stands under its repository, named by its branch, with the
@@ -296,16 +297,16 @@ test("Direkte API Kode: the mode switch and the three views, Trenger deg, quick 
     await view("projects").click();
     assert.deepEqual(await pressed(), ["false", "false", "true"]);
     await sidebar.getByTestId("project-list").waitFor({ state: "detached" });
-    const group = sidebar.locator(`.acp-repo-worktrees .acp-worktree[data-project="${worktree.name}"]`);
+    const group = sidebar.locator(`.repo-worktrees .worktree[data-project="${worktree.name}"]`);
     await group.waitFor();
     assert.equal(await group.locator(".group-title").textContent(), "feature/innboks");
-    const inherited = group.locator(".acp-worktree-glyph img.project-favicon");
+    const inherited = group.locator(".worktree-glyph img.project-favicon");
     await waitFor(() => loaded(inherited), "the worktree shows the repository's icon");
     assert.match((await inherited.getAttribute("src"))!, new RegExp(`^/api/projects/(${worktree.id}|${main.id})/favicon\\?v=`));
     const own = sidebar.locator(`.group[data-project="${main.name}"] > .group-head img.project-favicon`).first();
     await waitFor(() => loaded(own), "the repository shows its own icon");
     const icon = await box(inherited);
-    const badge = await box(group.locator(".acp-worktree-glyph > svg"));
+    const badge = await box(group.locator(".worktree-glyph > svg"));
     const head = await box(group.locator(".group-head"));
     const overlap = Math.max(0, Math.min(icon.right, badge.right) - Math.max(icon.left, badge.left)) * Math.max(0, Math.min(icon.bottom, badge.bottom) - Math.max(icon.top, badge.top));
     assert.ok(badge.width <= 10 && badge.height <= 10, "the badge is small");
@@ -343,7 +344,7 @@ test("Direkte API Kode: the mode switch and the three views, Trenger deg, quick 
     const provider = crumb.locator(".topbar-api-provider");
     assert.equal(await provider.getAttribute("title"), "Demo · Demo-modell (uten API)");
     assert.equal(await provider.locator("svg.provider-glyph").getAttribute("data-provider"), "demo");
-    assert.deepEqual(await crumb.evaluate((element) => [...element.children].map((child) => child.className.split(" ")[0])), ["project-glyph", "crumb-name", "crumb-slash", "topbar-acp-agent"]);
+    assert.deepEqual(await crumb.evaluate((element) => [...element.children].map((child) => child.className.split(" ")[0])), ["project-glyph", "crumb-name", "crumb-slash", "topbar-api-provider"]);
     const crumbParts = async () => ({ icon: await box(crumbIcon), name: await box(crumbName), slash: await box(crumb.locator(".crumb-slash")), provider: await box(provider.locator("svg")) });
     let at = await crumbParts();
     assert.deepEqual([at.icon.width, at.icon.height, at.provider.width, at.provider.height], [14, 14, 14, 14], "both marks are drawn whole");
@@ -367,23 +368,26 @@ test("Direkte API Kode: the mode switch and the three views, Trenger deg, quick 
     assert.ok(!await cut(crumbName) && !await cut(title), "the project and the title are whole with the sidebar closed");
     assert.ok(await order(), "the crumb, the title and the tools stand after each other");
 
-    // A narrow window: Chat | Kode | Studio takes its place in the top bar as icons, the project is
-    // its icon alone, and nothing runs in under the tools at the right.
     await page.setViewportSize({ width: 760, height: 720 });
     const topMode = page.locator(".topbar-mode");
     await topMode.waitFor();
-    await waitFor(async () => (await box(crumbName)).width <= 1, "the project's name gives its place to the title");
-    assert.equal(await crumbName.textContent(), worktree.name, "and is still there to be read out");
-    assert.deepEqual(await topMode.locator(".mode-label").evaluateAll((labels) => labels.map((label) => getComputedStyle(label).display)), ["none", "none", "none"]);
-    assert.deepEqual(await topMode.getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label"))), ["Chat", "Kode", "Studio"]);
-    at = await crumbParts();
-    assert.deepEqual([at.icon.width, at.icon.height, at.provider.width, at.provider.height], [14, 14, 14, 14], "both marks are still whole");
-    assert.ok(at.icon.left >= (await box(topMode)).right && at.icon.right <= at.slash.left && at.slash.right <= at.provider.left, "the switch, the icon, the slash and the mark in a row");
-    assert.ok(at.provider.right <= (await box(title)).left + 6.5, "the provider's mark stands before the title");
+    assert.deepEqual(await topMode.getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label"))), ["Chat", "Kode"]);
+    assert.equal(await crumbName.textContent(), worktree.name);
+    assert.ok((await box(crumbName)).width > 40, "the project keeps a readable label");
+    assert.ok((await box(title)).width >= 60, "the thread keeps a readable label");
     assert.ok(await order(), "nothing overlaps in the narrow top bar");
-    assert.ok((await box(title)).width >= 30, "the title keeps a readable start");
     const edge = await box(page.locator(".topbar"));
-    for (const button of await page.locator(".topbar-right .icon-button:visible").all()) assert.ok(inside(await box(button), edge), "every tool at the right is whole");
+    const right = page.locator(".topbar-right");
+    await right.getByTestId("more-options").waitFor();
+    await right.locator(".panel-toggle").waitFor();
+    for (const button of await right.locator(".icon-button:visible").all()) assert.ok(inside(await box(button), edge), "every tool at the right is whole");
+
+    await toggle.click();
+    await sidebar.waitFor();
+    await sidebar.getByTestId("api-nav-providers").focus();
+    await page.keyboard.press("Escape");
+    await sidebar.waitFor({ state: "detached" });
+    assert.ok(await toggle.evaluate((button) => button === document.activeElement), "Escape returns focus to the sidebar toggle");
 
     // Answering the approval ends the turn; the thread no longer waits for anybody.
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -439,7 +443,7 @@ test("Direkte API Bruk and Leverandører: totals, provider shares with their mar
     const sidebar = page.locator(".sidebar");
     const usage = sidebar.getByTestId("api-nav-usage");
     // The sidebar reads the last seven days before the page is opened.
-    await usage.locator(".acp-sidebar-count").getByText("100k", { exact: true }).waitFor();
+    await usage.locator(".sidebar-count").getByText("100k", { exact: true }).waitFor();
     assert.equal(await usage.getAttribute("aria-current"), null);
 
     // Bruk opens the page, marks its row, and puts the focus on the page's heading.
@@ -574,7 +578,7 @@ test("Direkte API Bruk and Leverandører: totals, provider shares with their mar
 
     // Leverandører opens the settings on Modeller og leverandører, over whatever was open.
     const providers = sidebar.getByTestId("api-nav-providers");
-    assert.deepEqual([await text(providers.locator(".acp-sidebar-count")), await providers.locator(".acp-sidebar-count").getAttribute("data-tone")], ["0", "warn"], "no provider has a key");
+    assert.deepEqual([await text(providers.locator(".sidebar-count")), await providers.locator(".sidebar-count").getAttribute("data-tone")], ["0", "warn"], "no provider has a key");
     await providers.click();
     const settings = page.getByRole("region", { name: "Innstillinger", exact: true });
     await settings.waitFor();
@@ -627,10 +631,10 @@ test("Direkte API Chat: the same three views, inbox rows in title, mark and age 
   try {
     const page = await openApp(browser, h.app.link, errors, { mode: "chat", sidebarWidth: 240 });
     const sidebar = page.locator(".sidebar");
-    const views = sidebar.getByTestId("acp-sidebar-views");
-    const view = (id: "inbox" | "threads" | "projects") => views.locator(`[data-acp-view="${id}"]`);
+    const views = sidebar.getByTestId("sidebar-views");
+    const view = (id: "inbox" | "threads" | "projects") => views.locator(`[data-sidebar-view="${id}"]`);
     const pressed = () => views.getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-pressed")));
-    assert.deepEqual(await sidebar.locator(".sidebar-mode").getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-pressed"))), ["true", "false", "false"]);
+    assert.deepEqual(await sidebar.locator(".sidebar-mode").getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-pressed"))), ["true", "false"]);
     assert.deepEqual(await pressed(), ["false", "false", "true"]);
     for (const testId of ["api-nav-usage", "api-nav-providers"]) await sidebar.getByTestId(testId).waitFor();
 
@@ -640,13 +644,13 @@ test("Direkte API Chat: the same three views, inbox rows in title, mark and age 
     await view("inbox").click();
     assert.deepEqual(await pressed(), ["true", "false", "false"]);
     const inbox = sidebar.getByTestId("sidebar-inbox");
-    await view("inbox").locator(".acp-sidebar-count").getByText("1", { exact: true }).waitFor();
+    await view("inbox").locator(".sidebar-count").getByText("1", { exact: true }).waitFor();
     assert.deepEqual(await inboxSections(inbox), [["Trenger deg", [fresh.id]], ["Nylig", [read.id]]]);
 
     // A Chat row is one line: the title, the model's mark, then the age at the end, as in any list.
     const row = threadItem(page, read.id);
-    const parts = [".thread-title", ".thread-provider-chat", ".acp-inbox-age"];
-    const line = async () => ({ title: await box(row.locator(".thread-title")), mark: await box(row.locator(".thread-provider-chat svg.provider-glyph")), age: await box(row.locator(".acp-inbox-age")) });
+    const parts = [".thread-title", ".thread-provider-chat", ".inbox-age"];
+    const line = async () => ({ title: await box(row.locator(".thread-title")), mark: await box(row.locator(".thread-provider-chat svg.provider-glyph")), age: await box(row.locator(".inbox-age")) });
     const at = await line();
     assert.ok(at.title.right <= at.mark.left && at.mark.right <= at.age.left, "the title, the mark and the age follow each other");
     assert.ok(at.age.left - at.mark.right <= 12 && at.age.right <= (await box(row)).right, "the age ends the line");
@@ -675,7 +679,7 @@ test("Direkte API Chat: the same three views, inbox rows in title, mark and age 
     await threadItem(page, fresh.id).getByRole("button", { name: "Utsett i 2 timer", exact: true }).click();
     await waitFor(() => (h.app.store.thread(fresh.id)?.snoozedUntil ?? 0) > Date.now() + 2 * 3_600_000 - 5000, "the chat is snoozed for two hours");
     await waitFor(async () => JSON.stringify(await inboxSections(inbox)) === JSON.stringify([["Nylig", [read.id]]]), "the snoozed chat left the inbox");
-    await view("inbox").locator(".acp-sidebar-count").waitFor({ state: "detached" });
+    await view("inbox").locator(".sidebar-count").waitFor({ state: "detached" });
     await row.hover();
     await row.getByRole("button", { name: "Merk som ferdig og arkiver", exact: true }).click();
     await waitFor(() => h.app.store.thread(read.id)?.archived === true, "the chat is archived");

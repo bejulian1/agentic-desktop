@@ -194,15 +194,15 @@ flow("Chat-opprydding: Kode beholder modellvalg, tillatelsesvalg og sidefanen si
   assert.equal(await page.getByTestId("personality-button").count(), 0);
   await page.getByTestId("model-button").getByText("Demo-modell (uten API)", { exact: true }).waitFor();
   assert.equal(await page.getByTestId("model-button").locator(".provider-glyph").count(), 0);
-  await page.getByTestId("model-button").click();
+  await page.getByTestId("permission-button").click();
   await page.getByTestId("model-permissions").getByRole("radio", { name: "Be om godkjenning", checked: true }).waitFor();
   assert.equal(await page.getByTestId("model-permissions").getByRole("radio").count(), 3);
   await page.keyboard.press("Escape");
   assert.equal(await page.locator('.sidebar [data-section="projects"]').count(), 0, "Kode får ingen Chat-prosjektseksjon");
   assert.equal(await page.locator('.sidebar [data-chat-project="Bare Chat"]').count(), 0);
   const heading = page.locator('.sidebar [data-section="chats"]');
-  await heading.getByText("Chatter", { exact: true }).waitFor();
-  assert.equal(await heading.getByRole("button").count(), 0, "Kode har fortsatt Chatter uten +");
+  await heading.getByText("Tråder", { exact: true }).waitFor();
+  assert.equal(await heading.getByRole("button").count(), 0, "Kode har Tråder uten +");
   await page.locator('.sidebar [data-project="Kodeprosjekt"]').waitFor();
   const before = await storedThread(h, thread.id);
   await page.getByTestId("settings-gear").click();

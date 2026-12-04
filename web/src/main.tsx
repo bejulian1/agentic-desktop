@@ -10,7 +10,6 @@ import { desktop } from "./lib/desktop";
 import { wireGridEvents } from "./state/grid";
 import { prepareStartup } from "./state/startup";
 import { wireThreadEvents } from "./state/thread-model";
-import { wireAcpSession } from "./state/acp-session";
 import { installArtifactBoxes } from "./markdown/artifact-card";
 import { ExpiredScreen, Shell, SoloApp } from "./ui/App";
 import { wireNotifications } from "./state/home";
@@ -36,6 +35,10 @@ import "./styles/design.css"; // the design round (SPEC 28): polish after rounds
 import "./styles/runde14.css"; // round 14 (SPEC 30): key fields, app icons, forks, the archive and the missing folder bar
 import "./styles/runde15.css"; // round 15 (SPEC 31): the artifact box and panel, and the «Tekst» mark
 import "./styles/workspace-look.css"; // v1.4.0: T3-like workspace, two-line Kode rows, Arbeidsflate
+import "./styles/sidebar-navigation.css";
+import "./styles/api-taste.css";
+import "./styles/sidebar-calm.css"; // v1.6: a calmer, flatter sidebar
+import "./styles/markdown-extras.css"; // v1.6: file-type icons and Mermaid diagrams
 import "./styles/stream-craft.css"; // exploration runs, the status strip, thinking that folds itself, file jumps and queue actions
 
 // The token is in the fragment so it never reaches a log. It leaves the address bar at once.
@@ -105,13 +108,12 @@ async function boot(): Promise<void> {
   });
   prepareStartup();
   wireServerEvents();
-  wireAcpSession();
   wireThreadEvents();
   wireGridEvents();
   installArtifactBoxes();
   wireNotifications();
   const solo = new URLSearchParams(location.search).get("rute");
-  dispose = render(() => (solo ? <SoloApp threadId={solo} /> : <Shell />), root);
+  dispose = render(() => (solo && app.threads[solo] ? <SoloApp threadId={solo} /> : <Shell />), root);
   warmGlyphs();
   // The command palette is not part of the first view, but Mod+K should open it at once.
   requestIdleCallback(preloadPalette, { timeout: 3000 });

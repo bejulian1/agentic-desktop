@@ -86,7 +86,15 @@ export interface HarnessOptions {
   port?: number;
   env?: Record<string, string>;
   firstRun?: boolean;
+  // v1.6: the sidebar opens as the Inbox across projects. Most flows were written for the sidebar
+  // grouped by project, so they keep it (Innstillinger → «Grupper tråder etter prosjekt»); a flow
+  // about the Inbox passes false.
+  groupByProject?: boolean;
 }
+
+// The grouped sidebar for a test's server, set in its store before the page loads. The field is
+// set through a loose type so this works whether or not the server's Settings type knows it yet.
+export const GROUPED_SIDEBAR = { sidebarGroupByProject: true } as Record<string, unknown>;
 
 const CHROME_ARGS = ["--no-first-run", "--no-default-browser-check", "--disable-sync", "--mute-audio"];
 
@@ -134,9 +142,9 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
   const webDist = options.env?.AD_WEB_DIST ?? process.env.AD_WEB_DIST ?? path.join(ROOT, "web/dist");
   assert.ok(existsSync(path.join(webDist, "build-info.json")), "Bygg webgrensesnittet og legg build-info.json i AD_WEB_DIST først");
   const dataDir = realpathSync(mkdtempSync(path.join(tmpdir(), "ad-ui-data-")));
-  if (!options.firstRun) {
+  if (!options.firstRun || options.groupByProject !== false) {
     const store = new Store(dataDir);
-    try { store.updateSettings({ welcomeDone: true }); }
+    try { store.updateSettings({ ...(options.firstRun ? {} : { welcomeDone: true }), ...(options.groupByProject === false ? {} : GROUPED_SIDEBAR) }); }
     finally { store.close(); }
   }
   const projectDir = realpathSync(mkdtempSync(path.join(tmpdir(), "ad-ui-project-")));

@@ -1,0 +1,23 @@
+.repo-worktrees {
+  margin-inline-start: 16px;
+  padding-inline-start: 4px;
+  border-inline-start: 1px solid var(--border);
+}
+
+.worktree > .group-head .group-title {
+  font-size: var(--text-md);
+}
+
+.worktree-glyph {
+  display: inline-flex;
+  color: var(--text-3);
+}
+
+.worktree > .group-head:hover .worktree-glyph,
+.worktree > .group-head .group-toggle:focus-visible .worktree-glyph {
+  opacity: 0;
+}
+
+.worktree > .group-head .group-toggle:focus-visible .fold-chevron {
+  opacity: 1;
+}

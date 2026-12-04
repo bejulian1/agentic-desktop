@@ -2,6 +2,31 @@
 
 Hva som er lagt til, runde for runde. Nyeste øverst. Plassholdere er merket **Demo** i appen.
 
+## 1.6.0: Fokusert Direkte API med to moduser (Chat og Kode), T3-innboks med Arbeider/Ferdig, ekte offisielle merkevarelogoer, 1-til-1 meldingsfelt med kompakt Tillatelser-popover, Åpne en flate, Mermaid-diagrammer og 9 Git-tjenester (4. desember 2026, bygg 88)
+
+En stor opprydding og designoppgradering som gjør Agentic Desktop til en rendyrket, rolig og lynrask **Direkte API-app** med to tydelige moduser (**Chat** og **Kode**). Den eksterne ACP-/CLI-orkestreringen lever videre som den frittstående åpen kildekode-appen [Agentic Code](https://github.com/bejulian1/agentic-code). Samler PR #35–#41.
+
+**Ren Direkte API-app og to moduser (Chat & Kode)**
+
+- **To hovedfaner (`Chat | Kode`).** Den tredje Studio-fanen er slått sammen med Kode slik at filredigering, diff, terminal, nettleser og samtale lever naturlig i samme arbeidsflyt. ACP- og Pi-kjøretiden er fjernet fra appen, mens den innebygde Direkte API-harnessen er strammet inn med full støtte for reservemodeller og strukturert feilgjenoppretting ved ugyldige verktøykall.
+- **T3-innboks med `Arbeider` og `Ferdig` nederst.** Sidefanen starter nå som én samlet innboks på tvers av prosjekter med `Alle prosjekter`-filter, sammenleggbare bunnseksjoner for **`Arbeider`** (aktive kjøringer med løpende tid) og **`Ferdig`** (arkiverte tråder på én dempet linje), og en roligere, enklere venstremeny. Under **Innstillinger → Utseende → Innboks og rydding** (og sidepanelets `⋯`-meny) kan du skru på **Grupper tråder etter prosjekt** og skru av eller på **Flytt aktive tråder til «Arbeider»-seksjonen** (lagret i SQLite). [Skjermbilde](bilder/t3-innboks-flate.png)
+- **Reservemodell per prosjekt og smart tittelregenerering.** Prosjekter og tråder kan bruke en valgt reservemodell automatisk ved kvote- eller tjenestefeil, og trådmenyen kan generere nye korte titler med valgt modell (eller lokalt utdrag som renner uten kodeblokker og hemmeligheter).
+
+**Ekte merkevarelogoer, 1-til-1 meldingsfelt og kompakt Tillatelser-popover**
+
+- **55 ekte leverandørlogoer + 7 ekte Git-tjenestelogoer.** Håndtegnede plassholderikoner er byttet ut med de offisielle SVG-merkene fra `@lobehub/icons-static-svg` (MIT) og `simple-icons` (CC0) bundlet 100 % lokalt uten eksterne nettverkskall — inkludert Anthropic/Claude, OpenAI, Google Gemini, OpenRouter, xAI/Grok, Ollama, DeepSeek, Mistral, Kimi, Qwen, Meta, Perplexity, Groq, Together, Fireworks, HuggingFace, Azure, Bedrock, Vertex, Cloudflare, Vercel, GitHub, GitLab, Bitbucket, Codeberg, Gitea og Gerrit. [Skjermbilde av Leverandører](bilder/leverandorer-ikoner.png)
+- **6 primærleverandører + utvidbar katalog (70 leverandører) og 9 Git-tjenester.** Leverandørkatalogen viser de 6 viktigste leverandørene ryddig øverst med **Flere leverandører** rett under. Kildekontroll og lenking støtter nå 9 Git-tjenester (GitHub, GitLab, Bitbucket, Codeberg, Azure DevOps, Gitea samt selvhostet GitHub Enterprise, GitLab Self-Managed og Gerrit).
+- **1-til-1 meldingsfelt og 2-kolonners modellvelger.** Meldingsfeltet i Romslig-stil samler vedlegg (binders), modell + tenkeinnsats, tillatelsesknapp, diktering og rund sendeknapp på én ren bunnlinje inne i boksen, med en diskret arbeidslinje under feltet i Kode. Modellvelgeren har vertikal ikon-skinne med `★` Favoritter (og `Alt+1…8`-snarveier), søkefelt med blå fokuslinje, egen `Tenkeinnsats`-kolonne til høyre og bunnlinje med `Administrer modeller` og tillatelsesknapp. [Skjermbilde av modellvelgeren](bilder/modellvelger-t3.png)
+- **Kompakt 4-ikoners `Tillatelser`-popover.** En stram segmentert verktøylinje (Be om godkjenning, Planmodus, Godkjenn for meg, Full tilgang) med fet valgt tittel og kort forklaring på én linje, uten å hoppe i høyde ved hover. [Skjermbilde](bilder/tillatelser-t3.png)
+
+**`Åpne en flate`, Mermaid-diagrammer, filtype-ikoner og Bruk**
+
+- **`Åpne en flate` i høyre sidepanel.** Startsiden i verktøypanelet er forenklet til én midtstilt, rolig liste med 16 px ikoner og hurtigtaster på høyre side (`S` Økt, `O` Oversikt, `F` Filer, `D` Diff, `T` Terminal, `B` Nettleser, `C` Sidechat, `M` Team, `P` Pull requests, `A` Agenter, `L` Tilknyttede PR). [Skjermbilde](bilder/t3-innboks-flate.png)
+- **Mermaid-diagrammer (` ```mermaid `), umiddelbar matematikkbryter og filtype-ikoner.** Mermaid-blokker lastes ved behov og tegnes som strengt rensede SVG-diagrammer i temaets farger med **`Diagram | Kode`**-bytte. **Innstillinger → Utseende → Vis matematikk (LaTeX)** virker nå umiddelbart på ferdige svar uten ny innlasting, og ferdige blokker forblir memoiserte under strømming. Filer, Diff og kodeblokker viser tydelige filtype-ikoner (`.ts`, `.tsx`, `.js`, `.py`, `.rs`, `.go`, `.json`, `.md`, `.css`, `.html`, `.svg`, `.sh`, `.sql`, `.yml`, `Dockerfile`) kontrollert til minst 3:1 kontrast i alle 34 temaer. [Skjermbilde](bilder/flate-mermaid.png)
+- **Bruk (`Kostnad | Tokens | Grenser`).** Profilsiden har segmentert visning for Kostnad, Tokens og Grenser med nøkkeltallrad og modellfordeling.
+
+**Kontroll:** typekontroll (server, web, Electron), 741 servertester, streng oversettelsessjekk (0 manglende og 0 foreldede av 5 208 tekster i alle elleve språk), WCAG AA-kontrast for alle 34 temaer, målrettede UI- og enhetstester for innboks, modellvelger, leverandører, tillatelser, Mermaid, filtype-ikoner og `Åpne en flate`, samt Electron-pakkekontroll består. Testene bruker isolerte data og lokal testmodell; ekte API-nøkler er ikke prøvd i testkjøringen.
+
 ## 1.5.0: To arbeidsflater – Direkte API og ACP & Pi, oppsett av agenter i tre steg, Bruk, commit og PR fra Diff, kommandopalett og roligere strøm (1. desember 2026, bygg 87)
 
 Den største oppdateringen siden 1.0.0. Appen har nå to arbeidsflater: **Direkte API** (Kode, Chat og Studio med appens egen agent og dine API-nøkler eller lokale modeller) og **Agent-kontrollplan (ACP & Pi)**, der Claude Code, Codex, Gemini CLI, OpenCode og Pi kjører med sin egen innlogging. Versjonen samler det upubliserte 1.4.1-arbeidet og PR #13–#33. [Skjermbilde av startskjermen](bilder/startskjerm.png)

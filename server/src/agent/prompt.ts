@@ -179,7 +179,7 @@ export function basePrompt(project: Project | undefined, extras: PromptExtras): 
     work.push(
       "- Act directly with tools instead of describing what you would do. Batch independent read-only calls (read_file, search, glob, list_dir, web_search, web_fetch) in a single step so they run in parallel; run tools that modify state sequentially.",
       "- Prefer read_file, search, glob and list_dir over shell commands like cat, grep, find or sed.",
-      "- When a tool returns an error, read the full error message and adjust your next call — never repeat the same failing call unchanged. After two failed attempts with the same approach, step back, try a different strategy or clearly report what blocks you.",
+      "- Read a failed tool's result before retrying. Correct the arguments, inspect the missing prerequisite, or change approach. If an action was denied, respect that decision and explain any remaining blocker without trying another tool to bypass it.",
     );
     if (has("web_search") || has("web_fetch")) {
       work.push("- When a task depends on external documentation, recent library releases, unfamiliar APIs or current facts, use web_search to find authoritative sources and web_fetch to read the relevant page in full rather than guessing from memory; cite URLs you rely on.");

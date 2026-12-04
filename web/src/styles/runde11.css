@@ -90,33 +90,14 @@
 .panel-switch-menu { min-width: 220px; }
 
 .panel-body[data-tool="home"] { overflow-y: auto; }
-.panel-home { container: panel-home / inline-size; padding: var(--space-4) var(--space-5) var(--space-6); }
-.panel-home > .newtab-title { margin: 0 0 var(--space-3); }
-.panel-home > .panel-tools + .newtab-title { margin-top: var(--space-6); }
-/* One, two or three fields after the width; the keys go before a name would be cut. */
-.panel-tools { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
-@container panel-home (min-width: 340px) { .panel-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@container panel-home (min-width: 600px) { .panel-tools { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-.panel-tool { container-type: inline-size; display: block; min-width: 0; min-height: 40px; padding: 0; border-radius: var(--radius-lg); background: var(--surface-2); color: var(--text); text-align: left; transition: background-color var(--dur-1) var(--ease-out); }
-.panel-tool:hover:not([aria-disabled="true"]) { background: var(--surface-3); }
-.panel-tool-inner { display: flex; align-items: center; gap: 10px; min-height: 40px; height: 100%; padding: 4px var(--space-3); }
-.panel-tool-inner > .icon { flex: none; color: var(--text-2); }
-.panel-tool-name { flex: 0 1 auto; min-width: 0; font-size: var(--text-md); line-height: 1.2; overflow-wrap: anywhere; }
-.panel-tool .menu-keys { flex: none; margin-left: auto; padding-left: var(--space-2); font: var(--text-xs) var(--font-sans); color: var(--text-3); background: none; border: 0; box-shadow: none; white-space: nowrap; }
-@container (max-width: 212px) { .panel-tool .menu-keys { display: none; } }
-.panel-tool[aria-disabled="true"] { cursor: default; background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
-.panel-tool[aria-disabled="true"] .panel-tool-inner { opacity: 0.45; }
-.panel-suggestions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
-@container panel-home (min-width: 480px) { .panel-suggestions { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-@container panel-home (min-width: 680px) { .panel-suggestions { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
-@container panel-home (max-width: 300px) { .panel-home { padding-inline: var(--space-3); } }
+/* The start page itself («Åpne en flate») is styled in styles/panel-workspace.css. */
 
 /* Faner øverst, tidied: a tab that needs a project is dimmed, like a tool on the start page. */
 .panel-tab[aria-disabled="true"] { opacity: 0.45; cursor: default; }
 .panel-tab[aria-disabled="true"]:hover { background: none; color: var(--text-3); }
 
 @media (prefers-reduced-motion: reduce) {
-  .panel-buttons .panel-toggle::after, .panel-switch-chevron, .user-section, .panel-tool { transition: none; }
+  .panel-buttons .panel-toggle::after, .panel-switch-chevron, .user-section { transition: none; }
 }
 :root[data-motion="reduce"] .panel-buttons .panel-toggle::after, :root[data-motion="reduce"] .panel-switch-chevron { transition: none; }
 

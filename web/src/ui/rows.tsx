@@ -11,6 +11,7 @@ import { observeWhile, visibleSignal, whileVisible } from "../lib/visible";
 import { motionOff } from "./Motion";
 import { MarkdownStream, renderStatic } from "../markdown/stream";
 import { disposeArtifactBoxes } from "../markdown/artifact-card";
+import { mathSwitch, mayHoldMath } from "../markdown/options";
 import { githubReference, userGitHubLink } from "../state/github";
 import { app, report } from "../state/app";
 import { formatElapsed, useClock } from "../state/clock";
@@ -30,7 +31,6 @@ import { stepSentence } from "./step-words";
 import { ThinkingBody, thinkingFold } from "./thinking-live";
 import { FileChangeCounts } from "./FileChangeCounts";
 import { DiffBlock } from "./DiffBlock";
-import { AcpApprovalPreview } from "./AcpApprovalPreview";
 import { AnswerModelButton, answerModelBrand, answerModelInfo } from "./AnswerModel";
 import { ProviderIcon, type ProviderBrand } from "./ProviderIcon";
 import "../styles/hooks.css";
@@ -392,6 +392,15 @@ function TextBody(props: { row: TextRow }) {
   onCleanup(() => disposeArtifactBoxes(root));
   if (row.done) renderStatic(root, row.text);
   else liveText(row, root);
+  // Innstillinger → Utseende → Vis matematikk: a finished answer with a formula in it follows the
+  // switch at once, also one that streamed in. Answers without one, and one still arriving (its
+  // next blocks follow the switch by themselves), are left alone.
+  createEffect(on(mathSwitch, () => {
+    if (!row.done || !mayHoldMath(row.text)) return;
+    disposeArtifactBoxes(root);
+    root.replaceChildren();
+    renderStatic(root, row.text);
+  }, { defer: true }));
   return root;
 }
 
@@ -648,25 +657,14 @@ export function ApprovalCard(props: { row: ApprovalRow }) {
     if (busy()) return;
     setBusy(true);
     const hadFocus = card.contains(document.activeElement);
-    // The structured card never takes the focus from the message field, so it has no field to
-    // remember. Answered with the focus on the card, the focus goes to the field instead of nowhere.
-    const back = returnTo ?? (row.preview ? card.closest(".pane-inner")?.querySelector<HTMLTextAreaElement>(".composer textarea") ?? null : null);
     try {
       await post(`/api/approvals/${row.approvalId}`, { decision });
-      if (hadFocus && back?.isConnected) back.focus({ preventScroll: true });
+      if (hadFocus && returnTo?.isConnected) returnTo.focus({ preventScroll: true });
     } catch (err) {
       report(err);
       setBusy(false);
     }
   };
-  if (row.preview) {
-    return (
-      <div class="approval-card acp-approval-card" data-row="approval" role="group" aria-label={t("Godkjenning")} tabIndex={0} ref={card}>
-        <AcpApprovalPreview preview={row.preview} canAllowAlways={row.canAllowAlways} busy={busy()} onAnswer={answer} />
-      </div>
-    );
-  }
-
   const [all, setAll] = createSignal(false);
   const ask = createMemo(() => describeApproval(row));
   const lines = createMemo(() => ask().lines?.slice(0, MAX_LINES) ?? []);

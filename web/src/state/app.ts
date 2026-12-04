@@ -26,8 +26,7 @@ import type {
   Usage,
   KeyringStatus,
 } from "../../../shared/protocol";
-import { ACP_LAYOUT_PREFIX, type WorkspaceKind } from "../../../shared/protocol";
-import { isAcpWorkspace, threadWorkspaceKind, wireDrivers } from "./workspace-kind";
+import { isDirectThread } from "./workspace-kind";
 import { ApiError, del, get, offlineMessage, patch, post } from "../lib/api";
 import { connection, on, startSocket } from "../lib/socket";
 import { setTheme } from "../lib/theme";
@@ -100,8 +99,8 @@ function loadPrefs(): UiPrefs {
 }
 
 const initial = loadPrefs();
-const [apiMode, setModeSignal] = createSignal<Mode>(initial.mode);
-export const mode = (): Mode => app.settings.workspaceKind === "acp" ? "code" : apiMode();
+const [mode, setModeSignal] = createSignal<Mode>(initial.mode);
+export { mode };
 export const [projectId, setProjectIdSignal] = createSignal<string | null>(initial.projectId);
 // Below 860 px the sidebar is an overlay and the panel docks above the conversation, so both
 // start closed there and close when the window gets that narrow. The choices for wide windows are
@@ -128,7 +127,7 @@ export const [folderPickerOpen, setFolderPickerOpen] = createSignal(false);
 
 function savePrefs(): void {
   const prefs: UiPrefs = {
-    mode: apiMode(),
+    mode: mode(),
     projectId: projectId(),
     sidebarOpen: narrow.matches ? wideSidebar : sidebarOpen(),
     sidebarWidth: sidebarWidth(),
@@ -157,7 +156,7 @@ export function setMode(next: Mode): void {
     closeSkills();
     closeArtifacts();
     closeProfile();
-    if (!isAcpWorkspace()) setModeSignal(next);
+    setModeSignal(next);
   });
   savePrefs();
 }
@@ -251,18 +250,16 @@ export function setShowProjects(next: boolean): void {
 // Kode without a project: Denne datamaskinen (round 9). Its threads have no folder and no tools.
 export const LOCAL_SCOPE = "local";
 
-// Keep each workspace's saved pane layouts and empty composers independent.
-export function codeScope(project: string | null, kind: WorkspaceKind = app.settings.workspaceKind ?? "api"): string {
-  return (kind === "acp" ? ACP_LAYOUT_PREFIX : "") + (project ?? LOCAL_SCOPE);
+export function codeScope(project: string | null): string {
+  return project ?? LOCAL_SCOPE;
 }
 
-export function scopeOf(thread: Pick<Thread, "projectId" | "mode" | "engineId">): string {
-  return thread.mode === "code" ? codeScope(thread.projectId, threadWorkspaceKind(thread)) : "chat";
+export function scopeOf(thread: Pick<Thread, "projectId" | "mode">): string {
+  return thread.mode === "code" ? codeScope(thread.projectId) : "chat";
 }
 
 export function projectOfScope(key: string): string | null {
-  const project = key.startsWith(ACP_LAYOUT_PREFIX) ? key.slice(ACP_LAYOUT_PREFIX.length) : key;
-  return project === "chat" || project === LOCAL_SCOPE ? null : project;
+  return key === "chat" || key === LOCAL_SCOPE ? null : key;
 }
 
 export const scope = createMemo(() => mode() === "code" ? codeScope(projectId()) : "chat");
@@ -374,11 +371,11 @@ export function applyBootstrap(boot: Bootstrap): void {
     projects: Object.fromEntries(boot.projects.map((p) => [p.id, p])),
     chatProjects: Object.fromEntries((boot.chatProjects ?? []).map((p) => [p.id, p])),
     sections: Object.fromEntries((boot.sections ?? []).map((s) => [s.id, s])),
-    threads: Object.fromEntries(boot.threads.map((t) => [t.id, t])),
     providers: boot.providers,
     models: boot.models,
     keyring: boot.keyring ?? null,
   });
+  setApp("threads", reconcile(Object.fromEntries(boot.threads.filter(isDirectThread).map((t) => [t.id, t]))));
   setArtifacts(boot.artifacts ?? []);
   setTheme(boot.settings.theme);
   applyLook(boot.settings);
@@ -398,6 +395,7 @@ export function wireServerEvents(): void {
     setApp("secretRequests", reconcile(requests));
   });
   on("thread.changed", ({ thread }) => {
+    if (!isDirectThread(thread)) return;
     if (app.threads[thread.id]) setApp("threads", thread.id, reconcile(thread));
     else setApp("threads", thread.id, thread);
   });
@@ -425,7 +423,6 @@ export function wireServerEvents(): void {
   on("keyring.changed", ({ keyring }) => setApp("keyring", keyring));
   on("error", ({ message }) => toast(lookupMessage(message)));
   wireArtifactEvents();
-  wireDrivers();
   startSocket();
 }
 

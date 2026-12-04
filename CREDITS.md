@@ -12,11 +12,11 @@ Prosjekteieren krediterer disse modellene for AI-assistanse i utviklingen:
 
 | Leverandør | Modell |
 |---|---|
-| Anthropic | Claude Opus 5.5 (koordinator for 1.0.0, 1.1.0 og flettingen av 1.5.0) og Claude Sonnet 5.5 |
+| Anthropic | Claude Opus 5.5 (koordinator for 1.0.0, 1.1.0 og flettingen av 1.5.0; hovedimplementering av T3-innboks, ekte merkevareikoner, 1-til-1 meldingsfelt, `Åpne en flate` og Mermaid i 1.6.0) og Claude Sonnet 5.5 |
 | OpenAI | GPT 6.1 Sol |
-| OpenAI | GPT 6.2 Sol og GPT 6.2 Astra |
-| Anthropic | Claude Fable 5.2 |
-| Google | Gemini 4 Neon (koordinator i Google Antigravity for 1.2.0–1.3.1) |
+| OpenAI | GPT 6.2 Sol (fjerning av ACP-server, to moduser, innstillings-API, reservemodeller, 6+utvidbar leverandørkatalog og 9 Git-tjenester i 1.6.0) og GPT 6.2 Astra |
+| Anthropic | Claude Fable 5.2 (blind designrevisjon og visuell QA) |
+| Google | Gemini 4 Neon (koordinator i Google Antigravity for 1.2.0–1.3.1 og 1.6.0) |
 
 ## Claude Code – Anthropic
 
@@ -31,6 +31,8 @@ Fra v0.24.1 er Claude Code brukt igjen, med **Claude Fable 5.2** som koordineren
 - **Todelt arbeidsflate (Direkte API og ACP & Pi):** Fable 5.2 gikk gjennom og pusset Codex' implementering: startskjermvalget lagres med en gang, arbeidsflatebytteren viser gjeldende valg og finnes i den smale ikonraden, tilkoblingsstatus vises også i ACP & Pi, modellvelgeren har en tom-tilstand med vei til agentinnstillingene, tomme argumentlinjer sendes ikke til egendefinerte agenter, og agentstatus har fargede prikker. Kontrasten ble målt i lyst og mørkt tema.
 
 - **Oppsett av agenter og Bruk (ACP & Pi):** En **Claude Opus 5.5**-underagent i Claude Code bygde oppsettet i tre steg for de innebygde agentene (katalog, trinnvise kontroller, administrert installasjon, innlogging i en privat terminal, test og aktivering, sperre for turer som mangler oppsett) og fanen Bruk med normalisert tokenbruk, prisliste for API-ekvivalent verdi og SQLite-sammenstilling som ikke teller forgreninger to ganger. Underagenten skrev også isolerte server- og grensesnitttester og oversettelser til alle elleve språk, etter en plan fra GPT 6.2 Sol.
+
+- **Ekte merker, meldingsfelt og tillatelser:** En **Claude Opus 5.5**-underagent i Claude Code byttet de håndtegnede leverandør- og Git-vertsmerkene med de offisielle merkene fra `@lobehub/icons-static-svg` og `simple-icons` (lokalt i appen, med egne ID-er per forekomst), koblet katalogens leverandører til sine merker, og gjorde meldingsfeltet, modellvelgeren og den kompakte Tillatelser-popoveren lik T3 Code, med oversettelser til alle elleve språk og oppdaterte UI-tester.
 
 Commits fra dette arbeidet har en `Co-Authored-By`-linje til Claude.
 
@@ -152,3 +154,12 @@ Verktøyene oppføres som AI-assistanse, ikke som mennesker, prosjekteiere eller
 ## Kode Studio
 
 Codex og underagenter utformet og implementerte det opprinnelige grunnlaget for Kode Studio (filfaner, CodeMirror-editor, direkte prosjektfilovervåking, konflikthåndtering og gjenbruk av kodeagent/verktøy). Gemini 4 Neon fullførte funksjonen etter rebase mot v0.29.1, delte språklasteren med eksisterende editor, koblet Filer-panelet og kommandopaletten til Studio, rettet terminal- og manglende-mappe-håndtering, forbedret tastaturnavigasjon, søk og konfliktreparasjon, samt la til server- og UI-tester.
+
+## Merker fra tredjeparter
+
+Leverandør- og Git-vertsmerkene i `web/src/ui/brand-icons.generated.ts` er hentet med `scripts/brand-icons.ts` og ligger lokalt i appen:
+
+- [@lobehub/icons-static-svg](https://github.com/lobehub/lobe-icons) – MIT-lisens, © LobeHub. Lisensen tillater bruk, kopiering, endring og videredistribusjon så lenge opphavsretts- og lisensmerknaden følger med; programvaren leveres «som den er», uten garanti.
+- [simple-icons](https://github.com/simple-icons/simple-icons) – CC0 1.0 (fri bruk).
+
+Merkene er varemerker for sine eiere. De brukes bare for å vise hvilken tjeneste eller modellfamilie et valg hører til, og innebærer ingen tilknytning eller støtte.

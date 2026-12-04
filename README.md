@@ -4,22 +4,34 @@
 
 > Norwegian Bokmål is the source language. Settings → General → Language switches the translated screens live. All eleven translation catalogs cover the UI; user content stays in its original language.
 
-Agentic Desktop is a local-first Linux desktop application (Electron + Node.js + SolidJS) for chatting and coding with large language models. It has **two workspaces**:
+Agentic Desktop is a local-first Linux desktop application (Electron + Node.js + SolidJS) for chatting and coding with large language models using **your own API keys** or local model servers. It has **two focused modes**:
 
-- **Direct API: Code, Chat, and Studio.** The app's own agent harness talks to models with **your own API keys** or local models. Talk to models in **Chat**, or hand them a folder in **Code** (`Kode`) where the agent reads and edits files, runs terminal commands, and checks what it builds in an embedded Chromium browser.
-- **Agent control plane: ACP & Pi.** Run the official agent CLIs (**Claude Code**, **Codex**, **Gemini CLI**, **OpenCode**, your own ACP commands, and **Pi**) with each agent's own sign-in, in the same threads, diffs, approvals, and side panels.
+- **Chat:** Talk to models with streaming Markdown, KaTeX math, Mermaid diagrams, inline charts, sandboxed HTML/React artifacts, downloadable Office/data files, and Chat projects with memories.
+- **Code (`Kode`):** Hand a folder (or your home directory) to the built-in Direct API coding agent to read and edit files, run terminal commands, review diffs, open pull requests, and inspect web apps in an embedded Chromium browser.
+
+*(Looking to run external CLI/ACP coding agents like Claude Code, Codex CLI, Antigravity, Gemini CLI, OpenCode, or Pi with OAuth? See the companion open-source repo [bejulian1/agentic-code](https://github.com/bejulian1/agentic-code).)*
 
 Conversations, projects, and settings are stored locally in SQLite—no Agentic Desktop account, no telemetry, and a built-in demo model lets you explore the interface and tools without an API key.
 
-Agentic Desktop is open source under the [MIT License](LICENSE). The current release is **v1.5.0 (build 87)**.
+Agentic Desktop is open source under the [MIT License](LICENSE). The current release is **v1.6.0 (build 88)**.
 
-| Choose a workspace | Code: live turn and Diff | Commit, review, and PR |
+| T3-style Inbox & Open a surface | Mermaid, LaTeX & file-type icons | 2-column model picker |
 | --- | --- | --- |
-| [![Start screen with Direct API and ACP & Pi](docs/bilder/en/startskjerm.png)](docs/bilder/en/startskjerm.png) | [![Code workspace with grouped exploration, status strip, queue, and Diff panel](docs/bilder/en/kode-strom.png)](docs/bilder/en/kode-strom.png) | [![Diff panel with an inline review comment and the Git commit bar](docs/bilder/en/diff-commit.png)](docs/bilder/en/diff-commit.png) |
-| **Three-step agent setup** | **Usage and API-equivalent value** | **`Ctrl+K` command palette** |
-| [![Agents & engines settings with the three-step setup](docs/bilder/en/acp-oppsett.png)](docs/bilder/en/acp-oppsett.png) | [![Usage tab with tokens and API-equivalent value per agent](docs/bilder/en/acp-bruk.png)](docs/bilder/en/acp-bruk.png) | [![Command palette with actions, projects, threads, and project scripts](docs/bilder/en/kommandopalett.png)](docs/bilder/en/kommandopalett.png) |
+| [![T3-style Inbox sidebar and Open a surface panel](docs/bilder/t3-innboks-flate.png)](docs/bilder/t3-innboks-flate.png) | [![Mermaid flowchart, TypeScript chip, and KaTeX math](docs/bilder/flate-mermaid.png)](docs/bilder/flate-mermaid.png) | [![Two-column model picker with official brand SVGs and effort rail](docs/bilder/modellvelger-t3.png)](docs/bilder/modellvelger-t3.png) |
+| **55 official provider brand SVGs** | **Compact 4-icon Permissions popover** | **Commit, review, and PR** |
+| [![Providers catalog with official brand icons](docs/bilder/leverandorer-ikoner.png)](docs/bilder/leverandorer-ikoner.png) | [![Compact four-segment Permissions popover and composer](docs/bilder/tillatelser-t3.png)](docs/bilder/tillatelser-t3.png) | [![Diff panel with an inline review comment and the Git commit bar](docs/bilder/en/diff-commit.png)](docs/bilder/en/diff-commit.png) |
 
-*Click a screenshot for full size. All screenshots use temporary demo projects, local test drivers, and a local fake model.*
+*Click a screenshot for full size. All screenshots use temporary demo projects and a local demo model.*
+
+## What's New in 1.6.0
+
+- **Focused Direct API app with 2 modes (`Chat | Code`).** Studio file editing is folded directly into Code, and ACP/CLI orchestration now lives in the companion repo [bejulian1/agentic-code](https://github.com/bejulian1/agentic-code). The built-in Direct API harness is tightened with per-project fallback models, structured tool error recovery, and smart title regeneration.
+- **T3-style Inbox sidebar with `Working` and `Settled`.** A calm, flat chronological inbox across projects by default, with collapsible bottom drawers for **Working** (`Arbeider`, live elapsed timer) and **Settled** (`Ferdig`, compact archived rows). Toggle **Group threads by project** and **Move active threads to "Working"** live in **Settings → Appearance → Inbox & tidying** (persisted in SQLite).
+- **55 official provider logos + 7 Git host logos.** Hand-drawn placeholder icons are replaced with official MIT/CC0 SVGs from `@lobehub/icons-static-svg` and `simple-icons`, bundled 100% locally offline—covering Anthropic, OpenAI, Google Gemini, OpenRouter, xAI (Grok), Ollama, DeepSeek, Mistral, Kimi, Qwen, Meta, Perplexity, Groq, Together, Fireworks, HuggingFace, Azure, Bedrock, Vertex, Cloudflare, Vercel, GitHub, GitLab, Bitbucket, Codeberg, Gitea, and Gerrit. Supports a 6+disclosure 70-provider catalog and 9 Git hosts.
+- **1-to-1 prompt box, 2-column model picker & compact Permissions popover.** Clean bottom composer bar with paperclip, model + effort, inline permission chip, dictation, and circular send button. The model picker pairs a vertical `★` Favorites + provider icon rail with `Alt+1…8` shortcuts and a dedicated Thinking Level column; permissions open in a compact 4-segment icon popover (Ask, Plan, Accept edits, Full access).
+- **`Open a surface` panel home & calmer sidebar.** The side panel home is a single centered list with crisp 16 px icons and single-key shortcuts (`S/O/F/D/T/B/C/M/P/A/L`).
+- **Mermaid diagrams, live LaTeX math toggle & file-type icons.** Lazy-loaded Mermaid flowcharts/diagrams render directly in theme colors with a `Diagram | Code` switch and strict SVG sanitization; **Settings → Appearance → Render math (LaTeX)** toggles formulas live; Files, Diff, and code blocks show contrast-checked file-type icons across all 34 themes.
+- **Usage view (`Cost | Tokens | Limits`).** Segmented Profile/Usage dashboard with KPI strip and per-model breakdown.
 
 ## What's New in 1.5.0
 

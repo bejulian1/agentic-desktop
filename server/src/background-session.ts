@@ -16,11 +16,8 @@ export function startBackgroundSession(store: Store, runner: Runner, threadId: s
   const project = runner.projectOf(source);
   if (project?.folderMissing) throw new HttpError(409, "Prosjektmappen mangler. Velg mappen på nytt.");
   const fallback = store.settings().defaultModelId;
-  const direct = !source.engineId || source.engineId === "direct";
-  const modelId = direct
-    ? (source.modelId ? store.model(source.modelId) : undefined)?.id ?? (fallback ? store.model(fallback)?.id : undefined)
-    : source.modelId;
-  if (direct && !modelId) throw new HttpError(400, "Ingen modell er valgt");
+  const modelId = (source.modelId ? store.model(source.modelId)?.id : undefined) ?? fallback;
+  if (!modelId) throw new HttpError(400, "Ingen modell er valgt");
   const events = store.eventsTailJson(source.id, 20000).map((row) => JSON.parse(row) as ThreadEventEnvelope);
   let openRun: string | null = null;
   for (const { event } of events) {
@@ -34,7 +31,7 @@ export function startBackgroundSession(store: Store, runner: Runner, threadId: s
   });
   try {
     store.setForkedFrom(child.id, { threadId: source.id, title: source.title, messageId: null, from: "whole", background: true });
-    store.updateThread(child.id, { modelId: modelId ?? null, planMode: source.planMode });
+    store.updateThread(child.id, { modelId, planMode: source.planMode });
     runner.send(child.id, { text: input.text.trim() });
     changed(child.id);
     return { thread: store.thread(child.id)! };

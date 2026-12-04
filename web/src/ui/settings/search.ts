@@ -67,6 +67,8 @@ export const ENTRIES: Entry[] = [
   { page: "appearance", get label() { return t("Appikon"); }, get words() { return t("ikon app-ikon favicon vindu statusfelt appbibliotek snakkeboble monogram terminal"); } },
   { page: "appearance", get label() { return t("Sidefane"); }, get words() { return t("standard smart sidefane lister kort"); } },
   { page: "appearance", get label() { return t("Prosjektrekkefølge"); }, get words() { return t("sidefane prosjekter sorter rekkefølge siste brukermelding sist opprettet navn alfabetisk kommandopalett"); } },
+  { page: "appearance", get label() { return t("Grupper tråder etter prosjekt"); }, get words() { return t("sidefane sidepanel innboks prosjekter gruppering inbox alle prosjekter"); } },
+  { page: "appearance", get label() { return t("Flytt aktive tråder til «Arbeider»-seksjonen"); }, get words() { return t("sidefane sidepanel arbeider jobber kjører working ferdig settled"); } },
   { page: "appearance", get label() { return t("Trådgruppering"); }, get words() { return t("innboks og rydding innboks-liste etter prosjekt sidefane"); } },
   { page: "appearance", get label() { return t("Skjul tråder mens de jobber"); }, get words() { return t("innboks sidefane jobber kjører skjul"); } },
   { page: "appearance", get label() { return t("Ferdigstill automatisk ved inaktivitet"); }, get words() { return t("innboks arkiver gamle tråder dager timer"); } },

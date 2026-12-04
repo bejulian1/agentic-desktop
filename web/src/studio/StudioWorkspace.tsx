@@ -61,14 +61,14 @@ export default function StudioWorkspace(props: { active: Accessor<boolean>; proj
         <header class="studio-toolbar">
           <div class="studio-identity">
             <IconStudio size={17} />
-            <strong>{t("Kode Studio")}</strong>
+            <strong>{t("Filer og editor")}</strong>
             <Show when={props.project}>
               <span class="studio-project-name" title={props.project?.path}>{props.project?.name}</span>
             </Show>
           </div>
           <div class="studio-toolbar-actions">
             <Show when={props.project}>
-              <div class="studio-mobile-switch" role="group" aria-label={t("Studio-visning")}>
+              <div class="studio-mobile-switch" role="group" aria-label={t("Visning")}>
                 <button type="button" aria-pressed={studioMobileView() === "files"} onClick={() => setStudioMobileView("files")}>{t("Filer og editor")}</button>
                 <button type="button" aria-pressed={studioMobileView() === "agent"} onClick={() => { setStudioMobileView("agent"); setStudioAgentOpen(true); }}>{t("Kodeagent")}</button>
               </div>
@@ -91,7 +91,7 @@ export default function StudioWorkspace(props: { active: Accessor<boolean>; proj
           </div>
         </header>
         <Show when={!props.project}>
-          <section class="studio-landing" data-testid="studio-landing" aria-label={t("Velg prosjekt for Kode Studio")}>
+          <section class="studio-landing" data-testid="studio-landing" aria-label={t("Velg prosjekt")}>
             <div class="studio-landing-mark"><IconStudio size={30} /></div>
             <h1>{t("Prosjektet ditt, mens det blir til")}</h1>
             <p>{t("Åpne filer i faner, rediger kode og jobb sammen med agenten på samme arbeidsflate. Nye filer og lagrede endringer dukker opp fortløpende.")}</p>
@@ -114,7 +114,6 @@ export default function StudioWorkspace(props: { active: Accessor<boolean>; proj
                 </For>
               </div>
             </Show>
-            <small class="studio-landing-note">{t("Bruker Kodes modeller, verktøy og godkjenninger. Chat og vanlig Kode er fortsatt tilgjengelig.")}</small>
           </section>
         </Show>
       </Show>
@@ -128,10 +127,10 @@ export default function StudioWorkspace(props: { active: Accessor<boolean>; proj
             </div>
             <Show when={props.active() && studioTool()}>
               {(tool) => (
-                <section id="studio-dock" class="studio-dock" data-testid="studio-dock" aria-label={t("Studio-verktøy")}>
+                <section id="studio-dock" class="studio-dock" data-testid="studio-dock" aria-label={t("Verktøy")}>
                   <header>
                     <strong>{tool() === "terminal" ? t("Terminal") : tool() === "browser" ? t("Forhåndsvisning") : t("Endringer")}</strong>
-                    <button type="button" class="icon-button" aria-label={t("Lukk Studio-verktøy")} title={t("Lukk verktøyet")} onClick={() => setStudioTool(null)}>
+                    <button type="button" class="icon-button" aria-label={t("Lukk verktøyet")} onClick={() => setStudioTool(null)}>
                       <IconClose size={14} />
                     </button>
                   </header>

@@ -12,7 +12,6 @@ import type { Store } from "../db.ts";
 import type { Terminals } from "../terminal.ts";
 import type { ClientMessage, Project, SecretRequest, ServerMessage, ThreadEventEnvelope } from "../../../shared/protocol.ts";
 import { LOCAL_PANEL, localPanelProject } from "../paths.ts";
-import { SETUP_TERMINALS } from "../terminal.ts";
 import { ProjectWatches } from "../project-watch.ts";
 import type { Security } from "./security.ts";
 
@@ -172,7 +171,6 @@ export class Hub {
     // Round 9: the terminal and the Browser panel also open without a project, on Denne datamaskinen.
     const local = "projectId" in message && message.projectId === LOCAL_PANEL && (message.type.startsWith("terminal.") || message.type.startsWith("browser."));
     // A setup terminal (Innstillinger → Agenter & motorer) only attaches; it is opened over HTTP.
-    if (message.type === "terminal.attach" && message.projectId === SETUP_TERMINALS) return terminals.attachDrawer(client, message);
     if ("projectId" in message && !local && message.type !== "project.unwatch") this.project(message.projectId);
     switch (message.type) {
       case "project.watch":

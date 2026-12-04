@@ -1,0 +1,99 @@
+/* v1.6 – a calmer, flatter sidebar (after T3 Code and Claude Code). Loaded after
+   sidebar-navigation.css and api-taste.css, and only changes how things look: every button,
+   destination and test hook stays where it was.
+   - The Chat | Kode switch and the Innboks | Tråder | Prosjekter switch lose their boxes: no
+     border and no tray, only the chosen choice gets a quiet tint. Both stay drawn alike.
+   - Navigation rows are borderless, with one subtle hover and 15 px icons in one column.
+   - Counts are plain numbers, not bordered pills.
+   - The Inbox head, the dock and the foot use the same 15 px icons and the same hover.
+   Tokens only, so all 34 themes follow. */
+
+.sidebar { --calm-icon: 15px; }
+
+/* 1. The two switches: flat, with a tinted chosen choice. */
+.sidebar > .sidebar-mode,
+.sidebar .sidebar-views {
+  gap: 2px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-md);
+}
+.sidebar-mode .mode-button,
+.sidebar .sidebar-views button {
+  border: 0;
+  border-radius: var(--radius-md);
+  color: var(--text-2);
+  font-weight: 500;
+}
+.sidebar-mode .mode-button:hover,
+.sidebar .sidebar-views button:hover { background: var(--hover); color: var(--text); }
+.sidebar-mode .mode-button[aria-pressed="true"],
+.sidebar .sidebar-views button[aria-pressed="true"] {
+  background: var(--active);
+  border: 0;
+  box-shadow: none;
+  color: var(--text);
+  font-weight: 600;
+}
+.sidebar .sidebar-views .sidebar-count { background: transparent; color: var(--text-2); padding-inline: 0; }
+.sidebar .sidebar-views button[aria-pressed="true"] .sidebar-count { color: var(--text); }
+
+/* 2. Navigation rows: one hover, one icon size, more air between the groups. */
+/* The rows keep the spacing they had (Bruk, Leverandører, Artifacts and Skills stand at one
+   distance from each other); the air goes around the groups instead. */
+.sidebar .sidebar-nav { padding: var(--space-2) var(--space-2) var(--space-3); }
+.sidebar .sidebar-views-nav { margin-block-start: var(--space-2); }
+.sidebar .sidebar-views { margin-block-end: var(--space-2); }
+.sidebar .sidebar-nav .nav-item,
+.sidebar .sidebar-views-nav .nav-item { gap: 10px; font-size: var(--text-md); color: var(--text); border: 0; }
+.sidebar .sidebar-nav .nav-item .icon { color: var(--text-2); }
+.sidebar .sidebar-nav .nav-item:hover,
+.sidebar .sidebar-views-nav .nav-item:hover,
+.sidebar-nav:has(.api-nav-usage) > .nav-item:hover { background: var(--hover); }
+.sidebar .sidebar-nav .nav-item[aria-current="page"],
+.sidebar .sidebar-views-nav .nav-item[aria-current="page"],
+.sidebar-nav:has(.api-nav-usage) > .nav-item[aria-current="page"] { background: var(--active); }
+.sidebar .sidebar-nav .nav-item[aria-current="page"] .icon { color: var(--text); }
+.sidebar .nav-item > .icon:first-child,
+.sidebar .sidebar-foot .icon-button > .icon:first-child,
+.sidebar :is(.t3-inbox-head, .t3-filter-row, .sidebar-quick) .icon-button > .icon:first-child,
+.sidebar .mode-button > .icon:first-child { width: var(--calm-icon); height: var(--calm-icon); }
+
+/* 3. Counts: quiet numbers at one edge, not bordered pills. Bruk, Leverandører and Artifacts
+   keep one shape between them. A provider count that needs attention keeps its tone. */
+.sidebar-views-nav .nav-item .sidebar-count,
+.sidebar-nav:has(.api-nav-usage) > .nav-item .nav-count {
+  min-width: var(--space-6);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  text-align: end;
+}
+
+/* The provider count keeps its tone as a small dot before the number, not as a coloured border. */
+.api-nav-providers .sidebar-count[data-tone] { display: inline-flex; align-items: center; justify-content: flex-end; gap: 5px; }
+.api-nav-providers .sidebar-count[data-tone]::before { content: ""; width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--warn); }
+.api-nav-providers .sidebar-count[data-tone="ok"]::before { background: var(--ok); }
+
+/* 4. The Inbox (T3) sidebar: a borderless search, a lighter dock edge, a quiet foot. */
+.sidebar-t3 .t3-inbox-head .t3-search { height: 30px; border: 0; border-radius: var(--radius-md); }
+.sidebar-t3 .t3-inbox-head .t3-search:focus-within { box-shadow: 0 0 0 2px var(--focus-ring); }
+.sidebar-t3 .t3-filter-row { margin-block: 0 var(--space-2); }
+.sidebar-t3 .t3-project-filter { height: 30px; font-size: var(--text-md); }
+.sidebar-t3 .t3-dock { border-top-color: color-mix(in srgb, var(--border) 45%, transparent); }
+.sidebar-t3 .t3-dock-head { height: 30px; font-weight: 500; }
+.sidebar .t3-foot { gap: 4px; }
+.sidebar .t3-foot .icon-button { width: 30px; height: 30px; border-radius: var(--radius-md); }
+
+/* 5. The classic foot: the same quiet icon buttons. */
+.sidebar > .sidebar-foot:not(.t3-foot) { border-top-color: color-mix(in srgb, var(--border) 45%, transparent); }
+.sidebar > .sidebar-foot:not(.t3-foot) .icon-button { color: var(--text-3); }
+.sidebar > .sidebar-foot:not(.t3-foot) .icon-button:hover { color: var(--text); background: var(--hover); }
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-mode .mode-button, .sidebar .sidebar-views button { transition: none; }
+}

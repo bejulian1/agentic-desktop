@@ -4,7 +4,7 @@
 import { createEffect, createMemo, createSignal, For, onMount, Show, type JSX } from "solid-js";
 import {
   ACTION_SHORTCUT, CHAT_PROJECT_ICONS, effortSteps, MAX_ACTION_COMMAND, MAX_ACTION_NAME, NO_FALLBACK_MODEL, PROJECT_COLORS,
-  type DriverListing, type Project, type ProjectAction, type ReasoningEffort,
+  type ProjectAction, type ReasoningEffort,
 } from "../../../../shared/protocol";
 import { lookupMessage, t } from "../../lib/i18n";
 import { app, modelDisplayName, toast } from "../../state/app";
@@ -13,9 +13,6 @@ import { ContextMenu, type MenuAnchor, type MenuEntry } from "../ContextMenu";
 import { ChatProjectGlyph } from "../ChatProjectGlyph";
 import { IconPicker } from "../EditProject";
 import { IconChevronDown, IconCircle, IconClose, IconGauge, IconPencil, IconPlay, IconPlus, IconTrash, IconWorktree } from "../icons";
-import { AgentIcon } from "../ModelMenu";
-import { driverFor, drivers, setupStep } from "../../state/workspace-kind";
-import { acpFallbackDisplayName, acpFallbackKind, acpFallbackOptions, directFallbackModelId } from "../../state/acp-fallback";
 import { iconFor, ProjectGlyph } from "../ProjectGlyph";
 import { modelProvider, ProviderGlyph } from "../ProviderGlyph";
 // The chips are also used in Rediger prosjekt, which can open before Innstillinger → Prosjekter has loaded.
@@ -136,117 +133,6 @@ export function FallbackModelPicker(props: { model: string | null | undefined; o
 }
 
 // Why an agent cannot start a thread yet, the same words as the composer's agent menu.
-const setupHint = (driver: DriverListing): string | undefined => {
-  switch (setupStep(driver)) {
-    case 1: return t("Ikke installert");
-    case 2: return t("Krever innlogging");
-    case 3: return t("Ikke aktivert");
-    default: return undefined;
-  }
-};
-
-// The agent (and its model) new ACP threads in the project start with. null: the last agent used.
-export function AcpProjectDefaultsPicker(props: {
-  engine: string | null | undefined;
-  model: string | null | undefined;
-  onChange: (engine: string | null, model: string | null) => void;
-}) {
-  const engine = () => props.engine ?? null;
-  const model = () => props.model ?? null;
-  const driver = () => driverFor(engine() ?? undefined);
-  const models = () => driver()?.availability?.models ?? [];
-  const engineEntries = (): MenuEntry[] => [
-    { label: t("Sist brukte agent"), chosen: engine() === null, run: () => engine() !== null && props.onChange(null, null) },
-    ...drivers().map((d): MenuEntry => ({
-      label: d.name,
-      hint: setupHint(d),
-      icon: (p) => <AgentIcon driver={d} engineId={d.id} size={p.size ?? 15} />,
-      chosen: engine() === d.id,
-      run: () => engine() !== d.id && props.onChange(d.id, null),
-    })),
-  ];
-  const modelEntries = (): MenuEntry[] => [
-    { label: t("Agentens standard"), chosen: model() === null, run: () => model() !== null && props.onChange(engine(), null) },
-    ...models().map((m): MenuEntry => ({ label: m.name, title: m.description, chosen: model() === m.id, run: () => model() !== m.id && props.onChange(engine(), m.id) })),
-  ];
-  const modelText = () => models().find((m) => m.id === model())?.name ?? model() ?? t("Agentens standard");
-  return (
-    <div class="project-chips">
-      <Chip
-        label={t("Standard ACP-agent")}
-        testid="project-acp-engine"
-        icon={<AgentIcon driver={driver()} engineId={engine() ?? undefined} size={15} />}
-        text={driver()?.name ?? engine() ?? t("Sist brukte agent")}
-        entries={engineEntries}
-      />
-      <Show when={engine() && models().length > 0}>
-        <Chip
-          label={t("Agentmodell")}
-          testid="project-acp-model"
-          icon={<AgentIcon driver={driver()} engineId={engine() ?? undefined} size={15} />}
-          text={modelText()}
-          entries={modelEntries}
-        />
-      </Show>
-    </div>
-  );
-}
-
-export { acpFallbackDisplayName } from "../../state/acp-fallback";
-
-// The reserve agent for ACP threads: the app's choice (with inheritLabel, in a project), none, the
-// Direct API default model, or another ACP/Pi agent. The menu opens inside a surrounding <dialog>
-// (Rediger prosjekt) as well as in Innstillinger, like the other chips.
-export function AcpFallbackPicker(props: {
-  engineId: string | null | undefined;
-  onEngine: (id: string | null) => void;
-  inheritLabel?: string; // set: a project, where null follows the app's choice
-  /** The project's own Direct API models, which a "direct" reserve tries before the app's. */
-  project?: Pick<Project, "fallbackModelId" | "defaultModelId">;
-  testid?: string;
-}) {
-  const inherit = () => !!props.inheritLabel;
-  const value = () => props.engineId ?? null;
-  // The model that would answer, as the server picks it: a reserve model before the default model.
-  const directModel = () => {
-    const real = (id: string) => {
-      const model = app.models.find((m) => m.id === id);
-      return !!model && app.providers.find((p) => p.id === model.providerId)?.kind !== "mock";
-    };
-    const id = directFallbackModelId({
-      projectFallback: props.project?.fallbackModelId, appFallback: app.settings.fallbackModelId,
-      projectDefault: props.project?.defaultModelId, appDefault: app.settings.defaultModelId,
-    }, real);
-    return app.models.find((m) => m.id === id);
-  };
-  const none = (size = 14) => <IconCircle size={size} />;
-  const glyph = (engineId: string | null | undefined, size = 15): JSX.Element => {
-    switch (acpFallbackKind(engineId, drivers())) {
-      case "none": return none(size);
-      case "direct": return <ProviderGlyph family={modelProvider(directModel()?.id ?? app.settings.defaultModelId).family} size={size} />;
-      default: return <AgentIcon driver={driverFor(engineId ?? undefined)} engineId={engineId ?? undefined} size={size} />;
-    }
-  };
-  // What the chip shows: in a project that follows the app, the app's agent stands behind the choice.
-  const effective = () => value() === null && inherit() ? app.settings.fallbackAcpEngineId ?? null : value();
-  const text = () => value() === null && inherit() ? props.inheritLabel! : acpFallbackDisplayName(value(), drivers());
-  const entries = (): MenuEntry[] => acpFallbackOptions(value(), drivers(), inherit()).map((option): MenuEntry => ({
-    label: option.kind === "inherit" ? props.inheritLabel! : option.label,
-    hint: option.kind === "inherit" ? acpFallbackDisplayName(app.settings.fallbackAcpEngineId, drivers())
-      : option.kind === "direct" ? (directModel() ? modelDisplayName(directModel()!) : undefined)
-      : option.driver ? setupHint(option.driver) : undefined,
-    icon: (p) => glyph(option.kind === "inherit" ? app.settings.fallbackAcpEngineId : option.value, p.size ?? 15),
-    chosen: option.chosen,
-    run: () => !option.chosen && props.onEngine(option.value),
-  }));
-  return (
-    <div class="project-chips">
-      <Chip label={t("Reserveagent (ACP)")} testid={props.testid} icon={glyph(effective())} text={text()} entries={entries} menuClass="acp-fallback-menu" />
-    </div>
-  );
-}
-
-// A small dialog for choosing an icon. The choice is saved only with the dialog's save button.
 function IconDialog(props: { title: string; intro: string; testid: string; preview: JSX.Element; onClose: () => void; onSave: () => void; saving?: boolean; children: JSX.Element }) {
   let dialog!: HTMLDialogElement;
   onMount(() => dialog.showModal());

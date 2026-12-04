@@ -33,7 +33,7 @@
 }
 
 .sidebar-mode .mode-button:focus-visible,
-.acp-sidebar-nav :is(.api-nav-usage, .api-nav-providers):focus-visible {
+.sidebar-views-nav :is(.api-nav-usage, .api-nav-providers):focus-visible {
   outline: 2px solid var(--text);
   outline-offset: -2px;
 }
@@ -69,19 +69,19 @@
   text-align: center;
 }
 
-.api-nav-providers .acp-sidebar-count[data-tone="ok"] {
+.api-nav-providers .sidebar-count[data-tone="ok"] {
   border-color: color-mix(in srgb, var(--ok) 60%, var(--border));
 }
 
-.api-nav-providers .acp-sidebar-count[data-tone="warn"] {
+.api-nav-providers .sidebar-count[data-tone="warn"] {
   border-color: color-mix(in srgb, var(--warn) 60%, var(--border));
 }
 
 /* A Chat row in the inbox keeps the order of a Chat row anywhere else: the title, the model's
    mark, then the age at the end of the line. */
-.thread-item:not(.code-row)[data-acp-triage] .thread-text:has(> .thread-provider-chat):not(:has(.thread-inbox-project)) > .thread-line { display: contents; }
-.thread-item:not(.code-row)[data-acp-triage] .thread-text:has(> .thread-provider-chat):not(:has(.thread-inbox-project)) .acp-inbox-age { order: 1; margin-inline-start: 0; }
-.thread-item:not(.code-row)[data-acp-triage] .thread-line { flex: 1; }
+.thread-item:not(.code-row)[data-inbox-triage] .thread-text:has(> .thread-provider-chat):not(:has(.thread-inbox-project)) > .thread-line { display: contents; }
+.thread-item:not(.code-row)[data-inbox-triage] .thread-text:has(> .thread-provider-chat):not(:has(.thread-inbox-project)) .inbox-age { order: 1; margin-inline-start: 0; }
+.thread-item:not(.code-row)[data-inbox-triage] .thread-line { flex: 1; }
 
 /* In a Chat project the row has two lines, like a Kode row: the project under the title, and the
    model's mark at the end of that line instead of alone on a third. */
@@ -97,17 +97,17 @@
 
 @media (hover: hover) {
   /* Chat uses the same overlay as Kode while keeping its provider and project layout. */
-  .thread-item:not(.code-row)[data-acp-triage] {
+  .thread-item:not(.code-row)[data-inbox-triage] {
     --triage-idle: 0px;
     --triage-actions: calc(4 * var(--space-6));
     padding-inline-end: calc(var(--space-1) + var(--triage-idle));
   }
 
-  .thread-item:not(.code-row)[data-acp-triage]:is(.pinned, .snoozed) { --triage-idle: var(--space-6); }
-  .thread-item:not(.code-row)[data-acp-triage].pinned.snoozed { --triage-idle: calc(2 * var(--space-6)); }
-  .thread-item:not(.code-row)[data-acp-triage].snoozed { --triage-actions: calc(5 * var(--space-6)); }
+  .thread-item:not(.code-row)[data-inbox-triage]:is(.pinned, .snoozed) { --triage-idle: var(--space-6); }
+  .thread-item:not(.code-row)[data-inbox-triage].pinned.snoozed { --triage-idle: calc(2 * var(--space-6)); }
+  .thread-item:not(.code-row)[data-inbox-triage].snoozed { --triage-actions: calc(5 * var(--space-6)); }
 
-  .thread-item:not(.code-row)[data-acp-triage] .thread-actions {
+  .thread-item:not(.code-row)[data-inbox-triage] .thread-actions {
     position: absolute;
     inset-block-start: 50%;
     inset-inline-end: var(--space-1);
@@ -116,37 +116,14 @@
     transform: translateY(-50%);
   }
 
-  .thread-item:not(.code-row)[data-acp-triage] .thread-snooze { width: var(--space-6); }
+  .thread-item:not(.code-row)[data-inbox-triage] .thread-snooze { width: var(--space-6); }
 
-  .thread-item:not(.code-row)[data-acp-triage]:is(:hover, :focus-within, .menu-open) .thread-text {
+  .thread-item:not(.code-row)[data-inbox-triage]:is(:hover, :focus-within, .menu-open) .thread-text {
     --triage-fade: calc(var(--triage-actions) - var(--triage-idle));
     mask-image: linear-gradient(to left, transparent var(--triage-fade), var(--text) calc(var(--triage-fade) + var(--space-4)));
   }
 
-  .thread-item:not(.code-row)[data-acp-triage]:is(:focus-within, .menu-open) .thread-menu { display: inline-flex; }
-}
-
-/* With the sidebar closed, Chat | Kode | Studio shares the middle of the top bar with the crumb
-   and the thread's title. In a narrow window the title comes first: the switch is icons only, and
-   then the project is its icon alone (its name is still read out). Nothing runs in under the tools. */
-@media (max-width: 1000px) {
-  .topbar-mid:has(> .topbar-thread-crumb) > .topbar-mode .mode-label { display: none; }
-}
-
-@media (max-width: 860px) {
-  .topbar-mid:has(> .topbar-mode) > .topbar-thread-crumb { flex: none; max-width: none; }
-  .topbar-mid:has(> .topbar-mode) > .topbar-thread-crumb .crumb-name {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-}
-
-/* Narrower still, the title needs the crumb's place: the project is named by the message field. */
-@media (max-width: 740px) {
-  .topbar-mid:has(> .topbar-mode) > .topbar-thread-crumb { display: none; }
+  .thread-item:not(.code-row)[data-inbox-triage]:is(:focus-within, .menu-open) .thread-menu { display: inline-flex; }
 }
 
 @media (prefers-reduced-motion: reduce) {

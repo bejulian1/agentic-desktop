@@ -12,7 +12,8 @@ const LABELS: Record<PermissionMode, string> = {
 };
 const menu = (page: Page) => page.getByTestId("model-permissions");
 const row = (page: Page, mode: PermissionMode) => menu(page).getByRole("radio", { name: LABELS[mode], exact: true });
-const buttonFor = (page: Page) => page.getByTestId("model-button");
+// The permission sits beside the model in the field and opens the compact Tillatelser popover.
+const buttonFor = (page: Page) => page.getByTestId("permission-button");
 
 async function choose(h: Harness, mode: PermissionMode): Promise<void> {
   await buttonFor(h.page).click();
@@ -29,7 +30,8 @@ async function storedMode(h: Harness, projectId: string): Promise<PermissionMode
 flow("tillatelser uten prosjekt: ny standard lagres, synkroniseres med Generelt og bevarer eksisterende prosjekt", async (h) => {
   const { page } = h;
   const existing = await h.createProject("Eksisterende");
-  await buttonFor(page).click();
+  assert.equal(await buttonFor(page).count(), 0, "Chat har ikke prosjektets tillatelsesvalg");
+  await page.getByTestId("model-button").click();
   assert.equal(await menu(page).count(), 0, "Chat har ikke prosjektets tillatelsesvalg");
   await page.keyboard.press("Escape");
   await page.locator(".sidebar .mode-button", { hasText: "Kode" }).click();
@@ -69,7 +71,8 @@ flow("tillatelser uten prosjekt: ny standard lagres, synkroniseres med Generelt 
   assert.equal(newProject.permissionMode, "accept-edits", "nye prosjekter får valgt standard");
   assert.equal(await storedMode(h, existing.id), "ask");
   await page.locator(".sidebar .mode-button", { hasText: "Chat" }).click();
-  await button.click();
+  assert.equal(await button.count(), 0);
+  await page.getByTestId("model-button").click();
   assert.equal(await menu(page).count(), 0);
 });
 
@@ -130,10 +133,12 @@ flow("tillatelser i feltet: tydelige nivåer, vernede filer og Les mer", async (
   await buttonFor(page).click();
   assert.equal(await menu(page).getByRole("radio").count(), 3);
   for (const mode of Object.keys(LABELS) as PermissionMode[]) {
-    await row(page, mode).getByText(LABELS[mode], { exact: true }).waitFor();
+    assert.equal(await row(page, mode).getAttribute("aria-label"), LABELS[mode]);
     assert.ok(((await row(page, mode).getAttribute("aria-description")) ?? "").trim().length > 30, `${mode} forklares`);
   }
-  assert.match(await row(page, "ask").innerText(), /spør|godkjenn/i);
+  assert.match((await row(page, "ask").getAttribute("aria-description")) ?? "", /spør|godkjenn/i);
+  // The chosen mode is named in bold with one line about it.
+  assert.match(await menu(page).locator(".permission-current").innerText(), /Be om godkjenning\s+Spør/);
   assert.match((await row(page, "accept-edits").getAttribute("aria-description")) ?? "", /rediger|fil/i);
   assert.match((await row(page, "accept-edits").getAttribute("aria-description")) ?? "", /kommando/i);
   const more = menu(page).getByRole("button", { name: "Les mer", exact: true });
@@ -153,8 +158,11 @@ flow("tillatelser i feltet: tastatur, Escape, fokus og klikk utenfor", async (h)
   const button = buttonFor(page);
   await button.focus();
   await page.keyboard.press("Enter");
-  await page.getByRole("combobox", { name: "Søk etter modeller" }).waitFor();
+  await menu(page).waitFor();
   await row(page, "ask").focus();
+  // The bar reads Lock, Planmodus, ShieldCheck, ShieldOff; the arrows follow it.
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await menu(page).getByRole("button", { name: "Planmodus" }).evaluate((el) => el === document.activeElement), true);
   await page.keyboard.press("ArrowDown");
   assert.equal(await row(page, "accept-edits").evaluate((el) => el === document.activeElement), true);
   await page.keyboard.press("End");
@@ -171,11 +179,11 @@ flow("tillatelser i feltet: tastatur, Escape, fokus og klikk utenfor", async (h)
   await menu(page).waitFor({ state: "detached" });
   await button.focus();
   await page.keyboard.press("Enter");
-  await row(page, "ask").focus();
-  await page.keyboard.press("ArrowDown");
+  await row(page, "full").focus();
+  await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("Enter");
   await waitFor(async () => (await storedMode(h, project.id)) === "accept-edits", "Enter velger fokusert nivå");
-  assert.equal(await menu(page).isVisible(), true, "valget lar modellvelgeren stå åpen");
+  assert.equal(await menu(page).isVisible(), true, "valget lar tillatelsene stå åpne");
 });
 
 flow("tillatelser i feltet: mislykket lagring beholder nivået og kan prøves igjen", async (h) => {
@@ -224,7 +232,7 @@ flow("tillatelser i feltet: hjelpetrådens tak vises selv når prosjektet får f
   await h.api("PATCH", `/api/projects/${project.id}`, { permissionMode: "full" });
   await threadItem(page, child.id).click();
   const childPane = pane(page, child.id);
-  const button = childPane.getByTestId("model-button");
+  const button = childPane.getByTestId("permission-button");
   await button.waitFor();
   await button.click();
   assert.match(await menu(page).innerText(), /tak|høyst|begrens/i);
@@ -245,7 +253,7 @@ flow("tillatelser i feltet: menyen og alle valg får plass i smale vinduer", asy
     await buttonFor(page).click();
     await menu(page).waitFor();
     await waitFor(async () => {
-      const bounds = (await page.getByTestId("model-menu").boundingBox())!;
+      const bounds = (await menu(page).boundingBox())!;
       return bounds.x >= 7 && bounds.x + bounds.width <= width - 7 && bounds.y >= 7 && bounds.y + bounds.height <= 633;
     }, `${width}: menyen er innenfor vinduet`);
     for (const mode of Object.keys(LABELS) as PermissionMode[]) {

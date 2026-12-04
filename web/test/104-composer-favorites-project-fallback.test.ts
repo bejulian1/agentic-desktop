@@ -1,48 +1,24 @@
-// Wave 4 end to end in headless Chrome: the composer's favourite bar in Direkte API (Standard and
-// Romslig) and in ACP & Pi, the fallback model for the app and per project, each project's own
-// agent and model for new agent threads, and a turn that falls back when the chosen model answers
-// 429. The providers are local stand-ins and every agent is a scripted fixture: no real API is
-// called, no CLI is looked for or started, and nothing outside the temp folders is read.
+// Direct API in headless Chrome.
+// Covers composer favourites in both layouts, model defaults, and a 429 fallback to a local fixture.
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import type { Browser, Locator, Page } from "playwright-core";
 import { NO_FALLBACK_MODEL, type Project, type Settings } from "../../shared/protocol.ts";
-import type { AgentDriver, DriverEventSink, DriverTurnRequest } from "../../server/src/drivers/types.ts";
 import { httpError, openaiText, sse, startFakeLlm } from "../../server/test/fake-llm.ts";
 import { startHarness, tempDir } from "../../server/test/helpers.ts";
-import { closeChrome, launchChrome, pane, ROOT, send, waitFor, watchErrors } from "./harness.ts";
+import { closeChrome, launchChrome, pane, ROOT, send, waitFor, watchErrors, GROUPED_SIDEBAR } from "./harness.ts";
 
 const DEMO = "mock-demo";
 const FAVORITES_KEY = "ad-favorite-models";
 const WIDE = { width: 1280, height: 800 };
 const NARROW = { width: 760, height: 720 };
 
-type Turn = (request: DriverTurnRequest, sink: DriverEventSink) => Promise<void>;
 type ServerHarness = Awaited<ReturnType<typeof startHarness>>;
 
-// Stands in for a built-in adapter that is installed, signed in and lists its models.
-function fixtureDriver(id: string, name: string, models: Array<{ id: string; name: string }>, turn: Turn = async () => {}): AgentDriver {
-  const capabilities = { streaming: true, thinking: true, planMode: true, steer: false, resumeSession: true, mcpForwarding: false, multiModel: true };
-  return {
-    id, name, kind: "acp", capabilities,
-    async discover() {
-      return { id, name, kind: "acp", capabilities, authState: "ready", installed: true, checkedAt: Date.now(), command: "acp-fixture", models };
-    },
-    async startTurn(request, sink) {
-      await turn(request, sink);
-      return {};
-    },
-    close() {},
-  };
-}
-
-const CLAUDE_MODELS = [{ id: "opus", name: "Opus fixture" }, { id: "sonnet", name: "Sonnet fixture" }];
-const CODEX_MODELS = [{ id: "codex-max", name: "Codex Max fixture" }, { id: "codex-mini", name: "Codex Mini fixture" }];
-
-// A server with a temp data folder and home. The two fixture agents replace every built-in adapter.
-async function workspace(context: TestContext, kind: "api" | "acp", turn?: Turn): Promise<{ h: ServerHarness; project: (name: string) => Promise<Project> }> {
+// A server with a temp data folder and home.
+async function workspace(context: TestContext): Promise<{ h: ServerHarness; project: (name: string) => Promise<Project> }> {
   const root = tempDir(context, "ad-ui-w4-");
   const home = tempDir(context, "ad-ui-w4-home-");
   const webDist = process.env.AD_WEB_DIST ?? path.join(ROOT, "web/dist");
@@ -54,14 +30,8 @@ async function workspace(context: TestContext, kind: "api" | "acp", turn?: Turn)
     if (realHome === undefined) delete process.env.HOME;
     else process.env.HOME = realHome;
   });
-  const emptyBin = path.join(home, "empty-bin");
-  mkdirSync(emptyBin);
-  const h = await startHarness(context, { webDist, homeDir: home, mockDelayMs: 1, driverSetupEnv: () => ({ PATH: emptyBin, HOME: home }) });
-  await h.api("PATCH", "/api/settings", { workspaceKind: kind, workspaceChosen: true, welcomeDone: true, enabledExternalDrivers: ["acp:claude-code", "acp:codex"] });
-  for (const driver of h.app.drivers.list()) if (driver.kind !== "direct") await h.app.drivers.unregister(driver.id);
-  h.app.drivers.register(fixtureDriver("acp:claude-code", "Claude fixture", CLAUDE_MODELS, turn));
-  h.app.drivers.register(fixtureDriver("acp:codex", "Codex fixture", CODEX_MODELS, turn));
-  await h.api("POST", "/api/drivers/discover");
+  const h = await startHarness(context, { webDist, homeDir: home, mockDelayMs: 1 });
+  h.app.store.updateSettings(GROUPED_SIDEBAR);
   const project = (name: string) => {
     const folder = path.join(root, name);
     mkdirSync(folder);
@@ -174,7 +144,7 @@ async function menuIsOnTop(page: Page, menu: Locator): Promise<void> {
 }
 
 test("Direkte API: the favourite bar appears with the first star, switches the model in one click in Standard and Romslig, scrolls in one row, and goes with the last star", { timeout: 120_000 }, async (context) => {
-  const { h, project } = await workspace(context, "api");
+  const { h, project } = await workspace(context);
   const alfa = await fakeModel(h, "Alfa");
   const beta = await fakeModel(h, "Beta");
   const extra: string[] = [];
@@ -369,8 +339,35 @@ test("Direkte API: the favourite bar appears with the first star, switches the m
   }
 });
 
+test("Model search finds matching models across providers even from Favoritter", { timeout: 120_000 }, async (context) => {
+  const { h } = await workspace(context);
+  await fakeModel(h, "Claude Alpha");
+  await fakeModel(h, "Claude Beta");
+  await fakeModel(h, "GPT Gamma");
+  const browser = await launchChrome();
+  const errors: string[] = [];
+  try {
+    const page = await openApp(browser, h.app.link, errors);
+    await page.getByTestId("model-button").click();
+    const menu = page.getByTestId("model-menu");
+    const search = menu.getByRole("combobox", { name: "Søk etter modeller" });
+    const options = menu.getByRole("option");
+    await menu.getByRole("button", { name: /^Favoritter/ }).click();
+    await menu.getByText("Ingen favoritter ennå.", { exact: false }).waitFor();
+    await search.fill("claude");
+    assert.deepEqual(await options.locator(".menu-name").allTextContents(), ["Claude Alpha", "Claude Beta"]);
+    await search.fill("gpt");
+    assert.deepEqual(await options.locator(".menu-name").allTextContents(), ["GPT Gamma"]);
+    await search.press("Enter");
+    await page.getByTestId("model-button").getByText("GPT Gamma").waitFor();
+    assert.deepEqual(errors, []);
+  } finally {
+    await closeChrome(browser);
+  }
+});
+
 test("Reservemodell: the app's choice under Standardmodell, a project's own in Innstillinger → Prosjekter and in Rediger prosjekt, all saved", { timeout: 120_000 }, async (context) => {
-  const { h, project } = await workspace(context, "api");
+  const { h, project } = await workspace(context);
   const primary = await fakeModel(h, "Hovedmodell");
   const reserve = await fakeModel(h, "Reserve");
   const main = await project("kontrollplan");
@@ -422,7 +419,7 @@ test("Reservemodell: the app's choice under Standardmodell, a project's own in I
     await globalMenu.getByRole("menuitemradio", { name: "Reserve (Reserve-leverandør)" }).click();
     await waitFor(async () => (await settingsOf(h)).fallbackModelId === reserve, "the app's fallback model is set again");
 
-    // Innstillinger → Prosjekter → Nye tråder: Modell, Reservemodell and ACP-agent as chips at one edge.
+    // Innstillinger → Prosjekter → Nye tråder: Modell and Reservemodell as chips at one edge.
     await page.locator(".settings-nav").getByRole("button", { name: "Prosjekter", exact: true }).click();
     const scope = page.getByTestId("projects-scope");
     if (!await scope.getByRole("button", { name: new RegExp(main.name) }).count()) {
@@ -431,17 +428,16 @@ test("Reservemodell: the app's choice under Standardmodell, a project's own in I
     }
     const modelChip = page.getByTestId("project-model");
     const fallbackChip = page.getByTestId("project-fallback-model");
-    const engineChip = page.getByTestId("project-acp-engine");
     await fallbackChip.scrollIntoViewIfNeeded();
     const rowOf = (control: Locator) => page.locator(".settings-page .setting").filter({ has: control });
-    assert.deepEqual(await Promise.all([modelChip, fallbackChip, engineChip].map((control) => rowOf(control).locator(".setting-text strong").textContent())), ["Modell", "Reservemodell", "ACP-agent"]);
+    assert.deepEqual(await Promise.all([modelChip, fallbackChip].map((control) => rowOf(control).locator(".setting-text strong").textContent())), ["Modell", "Reservemodell"]);
     assert.equal(await fallbackChip.getAttribute("aria-label"), "Reservemodell");
     assert.equal(await fallbackChip.locator(".select-value").textContent(), "Appens standard");
     // The last chip of each row ends at one edge, and each chip has its mark.
-    const lastChips = [page.getByTestId("project-effort"), fallbackChip, engineChip];
+    const lastChips = [page.getByTestId("project-effort"), fallbackChip];
     assert.ok(same((await Promise.all(lastChips.map(box))).map((item) => item.right)), "the chips end at one edge");
-    assert.ok(same((await Promise.all([modelChip, fallbackChip, engineChip].map(box))).map((item) => item.height)), "and are equally tall");
-    for (const control of [modelChip, fallbackChip, engineChip]) assert.equal(await control.locator(".project-chip-icon svg").count(), 1);
+    assert.ok(same((await Promise.all([modelChip, fallbackChip].map(box))).map((item) => item.height)), "and are equally tall");
+    for (const control of [modelChip, fallbackChip]) assert.equal(await control.locator(".project-chip-icon svg").count(), 1);
     assert.equal(await fallbackChip.locator("svg.provider-glyph").count(), 1, "the inherited model's mark");
 
     // The menu: the app's own choice with its name, Ingen, then the models (never the demo model).
@@ -470,7 +466,7 @@ test("Reservemodell: the app's choice under Standardmodell, a project's own in I
 
     // A narrow window: the chips go under the text, which keeps its width, and nothing scrolls sideways.
     await page.setViewportSize(NARROW);
-    for (const control of [modelChip, fallbackChip, engineChip]) {
+    for (const control of [modelChip, fallbackChip]) {
       await control.scrollIntoViewIfNeeded();
       const row = rowOf(control);
       const words = await box(row.locator(".setting-text"));
@@ -488,7 +484,6 @@ test("Reservemodell: the app's choice under Standardmodell, a project's own in I
     // Rediger prosjekt in Direkte API: Standardmodell and Reservemodell, saved with Lagre.
     const dialog = await editProject(page, main.name);
     assert.deepEqual(await dialog.locator(".project-agent-row .setting-text strong").allTextContents(), ["Standardmodell", "Reservemodell", "Tillatelser", "Agenttilgang til nettleseren"]);
-    assert.equal(await dialog.getByTestId("project-acp-engine").count(), 0, "the agent is chosen in ACP & Pi");
     const select = dialog.getByRole("button", { name: "Reservemodell", exact: true });
     assert.equal(await select.locator(".select-value").textContent(), "Hovedmodell");
     assert.ok(same([(await box(select)).right, (await box(dialog.getByRole("button", { name: "Standardmodell", exact: true }))).right]));
@@ -516,152 +511,8 @@ test("Reservemodell: the app's choice under Standardmodell, a project's own in I
   }
 });
 
-test("ACP & Pi: a project's own agent and model start its new threads, and a starred agent model is one click away in the composer", { timeout: 120_000 }, async (context) => {
-  const turns: DriverTurnRequest[] = [];
-  const { h, project } = await workspace(context, "acp", async (request, sink) => {
-    turns.push(request);
-    sink.onTextDelta("Ferdig.");
-  });
-  const first = await project("alfa-prosjekt");
-  const second = await project("beta-prosjekt");
-
-  const browser = await launchChrome();
-  const errors: string[] = [];
-  try {
-    const page = await openApp(browser, h.app.link, errors);
-    const sidebar = page.locator(".sidebar");
-    const composer = page.locator(".pane-inner.focused .composer, .solo .pane-inner .composer").first();
-    const button = composer.getByTestId("model-button");
-    const hero = page.locator(".acp-draft-hero");
-    const agents = hero.getByRole("group", { name: "Agent" });
-    const draftIn = async (target: Project) => {
-      await sidebar.getByRole("button", { name: "Ny tråd", exact: true }).click();
-      await page.getByTestId("new-thread-project-picker").getByRole("option", { name: new RegExp(target.name) }).click();
-      await hero.getByRole("group", { name: "Prosjekt" }).getByRole("button", { name: target.name }).waitFor();
-    };
-
-    // Before anything is chosen for the project, a new thread starts with the first ready agent.
-    await draftIn(first);
-    await hero.getByRole("heading", { name: `Hva skal Claude fixture gjøre i ${first.name}?` }).waitFor();
-    assert.equal(await agents.getByRole("button", { name: /^Claude fixture/ }).getAttribute("aria-pressed"), "true");
-    assert.equal(await composer.getByTestId("composer-favorites").count(), 0, "no favourites, no bar");
-    const bare = await box(composer);
-
-    // Rediger prosjekt in ACP & Pi: the agent, then its model, as two chips with the agent's mark.
-    const dialog = await editProject(page, first.name);
-    assert.deepEqual(await dialog.locator(".project-agent-row .setting-text strong").allTextContents(), ["Standard ACP-agent", "Reserveagent (ACP)", "Tillatelser"]);
-    const engineChip = dialog.getByTestId("project-acp-engine");
-    const modelChip = dialog.getByTestId("project-acp-model");
-    assert.equal(await engineChip.locator(".select-value").textContent(), "Sist brukte agent");
-    assert.equal(await modelChip.count(), 0, "no agent, no model to choose");
-    await engineChip.click();
-    const engineMenu = dialog.getByRole("menu", { name: "Standard ACP-agent" });
-    await engineMenu.waitFor();
-    assert.deepEqual(await engineMenu.locator(".menu-name").allTextContents(), ["Sist brukte agent", "Claude fixture", "Codex fixture"]);
-    await menuIsOnTop(page, engineMenu);
-    await engineMenu.getByRole("menuitemradio", { name: "Codex fixture" }).click();
-    assert.equal(await engineChip.locator(".select-value").textContent(), "Codex fixture");
-    assert.equal(await modelChip.getAttribute("aria-label"), "Agentmodell");
-    assert.equal(await modelChip.locator(".select-value").textContent(), "Agentens standard");
-    // The two chips are laid out as chips here too (the dialog can open before Innstillinger has
-    // loaded): air between them, beside or under each other, at the row's end, inside the dialog.
-    const chipsLaidOut = async () => {
-      assert.deepEqual(await dialog.locator(".project-chips").filter({ has: page.getByTestId("project-acp-engine") }).evaluate((element) => [getComputedStyle(element).display, getComputedStyle(element).columnGap]), ["flex", "8px"]);
-      const [engineBox, modelBox] = [await box(engineChip), await box(modelChip)];
-      const apart = same([engineBox.top, modelBox.top]) ? modelBox.left - engineBox.right : modelBox.top - engineBox.bottom;
-      assert.ok(apart >= 6, `the chips are apart: ${apart}`);
-      assert.ok(inside(engineBox, await box(dialog)) && inside(modelBox, await box(dialog)));
-      assert.ok(same([modelBox.right, (await box(dialog.getByRole("button", { name: "Tillatelser", exact: true }))).right]), "the chips end where the other controls do");
-      assert.ok((await box(dialog.locator(".project-agent-row").first().locator(".setting-text"))).width >= 140, "the text keeps its room");
-    };
-    await chipsLaidOut();
-    for (const control of [engineChip, modelChip]) assert.equal(await control.locator('svg.provider-icon[data-brand="openai"]').count(), 1, "the agent's mark");
-    await modelChip.click();
-    const modelMenu = dialog.getByRole("menu", { name: "Agentmodell" });
-    await modelMenu.waitFor();
-    assert.deepEqual(await modelMenu.getByRole("menuitemradio").allTextContents(), ["Agentens standard", "Codex Max fixture", "Codex Mini fixture"]);
-    await menuIsOnTop(page, modelMenu);
-    await modelMenu.getByRole("menuitemradio", { name: "Codex Mini fixture" }).click();
-    assert.equal(await modelChip.locator(".select-value").textContent(), "Codex Mini fixture");
-    await chipsLaidOut();
-    assert.equal(h.app.store.project(first.id)!.defaultAcpEngineId, null, "nothing is saved before Lagre");
-    await dialog.getByRole("button", { name: "Lagre", exact: true }).click();
-    await dialog.waitFor({ state: "detached" });
-    await waitFor(() => h.app.store.project(first.id)!.defaultAcpEngineId === "acp:codex" && h.app.store.project(first.id)!.defaultAcpModelId === "codex-mini", "the project's agent and model are saved");
-
-    // A new thread in the project now starts with that agent and model; another project does not.
-    await draftIn(first);
-    await hero.getByRole("heading", { name: `Hva skal Codex fixture gjøre i ${first.name}?` }).waitFor();
-    assert.equal(await agents.getByRole("button", { name: /^Codex fixture/ }).getAttribute("aria-pressed"), "true");
-    await button.getByText("Codex Mini fixture", { exact: true }).waitFor();
-    await draftIn(second);
-    await hero.getByRole("heading", { name: `Hva skal Claude fixture gjøre i ${second.name}?` }).waitFor();
-    assert.equal(await agents.getByRole("button", { name: /^Claude fixture/ }).getAttribute("aria-pressed"), "true");
-    await button.getByText("Claude fixture", { exact: true }).waitFor();
-
-    // A star on an agent's model: its chip is in the composer at once, with the agent's mark.
-    await draftIn(first);
-    await button.getByText("Codex Mini fixture", { exact: true }).waitFor();
-    await button.click();
-    const menu = page.getByTestId("model-menu");
-    await menu.getByRole("button", { name: /^Codex fixture/ }).click();
-    await menu.getByRole("button", { name: "Favoritt: Codex Max fixture", exact: true }).click();
-    const strip = composer.getByTestId("composer-favorites");
-    const chips = strip.getByTestId("composer-favorite-chip");
-    await strip.waitFor();
-    await menu.getByRole("button", { name: /^Claude fixture/ }).click();
-    await menu.getByRole("button", { name: "Favoritt: Sonnet fixture", exact: true }).click();
-    await waitFor(async () => await chips.count() === 2, "two agent favourites");
-    await page.keyboard.press("Escape");
-    await menu.waitFor({ state: "detached" });
-    // Chips from two agents name their agent; the project's own model is not a favourite, so none is pressed.
-    assert.deepEqual(await chips.allTextContents(), ["Codex fixture · Codex Max fixture", "Claude fixture · Sonnet fixture"]);
-    assert.deepEqual(await chips.evaluateAll((list) => list.map((item) => item.getAttribute("aria-pressed"))), ["false", "false"]);
-    assert.deepEqual(await chips.locator("svg.provider-icon").evaluateAll((list) => list.map((item) => item.getAttribute("data-brand"))), ["openai", "anthropic"]);
-    const withBar = await box(composer);
-    assert.ok(inside(await box(strip), withBar) && withBar.height > bare.height && withBar.bottom === bare.bottom, "the bar is inside the composer, which grows upwards");
-    assert.ok(same((await boxes(chips)).map((item) => item.top)), "one row");
-
-    // One click switches the model, and another agent's chip switches the agent too: no menu.
-    await chips.nth(0).click();
-    await button.getByText("Codex Max fixture", { exact: true }).waitFor();
-    assert.deepEqual(await chips.evaluateAll((list) => list.map((item) => item.getAttribute("aria-pressed"))), ["true", "false"]);
-    assert.equal(await menu.count(), 0, "the model menu never opened");
-    assert.deepEqual(await box(composer), withBar, "nothing moves on a click");
-    await chips.nth(1).click();
-    await button.getByText("Sonnet fixture", { exact: true }).waitFor();
-    await hero.getByRole("heading", { name: `Hva skal Claude fixture gjøre i ${first.name}?` }).waitFor();
-    assert.deepEqual(await chips.evaluateAll((list) => list.map((item) => item.getAttribute("aria-pressed"))), ["false", "true"]);
-    await chips.nth(0).click();
-    await button.getByText("Codex Max fixture", { exact: true }).waitFor();
-
-    // The turn runs on the chip's agent and model. In the thread only that agent's favourites are offered.
-    await send(page, "Kjør med favoritten");
-    await waitFor(() => turns.length === 1, "the turn started");
-    const picked = h.app.store.thread(turns[0].threadId)!;
-    assert.deepEqual([picked.projectId, picked.engineId, picked.modelId], [first.id, "acp:codex", "codex-max"]);
-    await h.finished(picked.id);
-    const inThread = pane(page, picked.id).getByTestId("composer-favorite-chip");
-    await waitFor(async () => (await inThread.allTextContents()).join() === "Codex Max fixture", "the thread offers its own agent's favourite, without the agent's name");
-    assert.equal(await inThread.getAttribute("aria-pressed"), "true");
-
-    // The pick was for that draft only: the project's next thread starts from its own agent and model again.
-    await draftIn(first);
-    await hero.getByRole("heading", { name: `Hva skal Codex fixture gjøre i ${first.name}?` }).waitFor();
-    await button.getByText("Codex Mini fixture", { exact: true }).waitFor();
-    await send(page, "Kjør med prosjektets standard");
-    await waitFor(() => turns.length === 2, "the second turn started");
-    const defaulted = h.app.store.thread(turns[1].threadId)!;
-    assert.deepEqual([defaulted.projectId, defaulted.engineId, defaulted.modelId], [first.id, "acp:codex", "codex-mini"]);
-    await h.finished(defaulted.id);
-    assert.deepEqual(errors, []);
-  } finally {
-    await closeChrome(browser);
-  }
-});
-
 test("A 429 from the chosen model: the turn is answered by the fallback model, the switch stands before the answer, and the thread keeps its own model", { timeout: 120_000 }, async (context) => {
-  const { h, project } = await workspace(context, "api");
+  const { h, project } = await workspace(context);
   const primaryLlm = await startFakeLlm(context);
   const reserveLlm = await startFakeLlm(context);
   // A limit the app will not wait out, the way a provider says «come back in ten minutes».

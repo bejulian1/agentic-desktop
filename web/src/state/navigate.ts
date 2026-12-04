@@ -1,8 +1,8 @@
 // Going to a thread. The model loads first, so the old content stays up until the new content can
 // be shown in one go: no spinner and no blank frame for local data.
 import { batch, createSignal } from "solid-js";
-import type { GitWorkspaceState, Project, Thread } from "../../../shared/protocol";
-import { get, post } from "../lib/api";
+import type { Thread } from "../../../shared/protocol";
+import { post } from "../lib/api";
 import { app, codeScope, projectOfScope, refreshProject, report, scopeOf, setApp, setMode, setProjectId } from "./app";
 import { gridFor } from "./grid";
 import { openGitWorkspace } from "../ui/dialog-state";
@@ -10,9 +10,7 @@ import { loadModel, peekModel } from "./thread-model";
 import { markSeen } from "./home";
 import { beginNavigation, currentNavigationGeneration, showChatProjectPage } from "./nav";
 import { focusDetachedWindow } from "./windows";
-import { chooseWorkspace, isAcpWorkspace, preferredExternalForProject, threadInWorkspace, threadWorkspaceKind } from "./workspace-kind";
-import { t } from "../lib/i18n";
-import { clearDraftEnvironment, draftEnvironment, prepareDraftWorktree } from "./acp-draft";
+import { isDirectThread } from "./workspace-kind";
 
 export function preloadThread(id: string): void {
   if (!peekModel(id)) void loadModel(id).catch(() => undefined);
@@ -23,14 +21,7 @@ export function preloadThread(id: string): void {
 export function cancelPendingThreadOpen(): void { beginNavigation(); }
 
 export async function openThread(thread: Thread): Promise<void> {
-  if (!threadInWorkspace(thread)) {
-    try {
-      if (!(await chooseWorkspace(threadWorkspaceKind(thread)))) return;
-    } catch (error) {
-      report(error);
-      return;
-    }
-  }
+  if (!isDirectThread(thread)) return;
   const seq = beginNavigation();
   try {
     await loadModel(thread.id);
@@ -54,7 +45,7 @@ export async function openThread(thread: Thread): Promise<void> {
 
 // Opening a project is navigation, without selecting an empty pane or making a blank thread.
 export function openChatProject(id: string): void {
-  if (isAcpWorkspace() || !app.chatProjects[id]) return;
+  if (!app.chatProjects[id]) return;
   cancelPendingThreadOpen();
   batch(() => {
     setMode("chat");
@@ -84,7 +75,7 @@ export async function newThreadIn(projectId: string | null, code = false, chatPr
     return;
   }
   const seq = beginNavigation(); // A thread still loading must not take the pane back afterwards.
-  const key = projectId || code || isAcpWorkspace() ? codeScope(projectId) : "chat";
+  const key = projectId || code ? codeScope(projectId) : "chat";
   const grid = gridFor(key);
   await grid.loaded;
   if (seq !== currentNavigationGeneration()) return;
@@ -98,41 +89,18 @@ export async function newThreadIn(projectId: string | null, code = false, chatPr
   });
 }
 
-export async function createThreadFor(projectId: string | null, modelId: string | null, options: { draftPaneKey?: string; code?: boolean; engineId?: string; planMode?: boolean; chatProjectId?: string | null; sideOf?: string; chatTools?: Thread["chatTools"]; title?: string } = {}): Promise<Thread> {
-  const acp = options.engineId ? options.engineId !== "direct" : isAcpWorkspace();
-  const selected = acp && !options.engineId ? preferredExternalForProject(projectId ? app.projects[projectId] : undefined) : undefined;
-  const engineId = options.engineId ?? selected?.engineId;
-  if (acp && !projectId) throw new Error(t("Velg et prosjekt for å starte en agenttråd."));
-  if (acp && !engineId) throw new Error(t("Sett opp agenter i Innstillinger"));
-
-  const paneKey = acp ? options.draftPaneKey : undefined;
-  const environment = paneKey ? draftEnvironment(paneKey) : "local";
-  let targetProjectId = projectId;
-  if (projectId && environment !== "local") {
-    const apiPath = `/api/projects/${projectId}/git/workspace`;
-    // Let the composer report the server error and restore the first message if Git rejects it.
-    targetProjectId = await prepareDraftWorktree(environment, async () => {
-      const { branch: base } = await get<GitWorkspaceState>(apiPath);
-      const { project } = await post<{ project: Project }>(`/api/projects/${projectId}/git/worktrees`, {
-        branch: environment.worktree.trim(), base: base ?? "HEAD", existing: false,
-      });
-      if (!app.projects[project.id]) setApp("projects", project.id, project);
-      return project.id;
-    });
-  }
-
+export async function createThreadFor(projectId: string | null, modelId: string | null, options: { code?: boolean; planMode?: boolean; chatProjectId?: string | null; sideOf?: string; chatTools?: Thread["chatTools"]; title?: string } = {}): Promise<Thread> {
   const thread = await post<Thread>("/api/threads", {
-    projectId: targetProjectId,
-    mode: projectId || options.code || acp ? "code" : "chat",
-    engineId,
-    modelId: modelId ?? selected?.modelId ?? undefined,
+    projectId,
+    mode: projectId || options.code ? "code" : "chat",
+    engineId: "direct",
+    modelId: modelId ?? undefined,
     title: options.title,
     ...(options.planMode ? { planMode: true } : {}),
     sideOf: options.sideOf,
     chatTools: options.chatTools,
     ...(options.chatProjectId ? { chatProjectId: options.chatProjectId } : {}),
   });
-  if (environment !== "local" && paneKey && draftEnvironment(paneKey) === environment) clearDraftEnvironment(paneKey);
   if (!app.threads[thread.id]) setApp("threads", thread.id, thread);
   // The thread exists even if loading its history fails. Keep its ID for the first send.
   await loadModel(thread.id, thread.mode === "code").catch(report);

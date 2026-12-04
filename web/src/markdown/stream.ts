@@ -4,7 +4,8 @@
 // Hermes measured 14 times less CPU from this kind of lexing, and it makes the cost independent
 // of how long the message or the conversation is.
 import { t } from "../lib/i18n";
-import { addRunButton, createCodeBlock, finishedCodeBlock, lex, renderBlocks, renderingLive } from "./render";
+import { addRunButton, createCodeBlock, finishedCodeBlock, isMermaid, lex, renderBlocks, renderingLive } from "./render";
+import { enhanceMermaid } from "./mermaid";
 import { highlightWhenVisible } from "./highlight";
 import { artifactLangOf, looksLikeApp } from "./artifact-detect";
 import { createWritingBox, type WritingBox } from "./artifact-card";
@@ -222,8 +223,12 @@ export class MarkdownStream {
     }
     if (block.text.data !== text) block.text.data = text;
     segment.appendChild(block.root);
-    addRunButton(block.root, fence.lang, text);
-    highlightWhenVisible(segment, block.code, fence.lang, text);
+    // While it streamed, a ```mermaid block was code; finished, it becomes the diagram.
+    if (isMermaid(fence.lang)) enhanceMermaid(block.root);
+    else {
+      addRunButton(block.root, fence.lang, text);
+      highlightWhenVisible(segment, block.code, fence.lang, text);
+    }
     if (this.isLive) renderingLive(() => finishedCodeBlock(segment, fence.lang, text, fence.info));
     else finishedCodeBlock(segment, fence.lang, text, fence.info);
   }

@@ -1,4 +1,3 @@
-import { driverFor, externalModelLabel, isAcpWorkspace, threadInWorkspace, threadWorkspaceKind } from "../state/workspace-kind";
 // The Tråddetaljer button in the top bar (Kode) and the card it opens below itself: three groups.
 // Prosjekt (where the thread works, VS Code, the project's settings), Git og endringer (the
 // branch, the Git workspace and what the thread changed), and Underagenter (the threads other
@@ -20,11 +19,10 @@ import { studioOpen } from "../state/studio";
 import { displayKeys, keysFor } from "../state/shortcuts";
 import { STATE_LABEL, threadState } from "../state/thread-status";
 import { setThreadDetailsOpen, threadDetailsOpen } from "../state/thread-details";
-import { openEditProject, openGitWorkspace } from "./dialog-state";
+import { openGitWorkspace } from "./dialog-state";
 import { IconBranch, IconChevron, IconDiff, IconFolder, IconInfo, IconMonitor, IconPlay, IconPlus, IconSettings, IconVsCode } from "./icons";
 import { Popover } from "./Popover";
 import { ProjectGlyph } from "./ProjectGlyph";
-import { AgentIcon } from "./ModelMenu";
 import { modelProvider, ProviderGlyph } from "./ProviderGlyph";
 
 const away = () => !!room() || profileOpen() || skillsOpen() || (mode() === "chat" && !!chatProjectPageId());
@@ -71,7 +69,7 @@ function Card(props: { close: () => void }) {
           />
         )}
       </For>
-      <Show when={!isAcpWorkspace() && scripts().length > 5}>
+      <Show when={scripts().length > 5}>
         <Row
           icon={<IconChevron size={15} />}
           label={t("Alle handlinger ({count})…", { count: scripts().length })}
@@ -79,13 +77,13 @@ function Card(props: { close: () => void }) {
           onClick={() => run(() => setSettingsOpen("projects"))}
         />
       </Show>
-      <Show when={!isAcpWorkspace()}><Row icon={<IconPlus size={15} />} label={t("Legg til prosjektskript")} title={t("Lag en kommando som kan kjøres i prosjektets terminal")} testid="details-add-action" onClick={() => run(() => openActionsEditor(scopeId()))} /></Show>
+      <Row icon={<IconPlus size={15} />} label={t("Legg til prosjektskript")} title={t("Lag en kommando som kan kjøres i prosjektets terminal")} testid="details-add-action" onClick={() => run(() => openActionsEditor(scopeId()))} />
     </>
   );
   const stat = () => (thread() ? diffStats()[thread()!.id] : undefined);
   // The threads made from this one, or else the project's other agent threads.
-  const own = createMemo(() => Object.values(app.threads).filter((x): x is Thread => !!x && threadInWorkspace(x) && !x.archived && !!thread() && x.parentThreadId === thread()!.id));
-  const projectAgents = createMemo(() => Object.values(app.threads).filter((x): x is Thread => !!x && threadInWorkspace(x) && !x.archived && x.origin === "agent" && !!project() && x.projectId === project()!.id && x.id !== thread()?.id));
+  const own = createMemo(() => Object.values(app.threads).filter((x): x is Thread => !!x && !x.archived && !!thread() && x.parentThreadId === thread()!.id));
+  const projectAgents = createMemo(() => Object.values(app.threads).filter((x): x is Thread => !!x && !x.archived && x.origin === "agent" && !!project() && x.projectId === project()!.id && x.id !== thread()?.id));
   const subagents = () => (own().length ? own() : projectAgents());
   const subTitle = () => (own().length ? t("Underagenter") : t("Tidligere agenter"));
   const [list, setList] = createSignal(false);
@@ -105,13 +103,11 @@ function Card(props: { close: () => void }) {
         </div>
         <Show when={thread()}>
           {(item) => {
-            const acp = () => threadWorkspaceKind(item()) === "acp";
             const provider = () => modelProvider(item().modelId);
-            const driver = () => driverFor(item().engineId);
             return (
-              <div class="details-model" data-testid="details-model" title={acp() ? driver()?.name ?? item().engineId : provider().label}>
-                <span class="details-row-icon"><Show when={acp()} fallback={<ProviderGlyph family={provider().family} size={15} />}><AgentIcon driver={driver()} size={15} /></Show></span>
-                <span class="details-model-name">{acp() ? externalModelLabel(item().engineId, item().modelId) : modelName(item().modelId)}</span>
+              <div class="details-model" data-testid="details-model" title={provider().label}>
+                <span class="details-row-icon"><ProviderGlyph family={provider().family} size={15} /></span>
+                <span class="details-model-name">{modelName(item().modelId)}</span>
               </div>
             );
           }}
@@ -124,7 +120,7 @@ function Card(props: { close: () => void }) {
             <>
               <Row icon={<IconVsCode size={15} />} label={t("Åpne i VS Code")} title={t("Åpne prosjektmappen i VS Code")} testid="details-vscode" onClick={() => run(() => openVscode(p().id))} />
               {scriptRows()}
-              <Row icon={<IconSettings size={15} />} label={t("Prosjektinnstillinger")} title={t("Navn, ikon, standardvalg og instruksjoner for prosjektet")} testid="details-project-settings" onClick={() => run(() => isAcpWorkspace() ? openEditProject(p().id) : setSettingsOpen("projects"))} />
+              <Row icon={<IconSettings size={15} />} label={t("Prosjektinnstillinger")} title={t("Navn, ikon, standardvalg og instruksjoner for prosjektet")} testid="details-project-settings" onClick={() => run(() => setSettingsOpen("projects"))} />
             </>
           )}
         </Show>
