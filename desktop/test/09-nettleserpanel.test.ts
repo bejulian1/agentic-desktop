@@ -341,7 +341,8 @@ test("UI-et: panelet følger rammen, viker for menyer og annotering med et still
     const projectDir = path.join(box.dir, "prosjekt");
     mkdirSync(projectDir, { recursive: true });
     await apiCall(page, "POST", "/api/projects", { name: "Demo", path: projectDir });
-    const kode = page.locator(".sidebar .mode-button", { hasText: "Kode" });
+    await apiCall(page, "PATCH", "/api/settings", { sidebarGroupByProject: true });
+    const kode = page.locator(".mode-button:visible", { hasText: "Kode" }).first();
     if ((await kode.count()) && (await kode.getAttribute("aria-pressed")) !== "true") await kode.click();
     await page.locator('.group[data-project="Demo"] .group-title').first().click();
     await page.locator('[data-testid="topbar-crumb"], [data-testid="topbar-thread-crumb"]', { hasText: "Demo" }).first().waitFor();
