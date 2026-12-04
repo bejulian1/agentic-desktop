@@ -13,14 +13,5 @@
     "skipLibCheck": true,
     "noUnusedLocals": true
   },
-  "include": ["src", "test", "../shared", "../scripts", "../web/test"],
-  // Legacy UI suites import the removed drivers. The companion web change replaces these suites.
-  "exclude": [
-    "../web/test/98-split-workspace-acp-checkpoints.test.ts",
-    "../web/test/101-acp-t3-experience.test.ts",
-    "../web/test/102-acp-wave2-usage-setup-inbox.test.ts",
-    "../web/test/104-composer-favorites-project-fallback.test.ts",
-    "../web/test/105-acp-mcp-bridge-fallback-title.test.ts",
-    "../web/test/106-providers-git-hosts-disclosure.test.ts"
-  ]
+  "include": ["src", "test", "../shared", "../scripts", "../web/test"]
 }

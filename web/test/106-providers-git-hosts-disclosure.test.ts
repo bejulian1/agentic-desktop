@@ -32,9 +32,7 @@ async function workspace(context: TestContext): Promise<Workspace> {
   const home = tempDir(context, "ad-ui-w6-home-");
   const webDist = process.env.AD_WEB_DIST ?? path.join(ROOT, "web/dist");
   assert.ok(existsSync(path.join(webDist, "build-info.json")), "Build the web UI first");
-  const emptyBin = path.join(home, "empty-bin");
   const hostBin = path.join(home, "host-bin");
-  mkdirSync(emptyBin);
   mkdirSync(hostBin);
   for (const [command, code] of [["glab", 0], ["gh", 1], ["tea", 1], ["az", 1]] as const) {
     writeFileSync(path.join(hostBin, command), `#!/bin/sh\nexit ${code}\n`, { mode: 0o755 });
@@ -50,8 +48,7 @@ async function workspace(context: TestContext): Promise<Workspace> {
       else process.env[name] = value;
     }
   });
-  const h = await startHarness(context, { webDist, homeDir: home, mockDelayMs: 1, driverSetupEnv: () => ({ PATH: emptyBin, HOME: home }) });
-  for (const driver of h.app.drivers.list()) if (driver.kind !== "direct") await h.app.drivers.unregister(driver.id);
+  const h = await startHarness(context, { webDist, homeDir: home, mockDelayMs: 1 });
   const project = (name: string) => {
     const folder = path.join(root, name);
     mkdirSync(folder, { recursive: true });

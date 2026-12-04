@@ -30,10 +30,7 @@ async function workspace(context: TestContext): Promise<{ h: ServerHarness; proj
     if (realHome === undefined) delete process.env.HOME;
     else process.env.HOME = realHome;
   });
-  const emptyBin = path.join(home, "empty-bin");
-  mkdirSync(emptyBin);
-  const h = await startHarness(context, { webDist, homeDir: home, mockDelayMs: 1, driverSetupEnv: () => ({ PATH: emptyBin, HOME: home }) });
-  for (const driver of h.app.drivers.list()) if (driver.kind !== "direct") await h.app.drivers.unregister(driver.id);
+  const h = await startHarness(context, { webDist, homeDir: home, mockDelayMs: 1 });
   const project = (name: string) => {
     const folder = path.join(root, name);
     mkdirSync(folder);
