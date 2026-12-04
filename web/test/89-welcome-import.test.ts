@@ -27,10 +27,13 @@ function claudeSession(home: string, project: string, id: string, question: stri
   ].map((line) => JSON.stringify(line)).join("\n"));
 }
 
-flow("first run offers language and demo, saves Skip, and can be reopened in Settings", async (h) => {
+flow("first run opens Chat and the optional welcome offers language and the demo", async (h) => {
   const { page } = h;
   let scans = 0;
   page.on("request", (request) => { if (request.url().endsWith("/api/history-import/scan")) scans++; });
+  await page.locator(".composer").first().waitFor();
+  assert.equal(await welcome(page).count(), 0);
+  await openFromSettings(page, "Velkomstskjerm");
   await welcome(page).waitFor();
   await page.getByRole("button", { name: "Standardmodell", exact: true }).getByText("Prøv uten API-nøkkel").waitFor();
   await page.getByRole("button", { name: "Språk", exact: true }).click();
@@ -54,7 +57,7 @@ flow("first run offers language and demo, saves Skip, and can be reopened in Set
 
 flow("an existing provider suppresses onboarding without the welcome flag", async (h, context) => {
   const llm = await startFakeLlm(context);
-  await welcome(h.page).waitFor();
+  assert.equal(await welcome(h.page).count(), 0);
   await h.api("POST", "/api/providers", { preset: "custom-local", name: "Lokal testserver", baseUrl: llm.url });
   assert.equal((await h.api<Bootstrap>("GET", "/api/bootstrap")).settings.welcomeDone, undefined);
   await h.reload();
@@ -63,7 +66,7 @@ flow("an existing provider suppresses onboarding without the welcome flag", asyn
 }, firstRun);
 
 flow("an existing thread suppresses onboarding without a configured provider", async (h) => {
-  await welcome(h.page).waitFor();
+  assert.equal(await welcome(h.page).count(), 0);
   await h.createThread(null);
   const boot = await h.api<Bootstrap>("GET", "/api/bootstrap");
   assert.equal(boot.providers.length, 1);
@@ -73,10 +76,19 @@ flow("an existing thread suppresses onboarding without a configured provider", a
   assert.equal(await welcome(h.page).count(), 0);
 }, firstRun);
 
+flow("legacy workspace settings still open directly in the selected mode", async (h) => {
+  await h.api("PATCH", "/api/settings", { workspaceKind: "acp", showStartScreenOnLaunch: true, startMode: "code" });
+  await h.reload();
+  await h.page.locator(".sidebar-mode").getByRole("button", { name: "Kode", pressed: true }).waitFor();
+  await h.page.locator(".composer").first().waitFor();
+  assert.equal(await h.page.locator(".welcome-window").count(), 0);
+}, firstRun);
+
 flow("welcome reuses provider setup and the configured local model is available to select", async (h, context) => {
   const { page } = h;
   const llm = await startFakeLlm(context);
   await page.route("**/api/providers/local/detect", (route) => route.fulfill({ json: [{ presetId: "vllm", modelCount: 1 }] }));
+  await openFromSettings(page, "Velkomstskjerm");
   await welcome(page).waitFor();
   await page.getByRole("button", { name: "Finn lokale servere" }).click();
   await page.locator(".welcome-window .setting").filter({ hasText: "127.0.0.1:8000" }).getByText("Klar", { exact: true }).waitFor();
@@ -110,6 +122,7 @@ flow("review selects projects and threads, and imported conversations continue w
   claudeSession(home, projectDir, "selected-thread", "Vis arbeidsplanen", "Her er den opprinnelige planen.");
   claudeSession(home, projectDir, "unselected-thread", "Forklar testen", "Denne tråden blir ikke valgt.");
   claudeSession(home, another, "unselected-project", "En annen mappe", "Denne mappen blir ikke valgt.");
+  await openFromSettings(page, "Velkomstskjerm");
   await welcome(page).waitFor();
   await page.getByRole("button", { name: "Søk etter samtaler" }).click();
   await page.getByRole("button", { name: "Se alle 3" }).click();

@@ -41,8 +41,6 @@
 .provider-disclosure-content:not([hidden]) { display: contents; }
 .provider-disclosure-compact { font-size: var(--text-xs); }
 
-.workspace-driver-status li.workspace-driver-more { padding: 0; border: 0; }
-.workspace-driver-more .provider-disclosure { min-height: 100%; padding: 2px 6px; }
 
 :root[data-motion="reduce"] .provider-disclosure > .icon { transition: none; }
 

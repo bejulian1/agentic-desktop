@@ -12,7 +12,8 @@ flow("Kode Studio: startside, valg av prosjekt, overgang fra Filer-panelet og in
   await h.createProject("Verksted");
 
   // Open Studio before selecting a project -> shows landing screen with project cards.
-  const studioBtn = page.locator(".sidebar .mode-button", { hasText: "Studio" });
+  await page.locator(".sidebar .mode-button", { hasText: "Kode" }).click();
+  const studioBtn = page.getByTestId("code-workspace-toggle");
   await studioBtn.click();
   await page.getByTestId("code-studio").waitFor();
   await page.getByTestId("studio-landing").waitFor();
@@ -26,11 +27,11 @@ flow("Kode Studio: startside, valg av prosjekt, overgang fra Filer-panelet og in
   assert.equal(await page.locator(".studio-agent").isVisible(), true);
 
   // Switch back to Kode, open Filer panel, preview hello.ts, and jump straight into Studio.
-  await page.locator(".sidebar .mode-button", { hasText: "Kode" }).click();
+  await page.getByTestId("code-workspace-toggle").click();
   await page.getByTestId("code-studio").waitFor({ state: "detached" });
   await openTool(page, "Filer");
   await page.locator('.files-panel .tree-item[data-path="hello.ts"]').click();
-  await page.locator(".files-panel").getByRole("button", { name: "Studio", exact: true }).click();
+  await page.locator(".files-panel").getByRole("button", { name: "Editor", exact: true }).click();
   await page.getByTestId("code-studio").waitFor();
   await page.getByTestId("studio-tabs").getByRole("tab", { name: "hello.ts" }).waitFor();
   assert.match(await page.getByTestId("studio-editor").textContent() ?? "", /greeting/);
@@ -43,7 +44,7 @@ flow("Kode Studio: ny fil, flere faner, tastaturnavigasjon, søk, angre/gjør om
   writeFileSync(path.join(h.projectDir, "src/a.ts"), "const alpha = 1;\nconst beta = alpha + 1;\n");
   writeFileSync(path.join(h.projectDir, "src/b.ts"), "export const b = 2;\n");
   await openProject(h, "Demo");
-  await page.locator(".sidebar .mode-button", { hasText: "Studio" }).click();
+  await page.getByTestId("code-workspace-toggle").click();
   await page.getByTestId("studio-files").waitFor();
 
   // Create new file with missing parent -> shows clear error, form stays open; then create valid file.
@@ -101,9 +102,9 @@ flow("Kode Studio: ny fil, flere faner, tastaturnavigasjon, søk, angre/gjør om
   await cm.click();
   await page.keyboard.type("// utkast\n");
   await waitFor(async () => (await tabA.getAttribute("data-dirty")) === "true", "a.ts er merket som ulagret");
-  await page.locator(".sidebar .mode-button", { hasText: "Kode" }).click();
+  await page.getByTestId("code-workspace-toggle").click();
   await page.getByTestId("code-studio").waitFor({ state: "detached" });
-  await page.locator(".sidebar .mode-button", { hasText: "Studio" }).click();
+  await page.getByTestId("code-workspace-toggle").click();
   await page.getByTestId("code-studio").waitFor();
   assert.equal(await tabA.getAttribute("data-dirty"), "true");
   assert.match(await cm.textContent() ?? "", /\/\/ utkast/);
@@ -115,7 +116,7 @@ flow("Kode Studio: direkte filoppdatering, konflikthåndtering, gjenoppretting a
   writeFileSync(path.join(h.projectDir, "notes.txt"), "versjon 1\n");
   writeFileSync(path.join(h.projectDir, ".env"), "SECRET=1\n");
   await openProject(h, "Konflikt");
-  await page.locator(".sidebar .mode-button", { hasText: "Studio" }).click();
+  await page.getByTestId("code-workspace-toggle").click();
   await page.getByTestId("studio-files").waitFor();
 
   // Clean buffer updates live when disk file changes externally.
@@ -154,7 +155,7 @@ flow("Kode Studio: agentfølging, verktøydokk, smal visning og manglende prosje
   const { page } = h;
   h.allow(/status of 404|status of 409/);
   await openProject(h, "AgentStudio");
-  await page.locator(".sidebar .mode-button", { hasText: "Studio" }).click();
+  await page.getByTestId("code-workspace-toggle").click();
   await page.getByTestId("studio-files").waitFor();
 
   // Ask the demo agent to create a page; approve and verify the file opens automatically in Studio.
@@ -169,14 +170,14 @@ flow("Kode Studio: agentfølging, verktøydokk, smal visning og manglende prosje
   await page.locator(".studio-toolbar").getByRole("button", { name: "Terminal", exact: true }).click();
   await page.getByTestId("studio-dock").getByTestId("terminal").waitFor();
   assert.equal(await page.getByTestId("studio-dock").getByTestId("terminal-place").count(), 0, "ingen feilaktig lokal-badge på prosjektterminal");
-  await page.getByRole("button", { name: "Lukk Studio-verktøy" }).click();
+  await page.getByTestId("studio-dock").getByRole("button", { name: "Lukk verktøyet" }).click();
   await page.getByTestId("studio-dock").waitFor({ state: "detached" });
 
   // Opening Studio dock tools did not silently open Kode's side panel.
-  await page.locator(".sidebar .mode-button", { hasText: "Kode" }).click();
+  await page.getByTestId("code-workspace-toggle").click();
   await page.getByTestId("code-studio").waitFor({ state: "detached" });
   assert.equal(await page.locator(".right-panel").count(), 0, "Kodes sidepanel forble skjult");
-  await page.locator(".sidebar .mode-button", { hasText: "Studio" }).click();
+  await page.getByTestId("code-workspace-toggle").click();
   await page.getByTestId("code-studio").waitFor();
 
   // Responsive mobile view toggles between Filer og editor and Kodeagent.
@@ -189,7 +190,7 @@ flow("Kode Studio: agentfølging, verktøydokk, smal visning og manglende prosje
   // Restore desktop viewport and verify missing project folder renders FolderMissingBar calmly.
   await page.setViewportSize({ width: 1360, height: 860 });
   rmSync(h.projectDir, { recursive: true, force: true });
-  await page.locator(".sidebar .mode-button", { hasText: "Kode" }).click();
-  await page.locator(".sidebar .mode-button", { hasText: "Studio" }).click();
+  await page.getByTestId("code-workspace-toggle").click();
+  await page.getByTestId("code-workspace-toggle").click();
   await page.getByTestId("studio-files").getByTestId("folder-missing").waitFor();
 });

@@ -358,13 +358,6 @@
   overflow: hidden;
 }
 
-.studio-landing-note {
-  color: var(--text-3);
-  font-size: 12px;
-  text-align: center;
-  max-width: 500px;
-}
-
 .studio-mobile-switch {
   display: none;
 }

@@ -202,8 +202,8 @@ flow("sidefanen uten tomtekst, modellvelger med søk og leverandører, rolige ru
   const { page } = h;
   await kode(page);
   // 23.2: no empty text, and no Denne datamaskinen before it has a thread.
-  // Round 11 (SPEC 24.4): Kode has the heading Chatter, with no + by it.
-  await page.locator('.section-head[data-section="chats"]', { hasText: "Chatter" }).waitFor();
+  // Round 11 (SPEC 24.4): Kode has the heading Tråder, with no + by it.
+  await page.locator('.section-head[data-section="chats"]', { hasText: "Tråder" }).waitFor();
   assert.equal(await page.locator(".sidebar .sidebar-empty").count(), 0, "ingen «Ingen prosjekter ennå»");
   assert.equal(await page.getByTestId("local-group").count(), 0, "Denne datamaskinen venter på en tråd");
 
@@ -391,7 +391,7 @@ flow("skjult sidefane som en tynn ikonrad: rekkefølge, markering, tips, valget 
   const box = (await rail.boundingBox())!;
   assert.ok(Math.abs(box.width - 48) <= 1, `48 px bred: ${box.width}`);
   const names = await rail.getByRole("button").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
-  assert.deepEqual(names, ["Vis sidefanen", "Chat", "Kode", "Studio", "Ny tråd", "Søk i tråder", "Artifacts", "Skills", "Prosjekt: Demo", "Varsler", "Innstillinger", "Pull requests", "Issues", "Bytt arbeidsflate: Direkte API", "Profil"]);
+  assert.deepEqual(names, ["Vis sidefanen", "Chat", "Kode", "Ny tråd", "Søk i tråder", "Artifacts", "Skills", "Prosjekt: Demo", "Varsler", "Innstillinger", "Pull requests", "Issues", "Profil"]);
   // The mode and the open project are marked; the mode switch is not also in the top bar.
   await rail.getByRole("button", { name: "Kode", pressed: true }).waitFor();
   assert.equal(await rail.getByRole("button", { name: "Prosjekt: Demo" }).getAttribute("aria-current"), "page");

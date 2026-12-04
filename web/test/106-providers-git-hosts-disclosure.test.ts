@@ -1,18 +1,12 @@
-// Wave 6 end to end in headless Chrome: the six primary Direct API providers with the rest behind
-// «Flere leverandører», the six primary ACP agents with the rest of the seventeen behind «Flere
-// agenter» (setup, the draft's agent row and the start screen), the Git hosts under Innstillinger →
-// Git with a self-hosted instance, and a GitLab merge request linked to a thread in a project whose
-// origin is GitLab. Every agent is a scripted fixture and every host CLI is a stand-in script in a
-// temp folder: no real API, CLI, installer or network host is used, and nothing outside the temp
-// folders is read.
+// Headless coverage for the Direct API catalogue, Git hosts, and cross-host review links.
+// Test providers and Git host CLIs use local fixtures in temporary folders.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import type { Browser, Locator, Page } from "playwright-core";
-import { PRIMARY_ACP_DRIVER_IDS, type DriverAuthState, type EngineKind, type Project, type ProviderPreset, type Settings, type Thread } from "../../shared/protocol.ts";
-import type { AgentDriver } from "../../server/src/drivers/types.ts";
+import { type Project, type ProviderPreset, type Settings, type Thread } from "../../shared/protocol.ts";
 import { startHarness, tempDir } from "../../server/test/helpers.ts";
 import { closeChrome, launchChrome, openTool, pane, ROOT, threadItem, waitFor, watchErrors } from "./harness.ts";
 
@@ -23,68 +17,17 @@ const THEMES = ["dark", "light"] as const;
 
 type ServerHarness = Awaited<ReturnType<typeof startHarness>>;
 
-interface Agent {
-  id: string;
-  name: string;
-  brand: string;
-  kind?: EngineKind;
-  /** Read at every discovery, so a test can let an agent be found later. */
-  state?: DriverAuthState;
-}
-
-// The seventeen built-in agents in the catalog's order, with the mark each one is drawn with.
-const agents = (): Agent[] => [
-  { id: "pi", name: "Pi", brand: "pi", kind: "pi" },
-  { id: "acp:claude-code", name: "Claude Code", brand: "anthropic" },
-  { id: "acp:codex", name: "Codex", brand: "openai" },
-  { id: "acp:gemini", name: "Gemini CLI", brand: "google" },
-  { id: "acp:opencode", name: "OpenCode", brand: "opencode" },
-  { id: "acp:cursor", name: "Cursor", brand: "cursor" },
-  { id: "acp:copilot", name: "GitHub Copilot", brand: "copilot" },
-  { id: "acp:kiro", name: "Kiro", brand: "kiro" },
-  { id: "acp:antigravity", name: "Antigravity", brand: "antigravity" },
-  { id: "acp:goose", name: "Goose", brand: "goose" },
-  { id: "acp:qwen-code", name: "Qwen Code", brand: "qwen" },
-  { id: "acp:mistral-vibe", name: "Mistral Vibe", brand: "mistral" },
-  { id: "acp:auggie", name: "Auggie", brand: "auggie" },
-  { id: "acp:cline", name: "Cline", brand: "cline" },
-  { id: "acp:kilo", name: "Kilo", brand: "kilo" },
-  { id: "acp:junie", name: "Junie", brand: "junie" },
-  { id: "acp:kimi-code", name: "Kimi Code", brand: "moonshot" },
-];
-
-// Stands in for a built-in adapter: discovery and the model list are what the fixture says.
-function fixtureDriver(agent: Agent): AgentDriver {
-  const { id, name, kind = "acp" } = agent;
-  const capabilities = { streaming: true, thinking: true, planMode: true, steer: false, resumeSession: true, mcpForwarding: false, multiModel: true };
-  return {
-    id, name, kind, capabilities,
-    async discover() {
-      const state = agent.state ?? "not-installed";
-      return {
-        id, name, kind, capabilities, authState: state, installed: state !== "not-installed", checkedAt: Date.now(), command: "acp-fixture",
-        models: state === "ready" ? [{ id: `${id}-model`, name: `${name}-modell` }] : [],
-      };
-    },
-    async startTurn() { return {}; },
-    close() {},
-  };
-}
-
 interface Workspace {
   h: ServerHarness;
-  /** The ids of the adapters the server itself comes with, before the fixtures replace them. */
-  builtIn: string[];
   project: (name: string) => Promise<Project>;
   /** A Git repository with one commit on main and one on feature/login, as a project. */
   repository: (name: string, origin?: string) => Promise<{ project: Project; folder: string }>;
 }
 
-// A server with a temp data folder and home. The fixture agents replace every built-in adapter, the
-// setup steps look for programs in an empty folder, and the host CLIs the Git settings ask for
+// A server with a temp data folder and home. The host CLIs Git settings ask for
 // (gh, glab, tea, az) are stand-in scripts first on PATH: only glab answers, so the machine's own
 // tools are never started.
-async function workspace(context: TestContext, kind: "api" | "acp", list: Agent[] = [], enabled: string[] = []): Promise<Workspace> {
+async function workspace(context: TestContext): Promise<Workspace> {
   const root = tempDir(context, "ad-ui-w6-");
   const home = tempDir(context, "ad-ui-w6-home-");
   const webDist = process.env.AD_WEB_DIST ?? path.join(ROOT, "web/dist");
@@ -108,11 +51,7 @@ async function workspace(context: TestContext, kind: "api" | "acp", list: Agent[
     }
   });
   const h = await startHarness(context, { webDist, homeDir: home, mockDelayMs: 1, driverSetupEnv: () => ({ PATH: emptyBin, HOME: home }) });
-  await h.api("PATCH", "/api/settings", { workspaceKind: kind, workspaceChosen: true, welcomeDone: true, enabledExternalDrivers: enabled });
-  const builtIn = h.app.drivers.list().filter((driver) => driver.kind !== "direct").map((driver) => driver.id);
-  for (const id of builtIn) await h.app.drivers.unregister(id);
-  for (const agent of list) h.app.drivers.register(fixtureDriver(agent));
-  await h.api("POST", "/api/drivers/discover");
+  for (const driver of h.app.drivers.list()) if (driver.kind !== "direct") await h.app.drivers.unregister(driver.id);
   const project = (name: string) => {
     const folder = path.join(root, name);
     mkdirSync(folder, { recursive: true });
@@ -133,7 +72,7 @@ async function workspace(context: TestContext, kind: "api" | "acp", list: Agent[
     if (origin) git("remote", "add", "origin", origin);
     return { project: await h.project(folder), folder };
   };
-  return { h, builtIn, project, repository };
+  return { h, project, repository };
 }
 
 const online = (page: Page) => page.locator('[data-testid="connection"][data-state="online"]').first().waitFor({ state: "attached" });
@@ -241,7 +180,7 @@ async function everyLook(page: Page, check: (where: string, viewport: typeof WID
 }
 
 test("Direkte API: six primary providers, the rest behind Flere leverandører, a search that finds them at once, and a connected one moved up", { timeout: 120_000 }, async (context) => {
-  const { h } = await workspace(context, "api");
+  const { h } = await workspace(context);
   const presets = await h.api<ProviderPreset[]>("GET", "/api/provider-presets");
   const named = presets.filter((preset) => preset.id !== "custom");
   const extra = named.filter((preset) => preset.tier !== "primary");
@@ -362,191 +301,36 @@ test("Direkte API: six primary providers, the rest behind Flere leverandører, a
   }
 });
 
-test("ACP: six primary agents, the rest of the seventeen behind Flere agenter in the setup, the draft and the start screen, and a found agent moved up", { timeout: 180_000 }, async (context) => {
-  const list = agents();
-  const byId = (id: string) => list.find((agent) => agent.id === id)!;
-  byId("acp:claude-code").state = "ready";
-  byId("acp:codex").state = "ready";
-  const { h, builtIn, project } = await workspace(context, "acp", list, ["acp:claude-code", "acp:codex"]);
-  // The fixtures stand in for exactly the adapters the server comes with: seventeen, six of them primary.
-  assert.deepEqual([...builtIn].sort(), list.map((agent) => agent.id).sort());
-  assert.equal(list.length, 17);
-  assert.deepEqual(list.filter((agent) => (PRIMARY_ACP_DRIVER_IDS as readonly string[]).includes(agent.id)).map((agent) => agent.name),
-    ["Claude Code", "Codex", "Gemini CLI", "OpenCode", "Cursor", "GitHub Copilot"]);
-  const PRIMARY = ["Claude Code", "Codex", "Gemini CLI", "OpenCode", "Cursor", "GitHub Copilot"];
-  const EXTRA = ["Pi", "Kiro", "Antigravity", "Goose", "Qwen Code", "Mistral Vibe", "Auggie", "Cline", "Kilo", "Junie", "Kimi Code"];
-  const brandOf = (name: string) => list.find((agent) => agent.name === name)!.brand;
-  const main = await project("kontrollplan");
+test("Leverandører opens at the catalog and dictation fits with a speech provider selected", { timeout: 120_000 }, async (context) => {
+  const { h } = await workspace(context);
+  const provider = await h.api("POST", "/api/providers", {
+    kind: "openai-compatible", name: "Taleleverandør for test", baseUrl: "http://127.0.0.1:9/v1", apiKey: "test-key",
+  });
   const browser = await launchChrome();
   const errors: string[] = [];
   try {
     const page = await openApp(browser, h.app.link, errors);
-    const sidebar = page.locator(".sidebar");
-    const setup = sidebar.getByTestId("acp-nav-setup");
-    // Oppsett counts the agents that can run of all seventeen.
-    await setup.locator(".acp-sidebar-count").getByText("2/17", { exact: true }).waitFor();
-    await setup.click();
-    const wizard = page.getByTestId("acp-setup-wizard");
-    await wizard.getByRole("heading", { level: 1, name: "Sett opp ACP-agenter" }).waitFor();
-    await wizard.locator("#acp-wizard-step-1").click();
-    const cards = wizard.locator(".acp-wizard-card");
-    const card = (name: string) => wizard.getByRole("article", { name, exact: true });
-    const status = (name: string) => text(card(name).locator(".acp-wizard-status"));
-    const cardNames = () => texts(cards.getByRole("heading", { level: 2 }));
-    const cardMarks = cards.locator(".acp-wizard-glyph svg.provider-icon");
-    const more = wizard.getByTestId("acp-wizard-more-agents");
-    await waitFor(async () => await status("Codex") === "Klar" && !await wizard.getByText("Sjekker installerte CLI-er…").count(), "the automatic search has finished");
-
-    // Step 1, closed: the six primary agents, what was found first. The eleven others wait.
-    assert.deepEqual(await cardNames(), PRIMARY);
-    assert.equal(await text(more), "Flere agenter (11)");
-    assert.equal(await more.getAttribute("aria-expanded"), "false");
-    assert.equal(await more.getAttribute("aria-controls"), await wizard.locator(".provider-disclosure-content").getAttribute("id"));
-    for (const name of EXTRA) assert.equal(await card(name).count(), 0, `${name} is behind Flere agenter`);
-
-    // Open: all seventeen, each with a mark that is its own.
-    await more.click();
-    assert.equal(await more.getAttribute("aria-expanded"), "true");
-    await waitFor(async () => await cards.count() === 17, "seventeen agent cards");
-    assert.deepEqual(await cardNames(), [...PRIMARY, ...EXTRA]);
-    assert.deepEqual(await attributes(cardMarks, "data-brand"), [...PRIMARY, ...EXTRA].map(brandOf));
-    assert.equal(new Set(await attributes(cardMarks, "data-brand")).size, 17, "seventeen different marks, none the plug of an unknown agent");
-    assert.equal(new Set(await drawings(cardMarks)).size, 17, "seventeen different drawings");
-    assert.ok((await drawings(cardMarks)).every((drawing) => /<(path|rect|circle)\b/.test(drawing)), "every mark is drawn");
-    assert.deepEqual(await Promise.all(["Claude Code", "Codex", "Gemini CLI", "Antigravity", "Kimi Code"].map(status)), ["Klar", "Klar", "Ikke installert", "Ikke installert", "Ikke installert"]);
-    assert.equal(await wizard.locator(".acp-wizard-error").count(), 0, "a missing CLI is said once, in its status");
-
-    await everyLook(page, async (where, viewport) => {
-      await waitFor(async () => (await box(wizard.locator(".acp-wizard-inner"))).right <= viewport.width, "the layout follows the window");
-      const grid = await box(wizard.locator(".acp-wizard-grid"));
-      const cardBoxes = await boxes(cards);
-      assert.equal(new Set(cardBoxes.map((item) => Math.round(item.left))).size, 2, `two columns (${where})`);
-      for (const [index, item] of cardBoxes.entries()) {
-        assert.ok(inside(item, grid), `card ${index} is inside the grid (${where})`);
-        // Six and then eleven: both groups fill their rows two and two from the first column.
-        const pair = index < 6 ? index % 2 === 1 : (index - 6) % 2 === 1;
-        if (pair) assert.ok(same([item.top, cardBoxes[index - 1].top]) && same([item.height, cardBoxes[index - 1].height]), `cards ${index - 1} and ${index} share a row (${where})`);
-      }
-      const moreBox = await box(more);
-      assert.ok(inside(moreBox, grid) && same([moreBox.left, cardBoxes[0].left]), `Flere agenter starts at the cards' edge (${where})`);
-      assert.ok(moreBox.top >= cardBoxes[5].bottom && moreBox.bottom <= cardBoxes[6].top, `Flere agenter stands between the two groups (${where})`);
-      assert.ok(!await cut(more) && await contrast(more) >= 4.5, `Flere agenter reads in full (${where})`);
-      for (const mark of await boxes(cardMarks)) assert.deepEqual([mark.width, mark.height], [22, 22], `every mark is drawn at its full size (${where})`);
-      for (const name of await cards.getByRole("heading", { level: 2 }).all()) {
-        assert.ok(!await cut(name) && await contrast(name) >= 4.5, `the names read in full (${where})`);
-      }
-      assert.ok(!await cut(wizard.locator(".acp-wizard-inner")), `the page does not scroll sideways (${where})`);
-    });
-
-    // Goose is installed and signed in, and Pi is installed: a new search moves both up among the
-    // agents shown at once, found ones first, and leaves nine behind the button.
-    byId("acp:goose").state = "ready";
-    byId("pi").state = "needs-auth";
-    await wizard.getByRole("button", { name: "Søk på nytt", exact: true }).click();
-    await waitFor(async () => await card("Goose").count() === 1 && await status("Goose") === "Funnet · krever verifisering", "Goose is found");
-    assert.equal(await status("Pi"), "Funnet · krever innlogging");
-    const SHOWN = ["Pi", "Claude Code", "Codex", "Goose", "Gemini CLI", "OpenCode", "Cursor", "GitHub Copilot"];
-    const BEHIND = EXTRA.filter((name) => name !== "Pi" && name !== "Goose");
-    assert.equal(await text(more), "Flere agenter (9)");
-    assert.deepEqual(await cardNames(), [...SHOWN, ...BEHIND], "the list stays open over the search");
-    await more.click();
-    assert.equal(await more.getAttribute("aria-expanded"), "false");
-    assert.deepEqual(await cardNames(), SHOWN);
-    // Step 2 lists the same agents: the found ones to sign in to and activate, the missing ones to install.
-    await wizard.locator("#acp-wizard-step-2").click();
-    await card("Goose").getByRole("button", { name: "Test og aktiver", exact: true }).waitFor();
-    assert.deepEqual(await cardNames(), SHOWN);
-    assert.equal(await text(more), "Flere agenter (9)");
-    assert.equal(await wizard.getByRole("button", { name: "Test og aktiver", exact: true }).count(), 4, "one for each found agent");
-    await card("Goose").getByRole("button", { name: "Test og aktiver", exact: true }).click();
-    await waitFor(async () => await status("Goose") === "Klar", "Goose is activated");
-    await setup.locator(".acp-sidebar-count").getByText("3/17", { exact: true }).waitFor();
-    assert.deepEqual(h.app.store.settings().enabledExternalDrivers, ["acp:claude-code", "acp:codex", "acp:goose"]);
-    await wizard.getByRole("button", { name: "Tilbake til tråder", exact: true }).click();
-    await wizard.waitFor({ state: "detached" });
-
-    // The draft's agent row: the primary agents, the ready and the found ones, then «+9 flere».
-    const hero = page.locator(".acp-draft-hero");
-    await sidebar.getByRole("button", { name: "Ny tråd", exact: true }).click();
-    await page.getByTestId("new-thread-project-picker").getByRole("option", { name: new RegExp(main.name) }).click();
-    const agentRow = hero.getByRole("group", { name: "Agent" });
-    const chips = agentRow.locator(".acp-draft-chip:not(.provider-disclosure)");
-    const chipNames = () => texts(chips.locator("span[title]"));
-    const moreChips = hero.getByTestId("acp-draft-more-agents");
-    await moreChips.waitFor();
-    assert.deepEqual((await chipNames()).slice(0, 3), ["Claude Code", "Codex", "Goose"], "the ready agents come first");
-    assert.deepEqual([...await chipNames()].sort(), [...SHOWN].sort());
-    assert.equal(await text(moreChips), "+9 flere");
-    assert.equal(await moreChips.getAttribute("title"), "Flere agenter (9)");
-    assert.equal(await moreChips.getAttribute("aria-expanded"), "false");
-    assert.equal(await chips.first().getAttribute("aria-pressed"), "true", "the project's agent is chosen");
-    await everyLook(page, async (where, viewport) => {
-      const listBox = await box(agentRow.locator(".acp-draft-agent-list"));
-      assert.ok(listBox.right <= viewport.width, `the agent row is inside the window (${where})`);
-      for (const chip of await boxes(chips)) assert.ok(chip.left >= listBox.left - 0.5 && chip.right <= listBox.right + 0.5, `a chip is inside the row (${where})`);
-      const moreBox = await box(moreChips);
-      assert.ok(moreBox.left >= listBox.left - 0.5 && moreBox.right <= listBox.right + 0.5, `«+9 flere» is inside the row (${where})`);
-      assert.ok(same([moreBox.height, (await box(chips.first())).height], 1), `it is as tall as the agents' chips (${where})`);
-      assert.ok(!await cut(moreChips) && await contrast(moreChips) >= 4.5, `«+9 flere» reads in full (${where})`);
-      for (const name of await chips.locator("span[title]").all()) assert.ok(!await cut(name), `no agent's name is cut (${where})`);
-      assert.ok(!await cut(hero), `the draft does not scroll sideways (${where})`);
-    });
-    // Open: all seventeen with their marks, and every one can be reached by scrolling the draft.
-    await moreChips.click();
-    assert.equal(await moreChips.getAttribute("aria-expanded"), "true");
-    assert.equal(await text(moreChips), "Skjul ekstra agenter");
-    await waitFor(async () => await chips.count() === 17, "seventeen agent chips");
-    const chipMarks = chips.locator("svg.provider-icon");
-    assert.equal(new Set(await attributes(chipMarks, "data-brand")).size, 17, "seventeen different marks");
-    assert.deepEqual([...await chipNames()].sort(), list.map((agent) => agent.name).sort());
-    await everyLook(page, async (where, viewport) => {
-      const listBox = await box(agentRow.locator(".acp-draft-agent-list"));
-      assert.ok(listBox.right <= viewport.width, `the open agent row is inside the window (${where})`);
-      for (const chip of await boxes(chips)) assert.ok(chip.left >= listBox.left - 0.5 && chip.right <= listBox.right + 0.5, `a chip is inside the open row (${where})`);
-      for (const name of await chips.locator("span[title]").all()) assert.ok(!await cut(name), `no agent's name is cut (${where})`);
-      for (const mark of await boxes(chipMarks)) assert.deepEqual([mark.width, mark.height], [16, 16], `every mark is drawn at its full size (${where})`);
-      const last = chips.last();
-      await last.scrollIntoViewIfNeeded();
-      const [lastBox, heroBox] = [await box(last), await box(hero)];
-      assert.ok(lastBox.top >= heroBox.top - 0.5 && lastBox.bottom <= heroBox.bottom + 0.5, `the last agent can be scrolled into view (${where})`);
-      assert.ok(!await cut(hero), `the open draft does not scroll sideways (${where})`);
-      await hero.evaluate((element) => { element.scrollTop = 0; });
-    });
-    // Setting up an agent from behind the button opens the setup on that agent, shown at once.
-    await agentRow.getByRole("button", { name: "Sett opp Kiro", exact: true }).click();
-    await wizard.waitFor();
-    await waitFor(async () => await card("Kiro").getAttribute("data-focused") === "true", "the setup opens on Kiro");
-    assert.ok(await card("Kiro").isVisible());
-    await page.keyboard.press("Escape");
-    await wizard.waitFor({ state: "detached" });
-    await moreChips.click();
-    assert.equal(await text(moreChips), "+9 flere");
-    assert.equal(await chips.count(), 8);
-
-    // The start screen: six agents, the ready ones first, and the eleven others behind «+11 flere».
-    await showSidebar(page);
-    await page.getByTestId("workspace-switcher").click();
-    await page.getByRole("menuitem", { name: "Startskjerm", exact: true }).click();
-    const drivers = page.locator(".workspace-driver-status");
-    const startChips = drivers.locator("li:not(.workspace-driver-more)");
-    const startMore = page.getByTestId("workspace-start-more-agents");
-    await startMore.waitFor();
-    assert.deepEqual(await texts(startChips.locator("strong")), ["Claude Code", "Codex", "Goose", "Pi", "Gemini CLI", "OpenCode"]);
-    assert.equal(await text(startMore), "+11 flere");
-    assert.equal(await startMore.getAttribute("aria-expanded"), "false");
-    await startMore.click();
-    assert.equal(await startMore.getAttribute("aria-expanded"), "true");
-    assert.equal(await text(startMore), "Skjul ekstra agenter");
-    assert.equal(await startChips.count(), 17);
-    assert.equal(new Set(await attributes(startChips.locator("svg.provider-icon"), "data-brand")).size, 17, "seventeen different marks");
-    await everyLook(page, async (where, viewport) => {
-      const cardBox = await box(page.locator(".workspace-card", { has: drivers }));
-      assert.ok(cardBox.right <= viewport.width, `the card is inside the window (${where})`);
-      for (const chip of await boxes(drivers.locator("li"))) assert.ok(chip.left >= cardBox.left && chip.right <= cardBox.right, `a chip is inside the card (${where})`);
-      assert.ok(!await cut(startMore) && await contrast(startMore) >= 4.5, `Skjul ekstra agenter reads in full (${where})`);
-    });
-    await startMore.click();
-    assert.equal(await startChips.count(), 6);
+    await page.getByTestId("api-nav-providers").click();
+    const search = page.getByRole("searchbox", { name: "Søk etter leverandør" });
+    await search.waitFor();
+    assert.ok(inside(await box(search), { left: 0, top: 0, right: WIDE.width, bottom: WIDE.height, width: WIDE.width, height: WIDE.height }));
+    const headings = await page.locator('[data-settings-panel="providers"] h2').allTextContents();
+    assert.deepEqual(headings.slice(0, 3), ["Leverandørkatalog", "Tilkoblede leverandører", "Standard"]);
+    const dictation = page.locator(".dictation-setting");
+    const save = dictation.getByRole("button", { name: "Lagre diktering" });
+    await dictation.getByLabel("Taleleverandør").selectOption(provider.id);
+    await dictation.getByLabel("Talemodell").fill("test-speech-model");
+    for (const width of [760, 1024, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await save.scrollIntoViewIfNeeded();
+      const text = await box(dictation.locator(".setting-text"));
+      const button = await box(save);
+      assert.ok(text.width >= 200, `the description remains readable at ${width}px`);
+      assert.ok(button.left >= 0 && button.right <= width, `the save button fits at ${width}px`);
+      assert.ok(inside(button, await box(dictation)));
+    }
+    await save.click();
+    await waitFor(async () => (await settingsOf(h)).dictation?.model === "test-speech-model", "the dictation model is saved");
     assert.deepEqual(errors, []);
   } finally {
     await closeChrome(browser);
@@ -554,7 +338,7 @@ test("ACP: six primary agents, the rest of the seventeen behind Flere agenter in
 });
 
 test("Innstillinger → Git: six primary Git hosts with their marks and CLI status, three more behind Flere Git-leverandører, and a self-hosted Forgejo kept over a reload", { timeout: 120_000 }, async (context) => {
-  const { h, repository } = await workspace(context, "api");
+  const { h, repository } = await workspace(context);
   const { project } = await repository("nettside");
   const browser = await launchChrome();
   const errors: string[] = [];
@@ -717,7 +501,7 @@ test("Innstillinger → Git: six primary Git hosts with their marks and CLI stat
 });
 
 test("GitLab origin: a merge request linked from the thread menu, GitLab's mark in the top bar, the sidebar, the Git settings, the linked review and the compare button, and no request to GitHub", { timeout: 120_000 }, async (context) => {
-  const { h, repository } = await workspace(context, "api");
+  const { h, repository } = await workspace(context);
   const { project } = await repository("web", "https://gitlab.com/acme/web.git");
   const thread = await h.api<Thread>("POST", "/api/threads", { projectId: project.id, mode: "code" });
   await h.api("PATCH", `/api/threads/${thread.id}`, { title: "Innlogging" });

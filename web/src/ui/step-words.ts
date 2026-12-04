@@ -2,9 +2,8 @@
 // Norwegian verb, what it was about and a short result: «Leste src/app.ts · 42 linjer», «Kjørte
 // npm test · exit 0». Steps of the same kind in a row are one line, «Leste 6 filer». The style
 // guide for new tools is docs/research/kode-steg.md; keep the two in step.
-import type { AcpToolDetail, ToolStatus, WebSource } from "../../../shared/protocol.ts";
+import type { ToolStatus, WebSource } from "../../../shared/protocol.ts";
 import { language, plural, t } from "../lib/i18n.ts";
-import { acpStepKind, acpStepWords, isAcpTool } from "./acp-tool-words.ts";
 
 export type StepKind = "read" | "search" | "web" | "command" | "create" | "edit" | "delete" | "team" | "memory" | "plan" | "skill" | "other";
 
@@ -16,7 +15,6 @@ export interface StepFacts {
   status?: ToolStatus | string;
   result?: string;
   sources?: WebSource[];
-  acp?: AcpToolDetail;
 }
 
 export interface StepWords {
@@ -33,8 +31,6 @@ export const isRunning = (status: string | undefined) => !!status && RUNNING.has
 const isNewFile = (s: StepFacts) => /\(ny fil\)\s*$/.test(s.result ?? "") || (!s.result && /\s\(ny\)$/.test(s.summary));
 
 export function stepKind(s: StepFacts): StepKind {
-  const detail = s.acp;
-  if (detail || isAcpTool(s.tool)) return acpStepKind(s, detail);
   const t = s.tool;
   if (t === "read_file" || t === "list_dir") return "read";
   if (t === "search" || t === "glob") return "search";
@@ -52,14 +48,13 @@ export function stepKind(s: StepFacts): StepKind {
 
 // Looking around without changing anything: reading files and folders, searching, the web, and
 // read-only Git and GitHub lookups. Several of these in a row are one calm line («Utforsket · leste
-// 4 filer, søkte 2 ganger»), whatever their mix. The second half of the names are what other
-// agents (ACP) call the same tools.
+// 4 filer, søkte 2 ganger»), whatever their mix.
 export type ExploreKind = "file" | "dir" | "search" | "web-search" | "web-page" | "git" | "github";
 const EXPLORE: Record<string, ExploreKind> = {
   read_file: "file", list_dir: "dir", list_files: "dir", glob: "search", search: "search", grep: "search", search_files: "search",
   web_search: "web-search", web_fetch: "web-page", git_status: "git", git_diff: "git", git_log: "git",
   github_pr_list: "github", github_pr_read: "github", github_issue_list: "github", github_issue_read: "github", github_ci_logs: "github", github_repos: "github",
-  "acp.read": "file", "acp.search": "search", "acp.fetch": "web-page", read: "file", fetch: "web-page",
+  read: "file", fetch: "web-page",
 };
 export const exploreKind = (tool: string): ExploreKind | null => (Object.hasOwn(EXPLORE, tool) ? EXPLORE[tool] : null);
 
@@ -273,9 +268,6 @@ function targetOf(s: StepFacts): { target: string; mono: boolean } {
 }
 
 export function describeStep(s: StepFacts): StepWords {
-  const detail = s.acp;
-  // Native search and old ACP sessions share the bare name. Native search takes a pattern.
-  if (detail || (isAcpTool(s.tool) && !(s.tool === "search" && field(s.input, "pattern")))) return acpStepWords(s, detail);
   const running = isRunning(s.status);
   const where = targetOf(s);
   let phrase: string;

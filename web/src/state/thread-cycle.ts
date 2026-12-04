@@ -1,6 +1,5 @@
 import type { Thread } from "../../../shared/protocol.ts";
-
-const isExternal = (thread: Thread): boolean => !!thread.engineId && thread.engineId !== "direct";
+import { isDirectThread } from "./workspace-kind.ts";
 
 export function cycleThread(
   threads: readonly Thread[],
@@ -11,9 +10,9 @@ export function cycleThread(
   const current = threads.find((thread) => thread.id === currentId);
   if (!current) return undefined;
 
-  const external = isExternal(current);
+  const direct = isDirectThread(current);
   const candidates = threads.filter((thread) =>
-    thread.projectId === current.projectId && isExternal(thread) === external &&
+    thread.projectId === current.projectId && isDirectThread(thread) === direct &&
     !thread.archived && !thread.temporary && (thread.snoozedUntil ?? 0) <= now,
   ).sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id, "en"));
 

@@ -8,7 +8,7 @@ import { isProjectIcon, isProjectIconFile, PROJECT_COLORS, projectColorId } from
 import { favicons } from "../state/nav";
 import { IconBranch, IconCode, IconFolder, IconFolderOpen, IconGamepad, IconGlobe, IconSpark, IconTerminal, IconUsers } from "./icons";
 import { PICKER_ICONS } from "./nav-icons";
-import "../styles/acp-favicons.css";
+import "../styles/project-icons.css";
 
 const ICONS: Record<string, (p: { size?: number }) => any> = {
   folder: IconFolder,

@@ -1,4 +1,4 @@
-.acp-sidebar-nav {
+.sidebar-views-nav {
   display: grid;
   gap: var(--space-0);
   margin-block-start: var(--space-1);
@@ -6,7 +6,7 @@
 
 /* Each view is as wide as its label needs, plus an equal share of what is left: «Innboks» with its
    count is never cut at the narrowest sidebar, and a longer translation gives way with an ellipsis. */
-.acp-sidebar-views {
+.sidebar-views {
   display: flex;
   gap: var(--space-0);
   padding: var(--space-0);
@@ -16,7 +16,7 @@
   border-radius: var(--radius-md);
 }
 
-.acp-sidebar-views button {
+.sidebar-views button {
   display: flex;
   flex: 1 1 auto;
   align-items: center;
@@ -33,36 +33,36 @@
   transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
 }
 
-.acp-sidebar-view-label {
+.sidebar-view-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.acp-sidebar-views button:hover { background: var(--accent-soft); color: var(--text); }
-.acp-sidebar-views button[aria-pressed="true"] {
+.sidebar-views button:hover { background: var(--accent-soft); color: var(--text); }
+.sidebar-views button[aria-pressed="true"] {
   background: var(--surface);
   border-color: var(--border);
   color: var(--text);
   font-weight: 650;
 }
 
-.acp-sidebar-views button:focus-visible {
+.sidebar-views button:focus-visible {
   outline: 2px solid var(--text);
   outline-offset: -2px;
 }
 
-.acp-sidebar-nav .nav-item {
+.sidebar-views-nav .nav-item {
   min-width: 0;
   height: auto;
   min-height: calc(var(--space-6) + var(--space-1));
   padding-block: var(--space-0);
 }
 
-.acp-sidebar-nav .nav-item:hover,
-.acp-sidebar-nav .nav-item[aria-current="page"] { background: var(--accent-soft); }
+.sidebar-views-nav .nav-item:hover,
+.sidebar-views-nav .nav-item[aria-current="page"] { background: var(--accent-soft); }
 
-.acp-sidebar-count {
+.sidebar-count {
   flex: none;
   min-width: 1.25em;
   padding: var(--space-0) var(--space-1);
@@ -75,10 +75,10 @@
   text-align: center;
 }
 
-.acp-sidebar-views .acp-sidebar-count { background: var(--accent-soft); }
+.sidebar-views .sidebar-count { background: var(--accent-soft); }
 
-/* Bruk and Oppsett end in the same quiet pill: one shape, one height, one right edge. */
-.acp-sidebar-nav .nav-item :is(.usage-meter-sidebar-readout, .acp-sidebar-count) {
+/* Usage and providers share an aligned count. */
+.sidebar-views-nav .nav-item .sidebar-count {
   box-sizing: border-box;
   min-width: var(--space-10);
   margin-inline-start: auto;
@@ -91,10 +91,8 @@
   line-height: 1.25;
   text-align: center;
 }
-.acp-nav-setup .acp-sidebar-count[data-tone="ok"] { border-color: color-mix(in srgb, var(--ok) 60%, var(--border)); }
-.acp-nav-setup .acp-sidebar-count[data-tone="warn"] { border-color: color-mix(in srgb, var(--warn) 60%, var(--border)); }
 
-.acp-inbox-label {
+.inbox-label {
   display: flex;
   align-items: center;
   gap: var(--space-1);
@@ -107,22 +105,22 @@
 /* An inbox row keeps its whole first line for the title and the age. The quick-triage buttons lie
    over the end of that line while the row is hovered or focused, and the text under them fades
    out: nothing in the row moves, and no text shows through the buttons. */
-.thread-item.code-row[data-acp-triage] { --acp-triage-idle: 0px; --acp-triage-actions: calc(4 * var(--space-6)); }
-.thread-item.code-row[data-acp-triage]:is(.pinned, .snoozed) { --acp-triage-idle: var(--space-6); }
-.thread-item.code-row[data-acp-triage].pinned.snoozed { --acp-triage-idle: calc(2 * var(--space-6)); }
-.thread-item.code-row[data-acp-triage].snoozed { --acp-triage-actions: calc(5 * var(--space-6)); }
+.thread-item.code-row[data-inbox-triage] { --triage-idle: 0px; --triage-actions: calc(4 * var(--space-6)); }
+.thread-item.code-row[data-inbox-triage]:is(.pinned, .snoozed) { --triage-idle: var(--space-6); }
+.thread-item.code-row[data-inbox-triage].pinned.snoozed { --triage-idle: calc(2 * var(--space-6)); }
+.thread-item.code-row[data-inbox-triage].snoozed { --triage-actions: calc(5 * var(--space-6)); }
 
-.thread-item.code-row[data-acp-triage] .thread-text .thread-line,
-.thread-item.code-row[data-acp-triage]:is(:hover, :focus-within, .menu-open) .thread-text .thread-line {
+.thread-item.code-row[data-inbox-triage] .thread-text .thread-line,
+.thread-item.code-row[data-inbox-triage]:is(:hover, :focus-within, .menu-open) .thread-text .thread-line {
   padding-right: 0;
-  padding-inline-end: var(--acp-triage-idle);
+  padding-inline-end: var(--triage-idle);
 }
 
-.thread-item.code-row[data-acp-triage]:is(:hover, :focus-within, .menu-open) .thread-text .thread-line {
-  mask-image: linear-gradient(to left, transparent var(--acp-triage-actions), #000 calc(var(--acp-triage-actions) + var(--space-4)));
+.thread-item.code-row[data-inbox-triage]:is(:hover, :focus-within, .menu-open) .thread-text .thread-line {
+  mask-image: linear-gradient(to left, transparent var(--triage-actions), #000 calc(var(--triage-actions) + var(--space-4)));
 }
 
-.acp-inbox-age {
+.inbox-age {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -131,11 +129,11 @@
 }
 
 /* The check stands a gap away from the age it belongs to, as it does in a project's own list. */
-.acp-inbox-age .thread-done { margin-right: 0; }
+.inbox-age .thread-done { margin-right: 0; }
 
 /* The age and its check keep their place under the buttons, so the title and its badge stand still. */
-.thread-item[data-acp-triage]:not(.pinned):is(:hover, :focus-within, .menu-open) .acp-inbox-age .thread-time { display: inline; }
-.thread-item[data-acp-triage]:not(.pinned):is(:hover, :focus-within, .menu-open) .acp-inbox-age .thread-done { display: inline-flex; }
+.thread-item[data-inbox-triage]:not(.pinned):is(:hover, :focus-within, .menu-open) .inbox-age .thread-time { display: inline; }
+.thread-item[data-inbox-triage]:not(.pinned):is(:hover, :focus-within, .menu-open) .inbox-age .thread-done { display: inline-flex; }
 
 .thread-triage-done.icon-button,
 .thread-triage-snooze.icon-button {
@@ -159,12 +157,12 @@
 
 /* Without hover the buttons always show, so the line makes room for them instead. */
 @media (hover: none) {
-  .thread-item.code-row[data-acp-triage][data-acp-triage] .thread-text .thread-line {
-    padding-inline-end: var(--acp-triage-actions);
+  .thread-item.code-row[data-inbox-triage] .thread-text .thread-line {
+    padding-inline-end: var(--triage-actions);
     mask-image: none;
   }
-  .thread-item[data-acp-triage] .acp-inbox-age { display: none; }
-  .thread-item[data-acp-triage] :is(.thread-pin, .thread-menu, .thread-triage-done.icon-button, .thread-triage-snooze.icon-button) { display: inline-flex; }
+  .thread-item[data-inbox-triage] .inbox-age { display: none; }
+  .thread-item[data-inbox-triage] :is(.thread-pin, .thread-menu, .thread-triage-done.icon-button, .thread-triage-snooze.icon-button) { display: inline-flex; }
   .smart-card :is(.thread-triage-done, .thread-triage-snooze).icon-button { opacity: 1; pointer-events: auto; }
 }
 
@@ -175,21 +173,13 @@
   .app:not(.sidebar-open) > .topbar[data-layout="full"] .topbar-thread-crumb { max-width: 20rem; flex-shrink: 2; }
 }
 
-/* The slash stands midway between the project and the agent's mark. */
-.topbar-thread-crumb .topbar-acp-agent {
-  display: inline-flex;
-  align-items: center;
-  flex: none;
-  margin-inline-start: var(--space-1);
-}
-
-.acp-worktree-glyph {
+.worktree-glyph {
   position: relative;
   display: inline-flex;
 }
 
 /* The badge hangs off the corner, so the repository's own icon stays readable under it. */
-.acp-worktree-glyph > svg {
+.worktree-glyph > svg {
   position: absolute;
   inset-inline-end: calc(-1 * (var(--space-1) + 1px));
   inset-block-end: calc(-1 * var(--space-1));
@@ -202,19 +192,7 @@
   color: var(--text);
 }
 
-.acp-draft-agent-controls {
-  display: grid;
-  justify-items: start;
-  min-width: 0;
-  gap: var(--space-1);
-}
-
-.acp-draft-setup-link:not(.btn-primary) { background: transparent; }
-.acp-draft-setup-link:not(.btn-primary):hover { background: var(--surface-2); }
-
-.acp-approval-permission-info { display: inline-flex; align-items: center; }
-
 @media (prefers-reduced-motion: reduce) {
-  .acp-sidebar-views button, .smart-card :is(.thread-triage-done, .thread-triage-snooze).icon-button { transition: none; }
+  .sidebar-views button, .smart-card :is(.thread-triage-done, .thread-triage-snooze).icon-button { transition: none; }
 }
-:root[data-motion="reduce"] :is(.acp-sidebar-views button, .smart-card :is(.thread-triage-done, .thread-triage-snooze).icon-button) { transition: none; }
+:root[data-motion="reduce"] :is(.sidebar-views button, .smart-card :is(.thread-triage-done, .thread-triage-snooze).icon-button) { transition: none; }

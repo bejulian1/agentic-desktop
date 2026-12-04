@@ -1,4 +1,3 @@
-import { isAcpWorkspace } from "../state/workspace-kind";
 import { t } from "../lib/i18n";
 import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { get } from "../lib/api";
@@ -41,7 +40,7 @@ export function LocalOverview(props: { threadId: () => string | null }) {
     <header><IconLaptop size={21} /><div><h2>{t("Denne datamaskinen")}</h2><p>{t("Ingen prosjektmappe valgt")}</p></div></header>
     <div class="local-overview-card"><span>{t("Hjemmemappe")}</span><Show when={!error()} fallback={<button type="button" class="link-button" onClick={load}>{t("Kunne ikke lese mappen. Prøv igjen")}</button>}><code>{folder() || t("Henter mappe…")}</code></Show></div>
     <Show when={thread()}><div class="local-overview-card"><span>{t("Samtale")}</span><strong>{untitled(thread()) ? t("Ny samtale") : thread()!.title}</strong></div></Show>
-    <Show when={!isAcpWorkspace()}><div class="local-overview-card"><span>{t("Modell")}</span><strong>{model()?.name ?? t("Ikke valgt")}</strong><Show when={provider()}><small>{provider()!.name}</small></Show></div></Show>
+    <div class="local-overview-card"><span>{t("Modell")}</span><strong>{model()?.name ?? t("Ikke valgt")}</strong><Show when={provider()}><small>{provider()!.name}</small></Show></div>
     <div class="local-overview-tools"><button type="button" class="btn btn-small" onClick={() => showPanel("files")}><IconFolder size={14} />{t("Åpne filer")}</button><button type="button" class="btn btn-small" onClick={() => showPanel("terminal")}><IconTerminal size={14} />{t("Terminal")}</button><button type="button" class="btn btn-small" onClick={() => showPanel("browser")}><IconGlobe size={14} />{t("Nettleser")}</button></div>
     <Show when={thread()}><button type="button" class="link-button" onClick={() => showPanel("session")}>{t("Vis denne økten")}</button></Show>
   </div>;

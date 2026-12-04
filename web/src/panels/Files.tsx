@@ -13,7 +13,7 @@ import { FileTreeEntry } from "./FileTree";
 import LocalFiles from "./LocalFiles";
 import type { ReadonlyEditor } from "./editor";
 import { openMiniEditor, preloadMiniEditor } from "../ui/MiniEditorHooks";
-import { enterStudio } from "../ui/ModeSwitch";
+import { setStudioOpen } from "../state/studio";
 
 const treeCache = new Map<string, Map<string, FileEntry[]>>();
 
@@ -207,7 +207,7 @@ function ProjectFilesPanel(props: { projectId: string; threadId: () => string | 
             <Show when={changes().get(selected()!)}>{(change) => <FileChangeCounts file={change()} />}</Show>
             <Show when={file() && !file()!.binary}>
               <button type="button" class="btn btn-small btn-ghost file-edit" title={t("Åpne i mini-editoren for å søke, se oversikten eller redigere")} onPointerEnter={preloadMiniEditor} onClick={(e) => openMiniEditor({ kind: "file", projectId: props.projectId, path: selected()!, source: e.currentTarget })}>{t("Rediger")}</button>
-              <button type="button" class="btn btn-small btn-ghost file-studio" title={t("Åpne denne filen i Kode Studio")} onClick={() => { const path = selected()!; enterStudio(); requestFile(props.projectId, path); }}>{t("Studio")}</button>
+              <button type="button" class="btn btn-small btn-ghost file-studio" title={t("Åpne denne filen i editoren")} onClick={() => { const path = selected()!; setStudioOpen(true); requestFile(props.projectId, path); }}>{t("Editor")}</button>
             </Show>
           </div>
         </Show>

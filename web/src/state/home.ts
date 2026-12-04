@@ -6,6 +6,7 @@ import type { GitInfo, HomeStats, StatsRange, Thread } from "../../../shared/pro
 import { get, post } from "../lib/api";
 import { on } from "../lib/socket";
 import { app } from "./app";
+import { isDirectThread } from "./workspace-kind";
 
 // Statistics. One request per range, shared by every pane, and fetched again when a run has
 // finished since the last time.
@@ -111,6 +112,7 @@ export function wireNotifications(): void {
   on("git.changed", ({ projectId }) => loadGitInfo(projectId, true));
   for (const thread of Object.values(app.threads)) if (thread) wasRunning.set(thread.id, thread.running);
   on("thread.changed", ({ thread }: { thread: Thread }) => {
+    if (!isDirectThread(thread)) return;
     const before = wasRunning.get(thread.id) ?? false;
     wasRunning.set(thread.id, thread.running);
     if (!before || thread.running) return;

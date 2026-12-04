@@ -27,18 +27,6 @@ export type ProviderBrand =
   | "venice"
   | "cerebras"
   | "github"
-  | "opencode"
-  | "pi"
-  | "cursor"
-  | "copilot"
-  | "kiro"
-  | "antigravity"
-  | "goose"
-  | "auggie"
-  | "cline"
-  | "kilo"
-  | "junie"
-  | "acp"
   | "local"
   | "demo"
   | "api";
@@ -94,39 +82,6 @@ function brandFromName(name: string): ProviderBrand | null {
 export function brandFromModel(model: BrandModel | undefined): ProviderBrand | null {
   if (!model) return null;
   return brandFromModelId(model.model ?? "") ?? brandFromName(model.name ?? "");
-}
-
-const DRIVER_ID_BRANDS = [
-  ["claude", "anthropic"],
-  ["codex", "openai"],
-  ["openai", "openai"],
-  ["gemini", "google"],
-  ["opencode", "opencode"],
-  ["cursor", "cursor"],
-  ["copilot", "copilot"],
-  ["kiro", "kiro"],
-  ["antigravity", "antigravity"],
-  ["goose", "goose"],
-  ["qwen-code", "qwen"],
-  ["mistral-vibe", "mistral"],
-  ["auggie", "auggie"],
-  ["cline", "cline"],
-  ["kilo", "kilo"],
-  ["junie", "junie"],
-  ["kimi-code", "moonshot"],
-] as const;
-
-export function brandFromDriver(driver: { id?: string; name?: string; kind?: string } | string | undefined): ProviderBrand | null {
-  const source = typeof driver === "string" ? { id: driver } : driver;
-  const id = source?.id?.toLowerCase() ?? "";
-  const kind = source?.kind?.toLowerCase();
-  const isAcpId = id.startsWith("acp:");
-  const adapterId = isAcpId ? id.slice(4) : id;
-  const prefix = DRIVER_ID_BRANDS.find(([part]) => adapterId.startsWith(part));
-  if (prefix) return prefix[1];
-  if (id === "pi" || kind === "pi") return "pi";
-  const match = DRIVER_ID_BRANDS.find(([part]) => id.includes(part));
-  return match?.[1] ?? brandFromModel({ name: source?.name, model: source?.id }) ?? (isAcpId || kind === "acp" ? "acp" : null);
 }
 
 // A first-party API that only serves its own models, read from the preset, address and name.
@@ -208,18 +163,6 @@ export const BRAND_NAMES: Record<ProviderBrand, () => string> = {
   venice: () => "Venice",
   cerebras: () => "Cerebras",
   github: () => "GitHub",
-  opencode: () => "OpenCode",
-  pi: () => "Pi",
-  cursor: () => "Cursor",
-  copilot: () => "GitHub Copilot",
-  kiro: () => "Kiro",
-  antigravity: () => "Antigravity",
-  goose: () => "Goose",
-  auggie: () => "Auggie",
-  cline: () => "Cline",
-  kilo: () => "Kilo",
-  junie: () => "Junie",
-  acp: () => "ACP",
   local: () => t("Lokal modellserver"),
   demo: () => t("Demo-modell"),
   api: () => t("API"),
@@ -248,18 +191,6 @@ export const BRAND_ACCENT_COLORS: Partial<Record<ProviderBrand, string>> = {
   venice: "#C8102E",
   cerebras: "#F15A29",
   github: "#24292F",
-  opencode: "#06B6D4",
-  pi: "#8B5CF6",
-  cursor: "#64748B",
-  copilot: "#3B82F6",
-  kiro: "#7C3AED",
-  antigravity: "#1A73E8",
-  goose: "#2563EB",
-  auggie: "#7351D8",
-  cline: "#1286A8",
-  kilo: "#C69800",
-  junie: "#249E3C",
-  acp: "#14B8A6",
   local: "#16A34A",
   demo: "#F59E0B",
   api: "#0EA5E9",
@@ -449,90 +380,6 @@ export function BrandSvg(props: {
         <Match when={props.brand === "github"}>
           <rect x="0.75" y="0.75" width="14.5" height="14.5" rx="3.75" fill="#24292F" stroke="rgba(255,255,255,0.2)" stroke-width="0.75" />
           <path d="M8 2.7a5.3 5.3 0 0 0-1.68 10.33c.26.05.36-.11.36-.25v-.98c-1.47.32-1.78-.62-1.78-.62-.24-.61-.58-.77-.58-.77-.48-.32.03-.32.03-.32.53.04.81.54.81.54.47.8 1.23.57 1.53.44.05-.34.18-.57.33-.7-1.17-.13-2.4-.58-2.4-2.61 0-.58.21-1.05.54-1.42-.05-.13-.24-.67.05-1.4 0 0 .45-.14 1.46.54a5.1 5.1 0 0 1 2.66 0c1.01-.68 1.46-.54 1.46-.54.29.73.1 1.27.05 1.4.34.37.54.84.54 1.42 0 2.03-1.24 2.48-2.42 2.61.19.16.36.48.36.98v1.45c0 .14.1.3.37.25A5.3 5.3 0 0 0 8 2.7Z" fill="#fff" />
-        </Match>
-        {/* OpenCode: an ink terminal with a cyan prompt */}
-        <Match when={props.brand === "opencode"}>
-          <rect x="0.75" y="0.75" width="14.5" height="14.5" rx="3.75" fill="#18181B" stroke="rgba(255,255,255,0.22)" stroke-width="0.75" />
-          <path d="m4.1 5 3.1 3.1-3.1 3.1" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
-          <path d="M9.3 11.2h2.6" stroke="#67E8F9" stroke-width="1.55" stroke-linecap="round" />
-        </Match>
-        {/* Pi: a drawn pi glyph with a hooked right stem */}
-        <Match when={props.brand === "pi"}>
-          <rect x="0.75" y="0.75" width="14.5" height="14.5" rx="3.75" fill="#7C3AED" />
-          <path d="M3.8 6.3c.5-.8 1.2-1.1 2.3-1.1h6.1M6.4 5.2c-.1 2.5-.5 4.6-1.5 6.1M10 5.2c-.2 1.7-.4 3.3-.4 4.4 0 1.7 1.5 2.1 2.6.9" stroke="#fff" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" />
-        </Match>
-        {/* Cursor: three facets of an isometric cube */}
-        <Match when={props.brand === "cursor"}>
-          <rect x="0.75" y="0.75" width="14.5" height="14.5" rx="3.75" fill="#111318" stroke="rgba(255,255,255,0.22)" stroke-width="0.75" />
-          <path d="M8 2.7 12.7 5.4 8 8.1 3.3 5.4Z" fill="#fff" />
-          <path d="M3.3 5.4 8 8.1v5.2l-4.7-2.7Z" fill="#98A2B3" />
-          <path d="M8 8.1 12.7 5.4v5.2L8 13.3Z" fill="#D6DBE4" />
-        </Match>
-        {/* GitHub Copilot: twin visor lenses with sky-blue centers */}
-        <Match when={props.brand === "copilot"}>
-          <rect x="0.75" y="0.75" width="14.5" height="14.5" rx="3.75" fill="#1F2328" stroke="rgba(255,255,255,0.22)" stroke-width="0.75" />
-          <path d="M4.4 5.6 5.2 4h5.6l.8 1.6M6.6 11.5h2.8" stroke="#fff" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
-          <rect x="2.9" y="6.1" width="4.4" height="3.7" rx="1.25" stroke="#fff" stroke-width="1.15" />
-          <rect x="8.7" y="6.1" width="4.4" height="3.7" rx="1.25" stroke="#fff" stroke-width="1.15" />
-          <path d="M7.3 7.4h1.4" stroke="#fff" stroke-width="1.15" />
-          <path d="M5.1 7.6v.6m5.8-.6v.6" stroke="#58A6FF" stroke-width="1.25" stroke-linecap="round" />
-        </Match>
-        {/* Kiro: rounded ghost with a scalloped hem */}
-        <Match when={props.brand === "kiro"}>
-          <rect x="0.75" y="0.75" width="14.5" height="14.5" rx="3.75" fill="#6D28D9" />
-          <path d="M3.8 7.4a4.2 4.2 0 0 1 8.4 0v3.9c0 .6-.7.9-1.2.5l-1.2-1-1.3 1.1a.8.8 0 0 1-1 0l-1.3-1.1-1.2 1c-.5.4-1.2.1-1.2-.5Z" fill="#fff" />
-          <circle cx="6.4" cy="7.4" r="0.72" fill="#6D28D9" />
-          <circle cx="9.6" cy="7.4" r="0.72" fill="#6D28D9" />
-        </Match>
-        {/* Antigravity: a rising arch in Google's four colours with a white up-chevron, on an ink badge
-            that keeps its contrast on light and dark themes alike */}
-        <Match when={props.brand === "antigravity"}>
-          <defs>
-            <linearGradient id={`agy-${uid}`} x1="3.4" y1="12.4" x2="12.6" y2="4" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stop-color="#4285F4" />
-              <stop offset="38%" stop-color="#34A853" />
-              <stop offset="68%" stop-color="#FBBC04" />
-              <stop offset="100%" stop-color="#EA4335" />
-            </linearGradient>
-          </defs>
-          <rect x="0.75" y="0.75" width="14.5" height="14.5" rx="3.75" fill="#0B1020" stroke="rgba(255,255,255,0.24)" stroke-width="0.75" />
-          <path d="M3.4 12.4C4.5 7.6 6.1 3.9 8 3.9s3.5 3.7 4.6 8.5" stroke={`url(#agy-${uid})`} stroke-width="1.9" stroke-linecap="round" />
-          <path d="m6.4 10.6 1.6-1.65 1.6 1.65" stroke="#fff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
-        </Match>
-        {/* Goose: white goose profile with an amber bill. */}
-        <Match when={props.brand === "goose"}>
-          <rect x="0.75" y="0.75" width="14.5" height="14.5" rx="3.75" fill="#2563EB" />
-          <path d="M3.2 12.6c3.5-1.3 2.7-4.8 3.9-7.4a2.7 2.7 0 0 1 4.9 2.3c-.5.8-1.8 1.1-2.3 2.1-.5 1 0 2.1 1.2 3H3.2Z" fill="#fff" />
-          <path d="m11.6 5.9 2 1.5-2.1.4Z" fill="#FBBF24" />
-          <circle cx="10.3" cy="5.9" r="0.55" fill="#142A57" />
-        </Match>
-        {/* Auggie: Augment's paired braces. */}
-        <Match when={props.brand === "auggie"}>
-          <rect x="0.75" y="0.75" width="14.5" height="14.5" rx="3.75" fill="#7351D8" />
-          <path d="M6.5 4H5.2c-.6 0-1 .4-1 1.1v1.4c0 .8-.4 1.3-1.1 1.5.7.2 1.1.7 1.1 1.5v1.4c0 .7.4 1.1 1 1.1h1.3m3-8h1.3c.6 0 1 .4 1 1.1v1.4c0 .8.4 1.3 1.1 1.5-.7.2-1.1.7-1.1 1.5v1.4c0 .7-.4 1.1-1 1.1H9.5" stroke="#fff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
-        </Match>
-        {/* Cline: rounded robot face with a single antenna. */}
-        <Match when={props.brand === "cline"}>
-          <rect x="0.75" y="0.75" width="14.5" height="14.5" rx="3.75" fill="#0F3441" stroke="rgba(255,255,255,0.22)" stroke-width="0.75" />
-          <path d="m3.7 7.5-1 1.7 1 1.7h8.6l1-1.7-1-1.7Z" fill="#DDFBFF" />
-          <rect x="3.7" y="5.7" width="8.6" height="7" rx="2" fill="#DDFBFF" />
-          <path d="M6.2 8.2v2m3.6-2v2" stroke="#0F3441" stroke-width="1.4" stroke-linecap="round" />
-          <circle cx="8" cy="4.1" r="1.25" fill="#5EE1F4" />
-        </Match>
-        {/* Kilo: pixel glyphs on the signature yellow tile. */}
-        <Match when={props.brand === "kilo"}>
-          <rect x="0.75" y="0.75" width="14.5" height="14.5" rx="3.75" fill="#FFDD00" />
-          <path d="M3.4 3.4h1.3v1.3H6V6h1.3v1.3H6V6H4.7v1.3H3.4Zm5.3 0H10v1.3h1.3V6h1.3v1.3H8.7V6H10V4.7H8.7ZM3.4 8.7h1.3v2.6h2.6v1.3H3.4ZM10 8.7h2.6v3.9H8.7V10H10Zm0 1.3v1.3h1.3V10Z" fill="#18181B" fill-rule="evenodd" />
-        </Match>
-        {/* Junie: three green elements with a rounded lower stroke. */}
-        <Match when={props.brand === "junie"}>
-          <rect x="0.75" y="0.75" width="14.5" height="14.5" rx="3.75" fill="#161B19" stroke="rgba(255,255,255,0.22)" stroke-width="0.75" />
-          <path d="M6.45 3.35h3.1v3.1h-3.1Zm-3.1 3.1h3.1v3.1h-3.1Zm6.2 0h3.1v.7c0 3.75-1.9 5.5-5.5 5.5h-.7v-3.1h.7c1.65 0 2.4-.75 2.4-2.4Z" fill="#47E054" />
-        </Match>
-        {/* Custom ACP agents: a two-prong plug */}
-        <Match when={props.brand === "acp"}>
-          <rect x="0.75" y="0.75" width="14.5" height="14.5" rx="3.75" fill="#0F766E" />
-          <path d="M6.1 3.5v2.6m3.8-2.6v2.6M4.2 6.2h7.6M5.1 6.2v1.5a2.9 2.9 0 0 0 5.8 0V6.2M8 10.6v2" stroke="#fff" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" />
         </Match>
         {/* Local server (Ollama, LM Studio, llama.cpp): vibrant emerald chip */}
         <Match when={props.brand === "local"}>

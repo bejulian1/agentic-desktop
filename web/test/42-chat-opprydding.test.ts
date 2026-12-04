@@ -201,8 +201,8 @@ flow("Chat-opprydding: Kode beholder modellvalg, tillatelsesvalg og sidefanen si
   assert.equal(await page.locator('.sidebar [data-section="projects"]').count(), 0, "Kode får ingen Chat-prosjektseksjon");
   assert.equal(await page.locator('.sidebar [data-chat-project="Bare Chat"]').count(), 0);
   const heading = page.locator('.sidebar [data-section="chats"]');
-  await heading.getByText("Chatter", { exact: true }).waitFor();
-  assert.equal(await heading.getByRole("button").count(), 0, "Kode har fortsatt Chatter uten +");
+  await heading.getByText("Tråder", { exact: true }).waitFor();
+  assert.equal(await heading.getByRole("button").count(), 0, "Kode har Tråder uten +");
   await page.locator('.sidebar [data-project="Kodeprosjekt"]').waitFor();
   const before = await storedThread(h, thread.id);
   await page.getByTestId("settings-gear").click();

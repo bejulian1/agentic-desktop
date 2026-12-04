@@ -8,7 +8,6 @@ import { del, get, patch, put } from "../lib/api";
 import type { PermissionMode, Project, ProjectConfig, ProjectScript, ProjectScriptsSnapshot } from "../../../shared/protocol";
 import { isProjectMonogram, PROJECT_COLORS, PROJECT_ICONS, suggestMonogram } from "../../../shared/protocol";
 import { app, report, toast } from "../state/app";
-import { isAcpWorkspace } from "../state/workspace-kind";
 import { confirmDialog, pickFolder } from "./dialogs";
 import { IconClose, IconFolder, IconSearch } from "./icons";
 import { emojiOptions, ICON_NAMES } from "./nav-icons";
@@ -150,22 +149,17 @@ export function IconPicker(props: { icon: string | null; color: string | null; o
 function Dialog(props: { project: Project; tab: ProjectTab }) {
   let dialog!: HTMLDialogElement;
   const project = () => app.projects[props.project.id] ?? props.project;
-  const [chosenTab, setTab] = createSignal<ProjectTab>(props.tab);
-  const tabs = () => isAcpWorkspace() ? TABS.filter((item) => item.id !== "sources") : TABS;
-  const tab = () => tabs().some((item) => item.id === chosenTab()) ? chosenTab() : "general";
+  const [tab, setTab] = createSignal<ProjectTab>(props.tab);
   const [name, setName] = createSignal(props.project.name);
   const [icon, setIcon] = createSignal<string | null>(props.project.icon);
   const [color, setColor] = createSignal<string | null>(props.project.color);
   const [model, setModel] = createSignal<string | null>(props.project.defaultModelId ?? null);
   const [fallback, setFallback] = createSignal<string | null>(props.project.fallbackModelId ?? null);
-  const [acpEngine, setAcpEngine] = createSignal<string | null>(props.project.defaultAcpEngineId ?? null);
-  const [acpModel, setAcpModel] = createSignal<string | null>(props.project.defaultAcpModelId ?? null);
-  const [acpFallback, setAcpFallback] = createSignal<string | null>(props.project.fallbackAcpEngineId ?? null);
   const [permission, setPermission] = createSignal<PermissionMode>(props.project.permissionMode);
   const [browserAccess, setBrowserAccess] = createSignal<boolean | null>(props.project.agentBrowserAccess ?? null);
   const [instructions, setInstructions] = createSignal<string | null>(null); // null: unchanged
   const [config, { refetch }] = createResource(
-    () => !isAcpWorkspace() && props.project.id,
+    () => props.project.id,
     (id) => get<ProjectConfig>(`/api/projects/${id}/config`),
   );
   const scriptEndpoint = `/api/projects/${props.project.id}/scripts`;
@@ -212,17 +206,12 @@ function Dialog(props: { project: Project; tab: ProjectTab }) {
         }
       }
       const body: Partial<Project> = { name: name().trim(), icon: icon(), color: color() };
-      if (!isAcpWorkspace() && model() !== (project().defaultModelId ?? null)) body.defaultModelId = model();
-      if (!isAcpWorkspace() && fallback() !== (project().fallbackModelId ?? null)) body.fallbackModelId = fallback();
-      if (isAcpWorkspace() && (acpEngine() !== (project().defaultAcpEngineId ?? null) || acpModel() !== (project().defaultAcpModelId ?? null))) {
-        body.defaultAcpEngineId = acpEngine();
-        body.defaultAcpModelId = acpModel();
-      }
-      if (isAcpWorkspace() && acpFallback() !== (project().fallbackAcpEngineId ?? null)) body.fallbackAcpEngineId = acpFallback();
+      if (model() !== (project().defaultModelId ?? null)) body.defaultModelId = model();
+      if (fallback() !== (project().fallbackModelId ?? null)) body.fallbackModelId = fallback();
       if (permission() !== project().permissionMode) body.permissionMode = permission();
-      if (!isAcpWorkspace() && browserAccess() !== (project().agentBrowserAccess ?? null)) body.agentBrowserAccess = browserAccess();
+      if (browserAccess() !== (project().agentBrowserAccess ?? null)) body.agentBrowserAccess = browserAccess();
       await patch(`/api/projects/${props.project.id}`, body);
-      if (!isAcpWorkspace() && instructions() !== null && instructions() !== (config()?.project.agentsMd ?? "")) {
+      if (instructions() !== null && instructions() !== (config()?.project.agentsMd ?? "")) {
         await put(`/api/projects/${props.project.id}/instructions`, { text: instructions() ?? "" });
         toast(t("Lagret .agentic/AGENTS.md."), "info");
       }
@@ -259,7 +248,7 @@ function Dialog(props: { project: Project; tab: ProjectTab }) {
   const onTabKey = (event: KeyboardEvent) => {
     if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
     event.preventDefault();
-    const items = tabs();
+    const items = TABS;
     const at = items.findIndex((item) => item.id === tab());
     const next = items[(at + (event.key === "ArrowRight" ? 1 : -1) + items.length) % items.length];
     selectTab(next.id);
@@ -273,7 +262,7 @@ function Dialog(props: { project: Project; tab: ProjectTab }) {
         <button type="button" class="icon-button" aria-label={t("Lukk")} onClick={close}><IconClose size={15} /></button>
       </div>
       <div class="edit-project-tabs" role="tablist" aria-label={t("Del av prosjektet")} onKeyDown={onTabKey}>
-        <For each={tabs()}>
+        <For each={TABS}>
           {(t) => (
             <button type="button" role="tab" class="edit-project-tab" data-tab={t.id} aria-selected={tab() === t.id} tabindex={tab() === t.id ? 0 : -1} onClick={() => selectTab(t.id)}>{t.label}</button>
           )}
@@ -306,11 +295,6 @@ function Dialog(props: { project: Project; tab: ProjectTab }) {
             onModel={setModel}
             fallback={fallback()}
             onFallback={setFallback}
-            acpEngine={acpEngine()}
-            acpModel={acpModel()}
-            onAcp={(engine, chosen) => { setAcpEngine(engine); setAcpModel(chosen); }}
-            acpFallback={acpFallback()}
-            onAcpFallback={setAcpFallback}
             permission={permission()}
             onPermission={setPermission}
             browserAccess={browserAccess()}

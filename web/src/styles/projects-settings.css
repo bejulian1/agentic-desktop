@@ -30,11 +30,6 @@
 /* A chip's menu mixes line icons (14 px in other menus) with provider and agent marks (15 px):
    one size here, so every row's name starts at the same edge. */
 .project-chip-menu .menu-item > .icon:first-child { width: 15px; height: 15px; }
-/* Reserveagent (ACP): the choice is read in full, and the note beside it (the model that answers,
-   or what the agent still needs) is what gives way in a narrow menu. */
-.popover.context-menu.acp-fallback-menu { max-width: min(400px, calc(100vw - 16px)); }
-.acp-fallback-menu .menu-name { flex: none; }
-.acp-fallback-menu .menu-keys { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A narrow page: the chips go under the text instead of pressing it into a column of single words. */
 @media (max-width: 860px) {
   .settings-page .setting:has(> .setting-control > .project-chips) > .setting-text { flex-basis: 260px; }

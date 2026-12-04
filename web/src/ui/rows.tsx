@@ -30,7 +30,6 @@ import { stepSentence } from "./step-words";
 import { ThinkingBody, thinkingFold } from "./thinking-live";
 import { FileChangeCounts } from "./FileChangeCounts";
 import { DiffBlock } from "./DiffBlock";
-import { AcpApprovalPreview } from "./AcpApprovalPreview";
 import { AnswerModelButton, answerModelBrand, answerModelInfo } from "./AnswerModel";
 import { ProviderIcon, type ProviderBrand } from "./ProviderIcon";
 import "../styles/hooks.css";
@@ -648,25 +647,14 @@ export function ApprovalCard(props: { row: ApprovalRow }) {
     if (busy()) return;
     setBusy(true);
     const hadFocus = card.contains(document.activeElement);
-    // The structured card never takes the focus from the message field, so it has no field to
-    // remember. Answered with the focus on the card, the focus goes to the field instead of nowhere.
-    const back = returnTo ?? (row.preview ? card.closest(".pane-inner")?.querySelector<HTMLTextAreaElement>(".composer textarea") ?? null : null);
     try {
       await post(`/api/approvals/${row.approvalId}`, { decision });
-      if (hadFocus && back?.isConnected) back.focus({ preventScroll: true });
+      if (hadFocus && returnTo?.isConnected) returnTo.focus({ preventScroll: true });
     } catch (err) {
       report(err);
       setBusy(false);
     }
   };
-  if (row.preview) {
-    return (
-      <div class="approval-card acp-approval-card" data-row="approval" role="group" aria-label={t("Godkjenning")} tabIndex={0} ref={card}>
-        <AcpApprovalPreview preview={row.preview} canAllowAlways={row.canAllowAlways} busy={busy()} onAnswer={answer} />
-      </div>
-    );
-  }
-
   const [all, setAll] = createSignal(false);
   const ask = createMemo(() => describeApproval(row));
   const lines = createMemo(() => ask().lines?.slice(0, MAX_LINES) ?? []);

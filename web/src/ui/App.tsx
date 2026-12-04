@@ -35,12 +35,8 @@ import { SettingsView } from "./lazy-views";
 import { closeSkills, skillsOpen } from "../state/skills-workspace";
 import { studioOpen } from "../state/studio";
 import StudioWorkspace from "../studio/StudioWorkspace";
-import { openWelcome, welcomeView } from "../state/welcome";
-import { isAcpWorkspace } from "../state/workspace-kind";
-import { acpView, autoDetecting, closeAcpView, lastAutoDetect, openAcpSetup, runAutoDetect } from "../state/acp-views";
+import { welcomeView } from "../state/welcome";
 import { wireRepoGroups } from "../state/repo-groups";
-import { AcpUsageView } from "./AcpUsageView";
-import "../styles/workspace-kind.css";
 
 const UiModsDialogHost=lazy(()=>import("./UiModsDialog"));
 const ArtifactsRoom = lazy(() => import("./ArtifactsRoom"));
@@ -49,9 +45,7 @@ const ProfilePage = lazy(() => import("./ProfilePage"));
 const SkillsRoom = lazy(() => import("./SkillsRoom"));
 const ChatProjectPage = lazy(() => import("./ChatProjectPage"));
 const GitHubRoom = lazy(() => import("./GitHubRoom"));
-const AcpSetupWizard = lazy(() => import("./AcpSetupWizard").then(({ AcpSetupWizard }) => ({ default: AcpSetupWizard })));
 const Welcome = lazy(() => import("./Welcome"));
-const WorkspaceWelcome = lazy(() => import("./Welcome").then(({ WorkspaceWelcome }) => ({ default: WorkspaceWelcome })));
 
 export function ExpiredScreen() {
   return (
@@ -96,22 +90,8 @@ export function App() {
   onCleanup(() => document.removeEventListener("click", followGitHubMessageLink));
   const [skillsVisited, setSkillsVisited] = createSignal(false);
   createEffect(() => { if (skillsOpen()) setSkillsVisited(true); });
-  let checkedAutoDetect = false;
-  createEffect(track(isAcpWorkspace, (active) => {
-    if (!active) {
-      closeAcpView();
-      return;
-    }
-    onCleanup(wireRepoGroups());
-    if (checkedAutoDetect) return;
-    checkedAutoDetect = true;
-    if (!lastAutoDetect() && !autoDetecting()) void runAutoDetect(false);
-  }));
-  createEffect(track(acpView, (view) => {
-    if (view) { closeGitHubRoom(); closeProfile(); }
-  }));
-  createEffect(track(githubRoom, (view) => { if (view) closeAcpView(); }));
-  const away = () => !!githubRoom() || (isAcpWorkspace() && !!acpView()) || (!isAcpWorkspace() && (!!room() || profileOpen() || skillsOpen()));
+  onCleanup(wireRepoGroups());
+  const away = () => !!githubRoom() || !!room() || profileOpen() || skillsOpen();
   const chatProjectPage = createMemo(() => mode() === "chat" ? app.chatProjects[chatProjectPageId() ?? ""] : undefined);
   createEffect(() => {
     const id = chatProjectPageId();
@@ -160,7 +140,7 @@ export function App() {
   });
   // Round 15 (SPEC 31.1): an open artifact has the right side, in Chat and in Kode. In Kode the tool
   // panel steps aside while it is open and comes back when it closes.
-  const artifactShown = () => !isAcpWorkspace() && !away() && !chatProjectPage() && !!artifactPanel();
+  const artifactShown = () => !away() && !chatProjectPage() && !!artifactPanel();
   // It belongs to its thread: going to another thread closes it.
   createEffect(track(threadId, (id) => {
     const open = untrack(artifactPanel);
@@ -187,6 +167,19 @@ export function App() {
   const onNarrow = () => setNarrow(narrowWindow.matches);
   narrowWindow.addEventListener("change", onNarrow);
   onCleanup(() => narrowWindow.removeEventListener("change", onNarrow));
+  let sidebarToggle: HTMLButtonElement | undefined;
+  const closeSidebarDrawer = () => {
+    setSidebarOpen(false);
+    sidebarToggle?.focus({ preventScroll: true });
+  };
+  const onDrawerEscape = (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || event.defaultPrevented || !narrow() || !sidebarOpen() ||
+      settingsOpen() || welcomeView() || modsOpen() || document.querySelector("dialog[open]")) return;
+    event.preventDefault();
+    closeSidebarDrawer();
+  };
+  window.addEventListener("keydown", onDrawerEscape);
+  onCleanup(() => window.removeEventListener("keydown", onDrawerEscape));
   // With more than one pane, each pane has a head of its own with Lukk at its right end, so they come
   // down past that too.
   createEffect(() => {
@@ -242,14 +235,14 @@ export function App() {
       inert={!!(settingsOpen() || welcomeView()) || undefined}
     >
       <UiModRoot threadId={threadId} mode={mode}/>
-      <TopBar />
+      <TopBar sidebarToggleRef={(button) => { sidebarToggle = button; }} />
       {/* Round 10 (SPEC 23.9): hidden, the sidebar is a thin row of icons in a wide window. */}
       <Show when={!sidebarOpen() && railEnabled()}>
         <SidebarRail />
       </Show>
       <Show when={sidebarOpen()}>
         <Sidebar />
-        <button type="button" class="scrim" aria-label={t("Lukk sidefanen")} onClick={() => setSidebarOpen(false)} />
+        <button type="button" class="scrim" aria-label={t("Lukk sidefanen")} onClick={closeSidebarDrawer} />
       </Show>
       <main class="main">
         <OfflineBanner />
@@ -266,16 +259,10 @@ export function App() {
         <Show when={chatProjectPage() && !away() ? chatProjectPageId() : null} keyed>
           {(id) => <Suspense><ChatProjectPage project={app.chatProjects[id]} /></Suspense>}
         </Show>
-        <Show when={isAcpWorkspace() && acpView() === "usage"}>
-          <AcpUsageView onClose={closeAcpView} onOpenSetup={() => openAcpSetup()} />
-        </Show>
-        <Show when={isAcpWorkspace() && acpView() === "setup"}>
-          <Suspense><AcpSetupWizard /></Suspense>
-        </Show>
-        <Show when={!isAcpWorkspace() && room()}>
+        <Show when={room()}>
           <Suspense><ArtifactsRoom /></Suspense>
         </Show>
-        <Show when={!isAcpWorkspace() && skillsVisited()}>
+        <Show when={skillsVisited()}>
           <div class="skills-room-host" hidden={!skillsOpen()} style={{ height: "100%", "min-height": "0", flex: "1" }}>
             <Suspense><SkillsRoom /></Suspense>
           </div>
@@ -301,11 +288,6 @@ export function App() {
 // Settings replace the whole window, so they sit beside the app rather than inside it. The app
 // stays mounted underneath, inert, so drafts and scroll positions are there when you come back.
 export function Shell() {
-  if (app.settings.showStartScreenOnLaunch) openWelcome("workspace");
-  else if (!app.settings.welcomeDone && !app.settings.workspaceChosen &&
-    !app.providers.some((provider) => provider.kind !== "mock") && !Object.keys(app.threads).length) {
-    openWelcome("onboarding");
-  }
   return (
     <>
       <GlobalWallpaper/>
@@ -371,7 +353,7 @@ function SettingsAndWelcome() {
       </div>
     </Show>
     <Show when={welcomeView()} keyed>
-      {(view) => <Suspense fallback={<div class="welcome-window" aria-busy="true" />}>{view === "workspace" ? <WorkspaceWelcome /> : <Welcome importOnly={view === "import"} onboarding={view === "onboarding"} />}</Suspense>}
+      {(view) => <Suspense fallback={<div class="welcome-window" aria-busy="true" />}><Welcome importOnly={view === "import"} /></Suspense>}
     </Show>
   </>;
 }

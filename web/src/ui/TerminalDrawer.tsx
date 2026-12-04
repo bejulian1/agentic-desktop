@@ -8,8 +8,6 @@ import {
   toggleTerminalDrawer,
 } from "../state/terminal-drawer";
 import { IconChevronDown, IconClose, IconPlus, IconSplitRight, IconTerminal, IconTrash } from "./icons";
-import { isAcpWorkspace } from "../state/workspace-kind";
-import { AgentTerminalList } from "./AgentTerminalList";
 import type { DrawerTerminalControls } from "./TerminalDrawerView";
 import "../styles/terminal-drawer.css";
 
@@ -191,7 +189,6 @@ function Drawer(props: { scopeKey: string }) {
       <Show when={!sessions.busy() && !sessions.tabs().length}>
         <div class="panel-empty">{t("Ingen terminaler. Velg «Ny terminal» for å starte en.")}</div>
       </Show>
-      <Show when={isAcpWorkspace()}><AgentTerminalList scopeKey={props.scopeKey} /></Show>
     </div>
   </section>;
 }

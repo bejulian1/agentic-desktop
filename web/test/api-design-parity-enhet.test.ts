@@ -8,9 +8,9 @@ import type { ProviderConfig, Thread } from "../../shared/protocol.ts";
 
 type Rendered = ReturnType<Parameters<typeof renderToString>[0]>;
 type SidebarExports = {
-  ApiSidebarNav: (props: { inbox: boolean; attentionCount: number; afterPick: () => void }) => Rendered;
-  AcpInboxRows: (props: { threads: Thread[]; unread: ReadonlySet<string>; renderThread: (thread: Thread) => Rendered }) => Rendered;
-  AcpInboxTriage: (props: { thread: Thread }) => Rendered;
+  SidebarNav: (props: { inbox: boolean; attentionCount: number; afterPick: () => void }) => Rendered;
+  InboxRows: (props: { threads: Thread[]; unread: ReadonlySet<string>; renderThread: (thread: Thread) => Rendered }) => Rendered;
+  InboxTriage: (props: { thread: Thread }) => Rendered;
   countConfiguredApiProviders: (providers: readonly Pick<ProviderConfig, "kind" | "hasKey" | "localKind">[]) => number;
 };
 
@@ -27,16 +27,13 @@ const mocks = new Map([
     export const setProjectGroup = () => {};
     export const setSettingsOpen = () => {};
   `],
-  ["../state/workspace-kind", "export const drivers = () => [];"],
   ["../state/thread-actions", "export const setSnoozed = () => {}; export const toggleArchived = () => {};"],
-  ["./AcpUsageView", "export const AcpSidebarUsagePill = () => null;"],
-  ["../styles/acp-taste.css", "export {};"],
 ]);
 const mockModules = new Map(Array.from(mocks, ([id, source]) => [`\0api-sidebar-test:${id}.js`, source]));
 
-const { module: { ApiSidebarNav, AcpInboxRows, AcpInboxTriage, countConfiguredApiProviders } } =
+const { module: { SidebarNav, InboxRows, InboxTriage, countConfiguredApiProviders } } =
   await runnerImport<SidebarExports>(
-    fileURLToPath(new URL("../src/ui/AcpSidebarNav.tsx", import.meta.url)),
+    fileURLToPath(new URL("../src/ui/SidebarNav.tsx", import.meta.url)),
     {
       configFile: false,
       root: fileURLToPath(new URL("../", import.meta.url)),
@@ -70,22 +67,22 @@ test("leverandørtellingen inkluderer nøkkel og lokal kjøring, og utelater dem
 });
 
 test("Direkte API viser tre visninger, Prosjekter som valgt og en teller for innboksen", () => {
-  const html = renderToString(() => ApiSidebarNav({ inbox: false, attentionCount: 3, afterPick() {} }));
-  assert.match(html, /data-testid="acp-sidebar-views"[^>]+aria-label="Sidepanelets visning"/);
-  assert.match(html, /data-acp-view="inbox" aria-pressed="false".*?Innboks.*?class="acp-sidebar-count">3</s);
-  assert.match(html, /data-acp-view="threads" aria-pressed="false"/);
-  assert.match(html, /data-acp-view="projects" aria-pressed="true"/);
-  assert.match(html, /data-testid="api-nav-usage".*?Bruk.*?class="nav-count acp-sidebar-count"[^>]*>–</s);
+  const html = renderToString(() => SidebarNav({ inbox: false, attentionCount: 3, afterPick() {} }));
+  assert.match(html, /data-testid="sidebar-views"[^>]+aria-label="Sidepanelets visning"/);
+  assert.match(html, /data-sidebar-view="inbox" aria-pressed="false".*?Innboks.*?class="sidebar-count">3</s);
+  assert.match(html, /data-sidebar-view="threads" aria-pressed="false"/);
+  assert.match(html, /data-sidebar-view="projects" aria-pressed="true"/);
+  assert.match(html, /data-testid="api-nav-usage".*?Bruk.*?class="nav-count sidebar-count"[^>]*>–</s);
   assert.match(html, /data-testid="api-nav-providers".*?Leverandører.*?data-tone="ok">2</s);
 });
 
 test("innboksdelingen og hurtighandlingene fungerer for både Direkte API Chat og Kode", () => {
   const chat = thread("Chat med ulest svar", "chat");
   const code = thread("Forrige kodetråd", "code");
-  const html = renderToString(() => AcpInboxRows({
+  const html = renderToString(() => InboxRows({
     threads: [code, chat],
     unread: new Set([chat.id]),
-    renderThread: (current) => [current.title, AcpInboxTriage({ thread: current })],
+    renderThread: (current) => [current.title, InboxTriage({ thread: current })],
   }));
   assert.match(html, /Trenger deg.*?Chat med ulest svar.*?Nylig.*?Forrige kodetråd/s);
   assert.equal((html.match(/aria-label="Merk som ferdig og arkiver"/g) ?? []).length, 2);

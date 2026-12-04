@@ -6,12 +6,8 @@
   outline-offset: -1px;
 }
 
-:is(.acp-model-menu, .acp-driver-row, .acp-draft-chip, .thread-provider, .details-row-icon) :is(.provider-icon, .provider-glyph) {
+:is(.thread-provider, .details-row-icon) :is(.provider-icon, .provider-glyph) {
   display: block;
   flex: none;
   align-self: center;
-}
-
-.acp-model-menu .model-option > :is(.provider-icon, .provider-glyph) {
-  margin-inline: 0;
 }

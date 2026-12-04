@@ -22,7 +22,6 @@ import { PathLink, toolPath, ToolOpenButton } from "./MiniEditorHooks";
 import { showImage } from "./image-viewer";
 import { describeStep, errorLine, exploreKind, exploreLabel, isRunning, runLabel, runResult, stepKind, stepSentence, summaryPath, type StepFacts, type StepKind } from "./step-words";
 import { ThinkingBody, thinkingFold } from "./thinking-live";
-import { AcpToolDiff } from "./AcpToolDiff";
 
 type IconFn = (p: { size?: number }) => JSX.Element;
 type Item = ToolRow | ThinkingRow;
@@ -78,12 +77,12 @@ export function seconds(ms: number | null | undefined): string {
 const HH_MM = localizedFormat(locale => new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }));
 const clockTime = (at: number) => HH_MM.format(new Date(at));
 
-export const facts = (row: ToolRow): StepFacts => ({ tool: row.tool, summary: row.summary, input: row.input, acp: row.acp, status: row.status, result: row.result, sources: row.sources });
+export const facts = (row: ToolRow): StepFacts => ({ tool: row.tool, summary: row.summary, input: row.input, status: row.status, result: row.result, sources: row.sources });
 
 // The target of a step: a path that opens in the mini editor, a command or pattern in the code font,
 // or a search and a name in «».
 function StepTarget(props: { row: ToolRow; target: string; mono: boolean }) {
-  const path = () => props.mono && (props.row.acp ? props.row.acp.locations[0]?.path || props.row.acp.diffs[0]?.path : toolPath(props.row));
+  const path = () => props.mono && toolPath(props.row);
   return (
     <Show when={path()} fallback={<span class="step-target" classList={{ mono: props.mono }}>{props.target}</span>}>
       <PathLink path={String(path())} />
@@ -211,7 +210,6 @@ export function ToolView(props: { row: ToolRow; last?: boolean; chat?: boolean }
       <Show when={error() && !open()}><div class="step-note">{error()}</div></Show>
       <Show when={files()}>{list => <ChatFileCards files={list()} />}</Show>
       <Show when={(props.chat || open()) && sources()}>{(list) => <SourceCards sources={list()} />}</Show>
-      <Show when={(row.rev(), row.acp?.diffs.length)}><AcpToolDiff row={row} /></Show>
       <Show when={open()}>
         <div class="tool-body">
           <ToolOpenButton row={row} />

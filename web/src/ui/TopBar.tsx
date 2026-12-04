@@ -1,7 +1,4 @@
-import { workspaceMenuEntries } from "./WorkspaceSwitcher";
-import { driverFor, externalModelLabel, isAcpWorkspace, threadWorkspaceKind } from "../state/workspace-kind";
-import { acpView, closeAcpView } from "../state/acp-views";
-import { groupByProjectId, wireRepoGroups } from "../state/repo-groups";
+import { groupByProjectId } from "../state/repo-groups";
 import { language, t } from "../lib/i18n";
 import {setModsOpen} from "../state/ui-mods";
 import {IconPalette} from "./icons";
@@ -15,12 +12,12 @@ import {studioOpen} from "../state/studio";
 // where the panes have no head of their own); then the panel buttons in the style chosen in
 // Innstillinger → Utseende (SPEC 24.2), and last an empty place for the window controls of the
 // Electron version, which takes no width in a browser.
-import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import type { ReasoningEffort } from "../../../shared/protocol";
 import { formatCost, formatTokens } from "../lib/format";
 import { app, currentProject, mode, modelFor, modelName, panelOpen, pinnedSummary, railEnabled, renameThread, report, scope, setPanelOpen, setPinnedSummary, setSidebarOpen, settingsOpen, sidebarOpen, untitled } from "../state/app";
 import { actions, focusedThread, focusedThreadId, forkThread } from "../state/actions";
-import { chatProjectPageId, openPalette, profileOpen } from "../state/nav";
+import { chatProjectPageId, githubRoom, openPalette, profileOpen } from "../state/nav";
 import { openThread } from "../state/navigate";
 import { peekModel } from "../state/thread-model";
 import { openInWindow, regenerateThreadTitle, setPinned, toggleArchived } from "../state/thread-actions";
@@ -44,14 +41,14 @@ import { WindowControls } from "./WindowControls";
 import { ProjectPicker } from "./Composer";
 import { useProjectPicker } from "../state/project-picker";
 import { skillsOpen } from "../state/skills-workspace";
-import { ModeSwitch } from "./ModeSwitch";
+import { ModeSwitch, toggleCodeWorkspace } from "./ModeSwitch";
 import { PinnedSummary } from "./PinnedSummary";
 import { ThreadDetailsButton } from "./ThreadDetails";
 import { TerminalDrawerButton } from "./TerminalDrawer";
+import { terminalDrawerAvailable } from "../state/terminal-drawer";
 import { ProjectScriptRunner } from "./ProjectScriptRunner";
 import { ProjectGlyph } from "./ProjectGlyph";
 import { modelProvider, ProviderGlyph } from "./ProviderGlyph";
-import { AgentIcon } from "./ModelMenu";
 import { paneTools } from "./Pane";
 import { PANEL_TOOLS, needsProjectTip, shownTool, toggleTool, toolBlocked, toolById, toolOpen, toolTitle } from "./panel-tools";
 import { inStack, placement, setPlacement, stacking, stackTools } from "../state/stack";
@@ -74,7 +71,7 @@ function ThreadTitle() {
   const [editWidth, setEditWidth] = createSignal(240);
   let editRevision = 0;
   let editThreadId: string | null = null;
-  const thread = createMemo(() => (acpPageOpen() || room() || profileOpen() || skillsOpen() ? undefined : focusedThread()));
+  const thread = createMemo(() => (room() || profileOpen() || skillsOpen() ? undefined : focusedThread()));
   const model = createMemo(() => (thread() ? peekModel(thread()!.id) : undefined));
   let input!: HTMLInputElement;
   let trigger: HTMLButtonElement | undefined;
@@ -153,7 +150,7 @@ function ThreadTitle() {
         >
           <div class="title-card" role="dialog" aria-label={t("Tråden")} onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setOpen(false); more?.focus({ preventScroll: true }); } }}>
               <dl class="title-card-facts" data-testid="title-details">
-                <dt>{t("Modell")}</dt><dd>{threadWorkspaceKind(itemThread()) === "acp" ? externalModelLabel(itemThread().engineId, itemThread().modelId) : modelName(itemThread().modelId)} · {effort()}</dd>
+                <dt>{t("Modell")}</dt><dd>{modelName(itemThread().modelId)} · {effort()}</dd>
                 <Show when={itemThread().mode === "code" && itemThread().projectId}>
                   <dt>{t("Tillatelser")}</dt><dd>{itemThread().permissionCap ? t("{mode} (høyst {permission})", { mode: PERMISSION_LABELS()[app.projects[itemThread().projectId!]?.permissionMode ?? "ask"], permission: PERMISSION_LABELS()[itemThread().permissionCap!] }) : PERMISSION_LABELS()[app.projects[itemThread().projectId!]?.permissionMode ?? "ask"]}</dd>
                 </Show>
@@ -195,8 +192,7 @@ const narrowWindow = matchMedia("(max-width: 860px)");
 const [narrow, setNarrow] = createSignal(narrowWindow.matches);
 narrowWindow.addEventListener("change", () => setNarrow(narrowWindow.matches));
 
-const acpPageOpen = () => isAcpWorkspace() && !!acpView();
-const away = () => acpPageOpen() || !!room() || profileOpen() || skillsOpen() || (mode() === "chat" && !!chatProjectPageId());
+const away = () => !!githubRoom() || !!room() || profileOpen() || skillsOpen() || (mode() === "chat" && !!chatProjectPageId());
 const grid = () => {
   const key = scope();
   return key ? gridFor(key) : null;
@@ -281,10 +277,20 @@ function MoreMenu() {
       if (out.length) out.push("sep");
       out.push({ label: t("Åpne i VS Code"), icon: IconVsCode, title: t("Åpne prosjektmappen i VS Code"), run: () => openVscode(project.id) });
     }
+    if (narrow()) {
+      if (out.length) out.push("sep");
+      if (g && paneId && !away()) {
+        out.push(
+          { label: t("Del til høyre"), icon: IconSplitRight, disabled: g.count() >= MAX_PANES, run: () => g.split(paneId, "right") },
+          { label: t("Del nedover"), icon: IconSplitDown, disabled: g.count() >= MAX_PANES, run: () => g.split(paneId, "bottom") },
+        );
+        if (g.count() > 1) out.push({ label: t("Lukk ruten"), icon: IconClose, run: () => g.close(paneId) });
+      }
+      if (terminalDrawerAvailable()) out.push({ label: t("Vis eller skjul terminalfeltet"), keys: "view.terminalDrawer", run: actions.toggleTerminalDrawer });
+      out.push({ label: t("Tema og mods"), icon: IconPalette, run: () => setModsOpen(true) });
+    }
     if (out.length) out.push("sep");
     out.push(
-      ...workspaceMenuEntries(),
-      "sep",
       { label: t("Kommandopalett"), icon: IconTerminal, keys: "palette.open", run: () => openPalette() },
       { label: t("Hurtigtaster"), icon: IconKeyboard, keys: "help.shortcuts", run: actions.shortcuts },
     );
@@ -432,18 +438,25 @@ function PanelButtons() {
             }}
           </For>
         </Show>
-        <span class="topbar-divider" aria-hidden="true" />
-        <AddPanelMenu />
+        <Show when={!narrow()}>
+          <span class="topbar-divider" aria-hidden="true" />
+          <AddPanelMenu />
+        </Show>
       </Show>
     </div>
   );
 }
 
-export function TopBar() {
-  // ACP wires this in App. Direct API also needs project icons while the sidebar is closed.
-  createEffect(on(isAcpWorkspace, (acp) => {
-    if (!acp) onCleanup(wireRepoGroups());
-  }));
+function CodeWorkspaceToggle() {
+  return <Show when={mode() === "code" && !away()}>
+    <button type="button" class="icon-button" data-testid="code-workspace-toggle" title={t("Filer og editor")}
+      aria-label={t("Filer og editor")} aria-pressed={studioOpen()} onClick={toggleCodeWorkspace}>
+      <IconStudio />
+    </button>
+  </Show>;
+}
+
+export function TopBar(props: { sidebarToggleRef: (button: HTMLButtonElement) => void }) {
   const project = currentProject;
   const running = createMemo(() => {
     const p = project();
@@ -464,21 +477,21 @@ export function TopBar() {
         <div class="topbar-nav">
           <MainMenu />
           <Show when={!railShown()}>
-            <button type="button" class="icon-button" title={t("Sidefane ({keys})", { keys: displayKeys(keysFor("view.sidebar")) })} aria-label={t("Vis eller skjul sidefanen")} aria-pressed={sidebarOpen()} onClick={() => setSidebarOpen(!sidebarOpen())}><IconSidebar /></button>
+            <button ref={props.sidebarToggleRef} type="button" class="icon-button" title={t("Sidefane ({keys})", { keys: displayKeys(keysFor("view.sidebar")) })} aria-label={t("Vis eller skjul sidefanen")} aria-pressed={sidebarOpen()} onClick={() => setSidebarOpen(!sidebarOpen())}><IconSidebar /></button>
           </Show>
-          <button type="button" class="icon-button" title={t("Tilbake ({keys})", { keys: displayKeys(keysFor("thread.back")) })} aria-label={t("Forrige tråd")} disabled={!actions.canGoBack()} onClick={() => { closeAcpView(); actions.back(); }}><IconBack /></button>
-          <button type="button" class="icon-button" title={t("Frem ({keys})", { keys: displayKeys(keysFor("thread.forward")) })} data-action="thread-forward" aria-label={t("Neste tråd")} disabled={!actions.canGoForward()} onClick={() => { closeAcpView(); actions.forward(); }}><IconForward /></button>
+          <button type="button" class="icon-button thread-history" title={t("Tilbake ({keys})", { keys: displayKeys(keysFor("thread.back")) })} aria-label={t("Forrige tråd")} disabled={!actions.canGoBack()} onClick={actions.back}><IconBack /></button>
+          <button type="button" class="icon-button thread-history" title={t("Frem ({keys})", { keys: displayKeys(keysFor("thread.forward")) })} data-action="thread-forward" aria-label={t("Neste tråd")} disabled={!actions.canGoForward()} onClick={actions.forward}><IconForward /></button>
         </div>
         {/* v1.4.0: while the sidebar is open in a wide window, its search, notifications and ⋯ stand
             here, at the right of this column, above the sidebar (Sidebar.tsx renders them in). */}
         <div class="topbar-sidebar-tools" ref={setSidebarToolsSlot} />
-        <Show when={!sidebarOpen()}><StartCrumb /></Show>
+        <Show when={!sidebarOpen() && !narrow()}><StartCrumb /></Show>
       </div>
       <div class="topbar-mid">
         {/* With the sidebar open the left column is only as wide as the sidebar, so the crumb stands
             where the main area starts instead, with room for the project's whole name. */}
-        <Show when={sidebarOpen()}><StartCrumb /></Show>
-        <Show when={!isAcpWorkspace() && !topbarMinimal()}><ModeSwitch class="topbar-mode" /></Show>
+        <Show when={sidebarOpen() || narrow()}><StartCrumb /></Show>
+        <ModeSwitch class="topbar-mode" />
         <Show when={skillsOpen()}><span class="topbar-title-button" data-testid="topbar-workspace-title">{t("Skills")}</span></Show>
         <ThreadCrumb />
         <ThreadTitle />
@@ -486,41 +499,42 @@ export function TopBar() {
       </div>
       <Show when={!topbarMinimal()} fallback={<MinimalRight />}>
       <div class="topbar-right">
-        <button type="button" class="icon-button" title={t("Tema og mods")} aria-label={t("Tema og mods")} data-testid="ui-mods-button" onClick={()=>setModsOpen(true)}><IconPalette size={16}/></button>
-        {/* v1.4.1: the project is named once, at the left (StartCrumb or ThreadCrumb), not here too. */}
-        <Show when={mode() === "code" && project()}>
-          <Show when={!away() && project()?.id} keyed>{(id) => <ProjectScriptRunner projectId={id} />}</Show>
-          <Show when={!isAcpWorkspace() && running() > 0}>
-            <button type="button" class="top-chip danger" data-testid="stop-all" title={t("Stopper alle tråder i prosjektet")} aria-label={t("Stopp alt ({count})", { count: running() })} onClick={() => stopAll(project()!.id).catch(report)}>
-              <IconStop size={12} /><span class="hide-small">{t("Stopp alt")}</span><span class="count">{running()}</span>
-            </button>
-          </Show>
-          <Show when={!isAcpWorkspace()}><Show
-            when={!playing()}
-            fallback={
-              <button
-                type="button"
-                class="top-chip playtest-chip"
-                data-state={playtest()?.status}
-                title={playtest()?.status === "starting" ? t("Playtest starter. Trykk for å stoppe.") : playtest()?.url ? t("Playtest kjører på {url}. Trykk for å stoppe.", { url: playtest()!.url! }) : t("Playtest kjører. Trykk for å stoppe.")}
-                aria-label={t("Stopp playtest")}
-                onClick={() => stopPlaytest(project()!.id)}
-              >
-                <span class="playtest-dot" aria-hidden="true" /><span class="playtest-label">{t("Playtest")}</span><span class="playtest-stop" aria-hidden="true"><IconStop size={11} />{t("Stopp")}</span>
+        <div class="topbar-wide-tools">
+          <button type="button" class="icon-button" title={t("Tema og mods")} aria-label={t("Tema og mods")} data-testid="ui-mods-button" onClick={()=>setModsOpen(true)}><IconPalette size={16}/></button>
+          {/* v1.4.1: the project is named once, at the left (StartCrumb or ThreadCrumb), not here too. */}
+          <Show when={mode() === "code" && project()}>
+            <Show when={!away() && project()?.id} keyed>{(id) => <ProjectScriptRunner projectId={id} />}</Show>
+            <Show when={running() > 0}>
+              <button type="button" class="top-chip danger" data-testid="stop-all" title={t("Stopper alle tråder i prosjektet")} aria-label={t("Stopp alt ({count})", { count: running() })} onClick={() => stopAll(project()!.id).catch(report)}>
+                <IconStop size={12} /><span class="hide-small">{t("Stopp alt")}</span><span class="count">{running()}</span>
               </button>
-            }
-          >
-            <button type="button" class="icon-button" title={t("Playtest: start prosjektet og åpne det i Nettleser-panelet")} aria-label={t("Playtest")} onClick={() => startPlaytest(project()!.id)}><IconPlay /></button>
-          </Show></Show>
-        </Show>
-        <Show when={mode() === "code" && !away() && pinnedSummary()}><PinnedSummary thread={focusedThread()} /></Show>
-        <PaneButtons />
-        <span class="topbar-divider" aria-hidden="true" />
-        {/* v1.2.0: Tråddetaljer, a small card under its button (Kode). It does not open the panel. */}
-        <Show when={!acpPageOpen()}>
+            </Show>
+            <Show
+              when={!playing()}
+              fallback={
+                <button
+                  type="button"
+                  class="top-chip playtest-chip"
+                  data-state={playtest()?.status}
+                  title={playtest()?.status === "starting" ? t("Playtest starter. Trykk for å stoppe.") : playtest()?.url ? t("Playtest kjører på {url}. Trykk for å stoppe.", { url: playtest()!.url! }) : t("Playtest kjører. Trykk for å stoppe.")}
+                  aria-label={t("Stopp playtest")}
+                  onClick={() => stopPlaytest(project()!.id)}
+                >
+                  <span class="playtest-dot" aria-hidden="true" /><span class="playtest-label">{t("Playtest")}</span><span class="playtest-stop" aria-hidden="true"><IconStop size={11} />{t("Stopp")}</span>
+                </button>
+              }
+            >
+              <button type="button" class="icon-button" title={t("Playtest: start prosjektet og åpne det i Nettleser-panelet")} aria-label={t("Playtest")} onClick={() => startPlaytest(project()!.id)}><IconPlay /></button>
+            </Show>
+          </Show>
+          <Show when={mode() === "code" && !away() && pinnedSummary()}><PinnedSummary thread={focusedThread()} /></Show>
+          <PaneButtons />
+          <span class="topbar-divider" aria-hidden="true" />
+          {/* v1.2.0: Tråddetaljer, a small card under its button (Kode). It does not open the panel. */}
           <ThreadDetailsButton />
           <TerminalDrawerButton />
-        </Show>
+        </div>
+        <CodeWorkspaceToggle />
         <PanelButtons />
         {/* The window controls of the Electron version (minimise, maximise, close), right of the panel
             buttons. Empty and without width in a browser (WindowControls.tsx). */}
@@ -537,15 +551,14 @@ function MinimalRight() {
   const code = () => mode() === "code" && !studioOpen();
   return (
     <div class="topbar-right topbar-right-minimal" data-testid="topbar-minimal">
-      <Show when={code() && !away() && currentProject()?.id} keyed>{(id) => <ProjectScriptRunner projectId={id} />}</Show>
-      <Show when={topbarPanes()}>
+      <Show when={!narrow() && code() && !away() && currentProject()?.id} keyed>{(id) => <ProjectScriptRunner projectId={id} />}</Show>
+      <Show when={!narrow() && topbarPanes()}>
         <PaneButtons />
         <span class="topbar-divider" aria-hidden="true" />
       </Show>
-      <Show when={!acpPageOpen()}>
-        <ThreadDetailsButton />
-        <TerminalDrawerButton />
-      </Show>
+      <Show when={!narrow()}><ThreadDetailsButton /><TerminalDrawerButton /></Show>
+      <CodeWorkspaceToggle />
+      <Show when={narrow()}><MoreMenu /></Show>
       <Show when={code()}><PanelToggle /></Show>
       <WindowControls />
     </div>
@@ -560,11 +573,6 @@ function ThreadCrumb() {
   const project = () => (thread()?.projectId ? app.projects[thread()!.projectId!] : undefined);
   const chatProject = () => (thread()?.chatProjectId ? app.chatProjects[thread()!.chatProjectId!] : undefined);
   const code = () => thread()?.mode === "code";
-  const acp = () => {
-    const current = thread();
-    return current && threadWorkspaceKind(current) === "acp" ? current : undefined;
-  };
-  const driver = createMemo(() => driverFor(acp()?.engineId));
   const info = createMemo(() => modelProvider(thread()?.modelId));
   return (
     <Show when={named()}>
@@ -584,15 +592,9 @@ function ThreadCrumb() {
           </Show>
         </Show>
         <span class="crumb-slash" aria-hidden="true">/</span>
-        <Show when={acp()} fallback={
-          <span class="topbar-acp-agent topbar-api-provider" title={`${info().label} · ${modelName(thread()?.modelId)}`}>
-            <ProviderGlyph family={info().family} size={14} />
-          </span>
-        }>{(current) => (
-          <span class="topbar-acp-agent" title={driver()?.name ?? current().engineId}>
-            <AgentIcon driver={driver()} engineId={current().engineId} size={14} />
-          </span>
-        )}</Show>
+        <span class="topbar-api-provider" title={`${info().label} · ${modelName(thread()?.modelId)}`}>
+          <ProviderGlyph family={info().family} size={14} />
+        </span>
       </span>
     </Show>
   );
@@ -608,13 +610,13 @@ function StartCrumb() {
   const project = () => (mode() === "code" ? currentProject() : undefined);
   const picker = useProjectPicker(paneKey, "topbar");
   let trigger: HTMLButtonElement | undefined;
-  createEffect(() => { if (!show() || narrow()) picker.close(); });
+  createEffect(() => { if (!show()) picker.close(); });
   return (
     <Show when={show()}>
       <nav class="topbar-crumb" aria-label={t("Hvor du er")} data-testid="topbar-crumb">
         <span class="crumb-mode">
           <Show when={mode() === "code"} fallback={<><IconChat size={14} />{t("Chat")}</>}>
-            <Show when={studioOpen()} fallback={<><IconCode size={14} />{isAcpWorkspace() ? t("ACP & Pi") : t("Kode")}</>}><IconStudio size={14} />{t("Kode Studio")}</Show>
+            <IconCode size={14} />{t("Kode")}
           </Show>
         </span>
         <Show when={mode() === "code"}>

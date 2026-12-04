@@ -18,9 +18,7 @@ import { ProviderIcon, providerBrand } from "../ProviderIcon";
 import { Choice, Group, Page, Row, Segmented, Toggle, save } from "./parts";
 import { Select } from "../Select";
 import { LocalModelAdvisor } from "./local-model-advisor";
-import { AcpFallbackPicker } from "./project-parts";
 import { splitDirectPresets } from "../../state/provider-tiers";
-import { drivers } from "../../state/workspace-kind";
 import "../../styles/provider-disclosure.css";
 
 import { lookupMessage, plural, t } from "../../lib/i18n";
@@ -378,11 +376,6 @@ function ModelDefaults(props: { active?: boolean }) {
       <Group title={t("Standard")}>
         <DefaultModelRow active={props.active} />
         <FallbackModelRow active={props.active} />
-        <Show when={drivers().length > 0}>
-          <Row label={t("Reserveagent (ACP)")} text={t("Brukes automatisk én gang hvis en ACP-agent treffer bruksgrense, tidsavbrudd eller krasjer før svaret har startet.")}>
-            <AcpFallbackPicker engineId={app.settings.fallbackAcpEngineId ?? null} onEngine={(fallbackAcpEngineId) => save({ fallbackAcpEngineId })} testid="global-acp-fallback" />
-          </Row>
-        </Show>
       </Group>
       <Group title={t("Agenten")}>
         <Toggle label={t("Komprimering")} text={t("Når dette er på, kortes gamle verktøyresultater og bilder ned ved 80 % av kontekstvinduet, og eldre samtale oppsummeres ved behov. Av beholder historikken til leverandørens kontekstgrense; bruk /compact ved behov. Gjelder nye turer.")}
@@ -844,11 +837,7 @@ export function Providers(props: { active?: boolean; welcome?: boolean } = {}) {
       <div hidden={!!connecting()}>
         <Show when={!props.welcome} fallback={welcomeBody()}>
         <Page title={t("Modeller og leverandører")} intro={t("Velg standardmodell, administrer modellene dine og koble til leverandører på samme sted. Demo-modellen er alltid tilgjengelig uten nettverk.")}>
-          <KeyringNote />
-          <DictationSettings />
-          <Row label={t("Nøkkellagring")} text={app.keyring?.legacy ? t("En nøkkelfil fra en eldre versjon finnes fortsatt. Se statusmeldingen under for flytting til nøkkelringen.") : app.keyring?.store === "keyring" && !app.keyring.legacy ? t("Nøklene oppbevares i operativsystemets nøkkelring. Appen lagrer ingen egen klartekstkopi.") : app.keyring?.store === "session" ? t("Nye nøkler beholdes bare i minnet til appen avsluttes. Se statusmeldingen for nøkkelringen.") : t("Kontrollerer nøkkelring og eventuell eldre nøkkellagring.")}><span data-testid="key-storage-status">{app.keyring?.legacy ? t("Eldre nøkkelfil finnes") : app.keyring?.store === "keyring" && !app.keyring.legacy ? t("Systemnøkkelring") : app.keyring?.store === "session" ? t("Kun denne økten") : t("Venter på nøkkelringen")}</span></Row>
-          <p class="provider-key-note">{t("Nye nøkler lagres ikke i en klartekstfil av appen, og sendes aldri tilbake til grensesnittet.")}</p>
-          <ModelDefaults active={props.active !== false && !connecting()} />
+          {catalog()}
           <div class="settings-group provider-cards">
             <div class="settings-group-head"><h2>{t("Tilkoblede leverandører")}</h2><button type="button" class="btn btn-small" disabled={presets.loading || !!catalogError()} onClick={() => catalogSearch?.focus()}><IconPlus size={14} /> {t("Koble til leverandør")}</button></div>
             <For each={app.providers.map((p) => p.id)}>{(id) => {
@@ -856,7 +845,11 @@ export function Providers(props: { active?: boolean; welcome?: boolean } = {}) {
               return <ProviderCard provider={provider()} preset={presetFor(provider())} />;
             }}</For>
           </div>
-          {catalog()}
+          <ModelDefaults active={props.active !== false && !connecting()} />
+          <DictationSettings />
+          <KeyringNote />
+          <Row label={t("Nøkkellagring")} text={app.keyring?.legacy ? t("En nøkkelfil fra en eldre versjon finnes fortsatt. Se statusmeldingen under for flytting til nøkkelringen.") : app.keyring?.store === "keyring" && !app.keyring.legacy ? t("Nøklene oppbevares i operativsystemets nøkkelring. Appen lagrer ingen egen klartekstkopi.") : app.keyring?.store === "session" ? t("Nye nøkler beholdes bare i minnet til appen avsluttes. Se statusmeldingen for nøkkelringen.") : t("Kontrollerer nøkkelring og eventuell eldre nøkkellagring.")}><span data-testid="key-storage-status">{app.keyring?.legacy ? t("Eldre nøkkelfil finnes") : app.keyring?.store === "keyring" && !app.keyring.legacy ? t("Systemnøkkelring") : app.keyring?.store === "session" ? t("Kun denne økten") : t("Venter på nøkkelringen")}</span></Row>
+          <p class="provider-key-note">{t("Nye nøkler lagres ikke i en klartekstfil av appen, og sendes aldri tilbake til grensesnittet.")}</p>
         </Page>
         </Show>
       </div>

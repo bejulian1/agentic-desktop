@@ -12,7 +12,6 @@ import { app, deleteThread, effectiveProjectOrder, report, setApp, setProjectSor
 import { restoreMany } from "../../state/archive";
 import { playChime, prepareSound } from "../../lib/sound";
 import { allowNotifications } from "../../state/look";
-import { isAcpWorkspace, saveWorkspaceSettings } from "../../state/workspace-kind";
 import { openWelcome } from "../../state/welcome";
 import { confirmDialog } from "../dialogs";
 import { IconPlay } from "../icons";
@@ -46,25 +45,6 @@ export function LanguageRow() {
   );
 }
 
-export function StartScreenPreference() {
-  const [saving, setSaving] = createSignal(false);
-  const change = async (input: HTMLInputElement) => {
-    setSaving(true);
-    try {
-      await saveWorkspaceSettings({ showStartScreenOnLaunch: input.checked });
-    } catch (error) {
-      input.checked = app.settings.showStartScreenOnLaunch ?? false;
-      report(error);
-    } finally {
-      setSaving(false);
-    }
-  };
-  return <Row as="label" label={t("Vis startskjerm ved oppstart")}>
-    <input type="checkbox" role="switch" class="switch" aria-label={t("Vis startskjerm ved oppstart")}
-      checked={app.settings.showStartScreenOnLaunch ?? false} disabled={saving()} onChange={(event) => void change(event.currentTarget)} />
-  </Row>;
-}
-
 export function General() {
   const soundLevel = () => app.settings.soundChime ?? (threadNotificationsOf(app.settings) === "sound" ? "clear" : "off");
   const notifyChoice = async (value: ThreadNotifications) => {
@@ -87,7 +67,6 @@ export function General() {
       <UpdatesSection />
       <PermissionDefaults />
       <Group title={t("Oppstart")}>
-        <StartScreenPreference />
         <Row label={t("Åpne appen i")} text={t("Velg Chat, Kode eller sist brukte modus. Samtalene dine beholdes i sidefanen.")}>
           <Choice<StartMode>
             label={t("Åpne appen i")}
@@ -354,7 +333,7 @@ export function Appearance() {
           onChange={(v) => save({ reduceMotion: v })}
         />
       </Group>
-      <Show when={!isAcpWorkspace()}><Group title={t("Kodevisning")}><Row label={t("Tilpass kodeutseendet")} text={t("Lyst og mørkt kodetema, skrift, linjebryting og standard samtalevisning finnes under Kode.")}><button type="button" class="btn btn-small" onClick={() => setSettingsOpen("code")}>{t("Åpne Kode-innstillinger")}</button></Row></Group></Show>
+      <Group title={t("Kodevisning")}><Row label={t("Tilpass kodeutseendet")} text={t("Lyst og mørkt kodetema, skrift, linjebryting og standard samtalevisning finnes under Kode.")}><button type="button" class="btn btn-small" onClick={() => setSettingsOpen("code")}>{t("Åpne Kode-innstillinger")}</button></Row></Group>
     </Page>
   );
 }
@@ -368,14 +347,14 @@ function WorkspaceLook() {
     : t("Full viser alle knapper og moduser som før. Enkel (Kode-fokus) gir en rolig topplinje, sidefane og meldingsfelt, og bytter til Kode.");
   return (
     <Group title={t("Arbeidsflate")}>
-      <Show when={!isAcpWorkspace()}><Row label={t("Arbeidsflate")} text={presetText()}>
+      <Row label={t("Arbeidsflate")} text={presetText()}>
         <Segmented<"full" | "simple" | "custom">
           label={t("Arbeidsflate")}
           value={preset()}
           options={[{ value: "full", label: t("Full") }, { value: "simple", label: t("Enkel (Kode-fokus)") }]}
           onChange={(v) => { if (v !== "custom") applyWorkspacePreset(v).catch(report); }}
         />
-      </Row></Show>
+      </Row>
       <Row label={t("Topplinje")} text={t("Full: alle knappene øverst. Enkel (T3-stil): bare Prosjekt / Tråd til venstre, og Tråddetaljer, terminalen og sidepanelet til høyre.")}>
         <Segmented<"full" | "minimal">
           label={t("Topplinje")}

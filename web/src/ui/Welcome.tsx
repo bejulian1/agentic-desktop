@@ -10,8 +10,6 @@ import { LanguageRow } from "./settings/general";
 import { Group, Row } from "./settings/parts";
 import { Providers } from "./settings/providers";
 import { WindowControls } from "./WindowControls";
-import { WorkspaceStartScreen } from "./WorkspaceStartScreen";
-import { switchingWorkspace } from "../state/workspace-kind";
 import "../styles/welcome.css";
 
 const date = localizedFormat((locale) => new Intl.DateTimeFormat(locale, { dateStyle: "medium" }));
@@ -67,27 +65,7 @@ function ImportProject(props: {
   );
 }
 
-export function WorkspaceWelcome() {
-  let heading!: HTMLHeadingElement;
-  const title = createUniqueId();
-  onMount(() => heading.focus({ preventScroll: true }));
-  return (
-    <main class="welcome-window workspace-welcome" aria-labelledby={title} onKeyDown={(event) => {
-      if (event.key === "Escape" && !switchingWorkspace()) closeWelcome();
-    }}>
-      <div class="welcome-window-chrome"><WindowControls /></div>
-      <div class="welcome-content">
-        <header class="welcome-header">
-          <div class="welcome-mark"><IconMark size={25} /></div>
-          <h1 ref={heading} tabIndex={-1} id={title}>{t("Velg arbeidsflate")}</h1>
-        </header>
-        <WorkspaceStartScreen dismiss={closeWelcome} />
-      </div>
-    </main>
-  );
-}
-
-export default function Welcome(props: { importOnly: boolean; onboarding?: boolean }) {
+export default function Welcome(props: { importOnly: boolean }) {
   const [scan, setScan] = createSignal<HistoryScan>();
   const [selected, setSelected] = createSignal(new Set<string>());
   const [review, setReview] = createSignal(false);
@@ -204,7 +182,6 @@ export default function Welcome(props: { importOnly: boolean; onboarding?: boole
         </header>
         <Show when={!props.importOnly}>
           <Group><LanguageRow /></Group>
-          <Show when={props.onboarding}><WorkspaceStartScreen disabled={!!busy()} /></Show>
           <section aria-label={t("Modeller og leverandører")}>
             <h2>{t("Modeller og leverandører")}</h2>
             <Suspense><Providers welcome /></Suspense>

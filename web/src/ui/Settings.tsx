@@ -36,9 +36,8 @@ import { StoragePage } from "./settings/storage";
 import { GitHubSettings } from "./GitHubSettings";
 import { permissionScope, permissionTitle } from "./permission-copy";
 import { ApplyPermissionToProjects, SavedAllowRules } from "./settings/permission-rules";
-import { AcpSettings } from "./AcpSettings";
-import { isAcpWorkspace, threadInWorkspace } from "../state/workspace-kind";
 import { welcomeView } from "../state/welcome";
+import { isDirectThread } from "../state/workspace-kind";
 import "../styles/settings-polish.css";
 
 const PERMISSIONS = (): Array<{ id: PermissionMode; label: string; text: string; icon: Icon }> => [
@@ -147,7 +146,7 @@ function Archived() {
     const wanted = scope ? `${scope.kind === "project" ? "p" : "c"}:${scope.id}` : null;
     const out = new Map<string, Thread[]>();
     for (const thread of threads() ?? []) {
-      if (!threadInWorkspace(thread)) continue;
+      if (!isDirectThread(thread)) continue;
       const key = keyOf(thread);
       if (wanted && key !== wanted) continue;
       out.set(key, [...(out.get(key) ?? []), thread]);
@@ -321,12 +320,6 @@ function SearchResults(props: { query: string; open: (page: string, label: strin
 }
 
 export default function Settings() {
-  return <Show when={isAcpWorkspace()} fallback={<ApiSettings />}>
-    <AcpSettings archived={() => <Archived />} />
-  </Show>;
-}
-
-function ApiSettings() {
   let page!: HTMLDivElement;
   let body!: HTMLDivElement;
   const [query, setQuery] = createSignal("");

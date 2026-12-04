@@ -7,7 +7,7 @@ import { app, setSettingsOpen } from "../state/app";
 import { aggregateProviderShares, apiProviderColor, type ApiProviderShare } from "../state/api-profile-usage.ts";
 import { runsFinished } from "../state/home";
 import { closeProfile } from "../state/nav";
-import { restorePageFocus } from "./acp-page-focus";
+import { restorePageFocus } from "./restore-page-focus";
 import { IconBack } from "./icons";
 import { providerFamily, ProviderGlyph, providerLabel } from "./ProviderGlyph";
 import { providerBrand } from "./ProviderIcon";

@@ -979,7 +979,7 @@ function StudioFilesRoot(props: StudioFilesProps & { rootPath: string }) {
         </div>
         <footer class="studio-editor-status">
           <span aria-live="polite">
-            {savedNote() || (current() ? dirty(current()!) ? t("Ulagret utkast") : t("Lagret på disk") : t("Kode Studio"))}
+            {savedNote() || (current() ? dirty(current()!) ? t("Ulagret utkast") : t("Lagret på disk") : "")}
           </span>
           <span>
             {current() ? t("Linje {line}, kolonne {column} · {eol} · UTF-8", { line: cursor().line, column: cursor().column, eol: current()!.file.eol.toUpperCase() }) : t("Velg en prosjektfil")}

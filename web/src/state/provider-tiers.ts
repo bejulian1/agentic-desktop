@@ -1,4 +1,4 @@
-import { PRIMARY_ACP_DRIVER_IDS, type DriverListing, type ProviderPreset } from "../../../shared/protocol.ts";
+import { type ProviderPreset } from "../../../shared/protocol.ts";
 
 export function splitDirectPresets(presets: readonly ProviderPreset[], promotedIds: ReadonlySet<string>) {
   const primary: ProviderPreset[] = [];
@@ -16,23 +16,4 @@ export function splitDirectPresets(presets: readonly ProviderPreset[], promotedI
     else extra.push(preset);
   }
   return { primary: [...primary, ...promoted], extra, custom };
-}
-
-const primaryAcpIds = new Set<string>(PRIMARY_ACP_DRIVER_IDS);
-
-export function splitAcpDrivers(drivers: readonly DriverListing[], promotedIds: ReadonlySet<string>) {
-  const primary: DriverListing[] = [];
-  const extra: DriverListing[] = [];
-  const seen = new Set<string>();
-
-  for (const driver of drivers) {
-    if (seen.has(driver.id)) continue;
-    seen.add(driver.id);
-    const availability = driver.availability;
-    const setup = driver.setup ?? availability?.setup;
-    if (primaryAcpIds.has(driver.id) || promotedIds.has(driver.id) || availability?.installed
-      || availability?.authState === "ready" || setup?.cli.ok) primary.push(driver);
-    else extra.push(driver);
-  }
-  return { primary, extra };
 }

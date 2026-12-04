@@ -1,6 +1,5 @@
-import { isAcpWorkspace } from "./workspace-kind";
 import { t } from "../lib/i18n";
-import { studioOpen, setStudioOpen, studioAgentOpen, setStudioAgentOpen } from "./studio";
+import { studioOpen, studioAgentOpen, setStudioAgentOpen } from "./studio";
 // What the menu bar, the shortcuts and the commands do. One place, so they cannot drift apart.
 import type { Thread } from "../../../shared/protocol";
 import { post } from "../lib/api";
@@ -32,10 +31,6 @@ export function focusedThread(): Thread | undefined {
   return id ? app.threads[id] : undefined;
 }
 
-export function dispatchComposerCommand(command: "open-model" | "toggle-plan"): void {
-  window.dispatchEvent(new CustomEvent("ad:composer-command", { detail: command }));
-}
-
 function openAdjacentThread(direction: 1 | -1): void {
   const next = cycleThread(Object.values(app.threads), focusedThreadId(), direction);
   if (next) void openThread(next);
@@ -46,14 +41,14 @@ const codeProject = () => (mode() === "code" ? currentProject()?.id ?? null : nu
 export const actions = {
   // In Kode without a project the new thread is on Denne datamaskinen, not in Chat.
   newThread: () => void newThreadIn(codeProject(), mode() === "code"),
-  newChat: () => { if (!isAcpWorkspace()) void newThreadIn(null); },
+  newChat: () => void newThreadIn(null),
   newPane: () => {
     if (mode() === "chat" && chatProjectPageId()) return;
     const key = scope();
     if (key) gridFor(key).addPane();
   },
   openFolder: () => setFolderPickerOpen(true),
-  settings: (section = isAcpWorkspace() ? "drivers" : "general") => setSettingsOpen(section),
+  settings: (section = "general") => setSettingsOpen(section),
   searchThreads: () => {
     if (!sidebarOpen()) setSidebarOpen(true);
     setSearchOpen(true);
@@ -72,12 +67,7 @@ export const actions = {
   },
   toggleSummary: () => setPinnedSummary(!pinnedSummary()),
   toggleTerminalDrawer,
-  toggleMode: () => {
-    if (isAcpWorkspace()) return;
-    if (mode() === "chat") { setStudioOpen(false); setMode("code"); }
-    else if (!studioOpen()) { setMode("code"); setStudioOpen(true); }
-    else { setStudioOpen(false); setMode("chat"); }
-  },
+  toggleMode: () => setMode(mode() === "chat" ? "code" : "chat"),
   showTab: (tab: PanelTab) => {
     if (mode() !== "code") return toast(t("Sidepanelet med verktøy finnes i Kode."), "info");
     showPanel(tab);
@@ -85,7 +75,7 @@ export const actions = {
   theme: (theme: "light" | "dark" | "system") => saveSettings({ theme }).catch(report),
   shortcuts: () => setInfoDialog("shortcuts"),
   commands: () => setInfoDialog("commands"),
-  skills: () => { if (!isAcpWorkspace()) openSkills(); },
+  skills: openSkills,
   scheduled: () => setInfoDialog("scheduled"),
   about: () => setSettingsOpen("about"),
   rename: async () => {
@@ -162,7 +152,6 @@ const HANDLERS: Record<string, () => unknown> = {
     toggleThreadDetails();
   },
   "view.mode": actions.toggleMode,
-  "agent.model": () => dispatchComposerCommand("open-model"),
   "help.shortcuts": actions.shortcuts,
   "palette.open": () => openPalette(),
   "thread.rename": () => actions.rename(),

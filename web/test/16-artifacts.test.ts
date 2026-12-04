@@ -197,8 +197,8 @@ flow("Artifacts-rommet: ny, gi nytt navn, dupliser, last ned, slett, Nettleser-p
   await page.locator('.pinned-projects .group[data-project="Demo"]').waitFor();
   assert.equal(await page.locator('.group[data-project="Demo"]').count(), 1, "ikke vist to ganger");
   const order = await page.locator(".sidebar .artifacts-row, .sidebar .section-label").evaluateAll((els) => els.map((el) => el.textContent?.trim()));
-  // Festet right under the navigation, then Chatter in Kode (round 9, SPEC 21.2; round 11, SPEC 24.4).
-  assert.deepEqual(order.slice(0, 3), ["Artifacts0", "Festet", "Chatter"]);
+  // Festet right under the navigation, then Tråder in Kode (round 9, SPEC 21.2; round 11, SPEC 24.4).
+  assert.deepEqual(order.slice(0, 3), ["Artifacts0", "Festet", "Tråder"]);
   assert.equal((await h.api("GET", "/api/bootstrap")).projects.find((p: any) => p.name === "Demo").pinned, true);
 
   // A new artifact by hand.
