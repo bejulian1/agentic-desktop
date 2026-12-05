@@ -25,7 +25,7 @@ export const SHORTCUTS: ShortcutDef[] = [
   { id: "view.panel", get label() { return t("Vis eller skjul panelet"); }, group: "Visning", keys: "Mod+Shift+B" },
   { id: "view.terminalDrawer", get label() { return t("Vis eller skjul terminalfeltet"); }, group: "Visning", keys: "Mod+J" },
   { id: "view.summary", get label() { return t("Festet sammendrag"); }, group: "Visning", keys: "Mod+Shift+S" },
-  { id: "view.details", get label() { return t("Vis eller skjul tråddetaljer"); }, group: "Visning", keys: "Mod+Shift+D" },
+  { id: "view.details", get label() { return t("Trådoversikt"); }, group: "Visning", keys: "Mod+Shift+D" },
   { id: "view.mode", get label() { return t("Bytt mellom Chat og Kode"); }, group: "Visning", keys: "Mod+Shift+M" },
   { id: "help.shortcuts", get label() { return t("Hurtigtaster"); }, group: "Vindu", keys: "Mod+/" },
   // v0.5: the command palette, and the thread menu on the focused thread.

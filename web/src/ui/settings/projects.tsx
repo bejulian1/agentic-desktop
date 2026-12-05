@@ -161,7 +161,7 @@ function LocalSections() {
       <Group title={t("Handlinger")}>
         <ActionsCard
           actions={app.settings.localActions ?? []}
-          text={t("Kommandoer som kjøres i hjemmemappen på Denne datamaskinen, med valgfri hurtigtast. Finnes også i Tråddetaljer.")}
+          text={t("Kommandoer som kjøres i hjemmemappen på Denne datamaskinen, med valgfri hurtigtast. Finnes også i Trådoversikt.")}
           worktrees={false}
           openNew={actionsEditorRequest() === LOCAL_SCOPE}
           onOpened={() => takeActionsEditorRequest(LOCAL_SCOPE)}
@@ -387,7 +387,7 @@ function ProjectSections(props: { project: Project; onRemoved: () => void }) {
       <Group title={t("Handlinger")}>
         <ActionsCard
           actions={project().actions ?? []}
-          text={t("Kommandoer som kjøres i prosjektmappen eller et arbeidstre av den, med valgfri hurtigtast. Finnes også i Tråddetaljer.")}
+          text={t("Kommandoer som kjøres i prosjektmappen eller et arbeidstre av den, med valgfri hurtigtast. Finnes også i Trådoversikt.")}
           worktrees
           openNew={actionsEditorRequest() === props.project.id}
           onOpened={() => takeActionsEditorRequest(props.project.id)}

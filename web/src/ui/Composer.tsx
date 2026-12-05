@@ -17,7 +17,7 @@ import { createModelComparison, sendComparison } from "../state/compare-models";
 import { gridFor, MAX_PANES } from "../state/grid";
 import { createThreadFor, newChatIn, newThreadIn, openThread } from "../state/navigate";
 import { peekModel } from "../state/thread-model";
-import { pendingModelSelection, selectThreadModel } from "../state/thread-model-selection";
+import { draftPaneModels, setDraftPaneModel, pendingModelSelection, selectThreadModel } from "../state/thread-model-selection";
 import { showPanel } from "../state/panel";
 import { revertLastTurn, startPlaytest, stopPlaytest, openVscode } from "../state/project-actions";
 import { formatCost, formatTokens } from "../lib/format";
@@ -574,7 +574,9 @@ export function Composer(props: {
   const [attachView, setAttachView] = createSignal<"menu" | "folders">("menu");
   const [skill, setSkill] = createSignal<string | null>(null);
   const [hasText, setHasText] = createSignal(false);
-  const [draftModel, setDraftModel] = createSignal<string | null>(null);
+  const paneKey = props.paneKey;
+  const draftModel = () => draftPaneModels[paneKey] ?? null;
+  onCleanup(() => setDraftPaneModel(paneKey, undefined));
   const [modelOpen, setModelOpen] = createSignal(false);
   const [permissionOpen, setPermissionOpen] = createSignal(false);
   let modelButton!: HTMLButtonElement;
@@ -627,7 +629,7 @@ export function Composer(props: {
   const chooseSingleModel = (id: string) => {
     const current = props.threadId();
     if (current) selectThreadModel(current, id);
-    else setDraftModel(id);
+    else setDraftPaneModel(paneKey, id);
   };
   const comparison = createModelComparison(() => modelFor(modelId())?.id, chooseSingleModel);
   // Detached windows have no grid. The thread creation API cannot carry an agent thread's permission cap.
@@ -867,13 +869,27 @@ export function Composer(props: {
       { label: busyMode() === "queue" ? t("Slå av kø") : t("Slå på kø"), icon: IconSend, disabled: busySaving(), title: t("Gjelder nye meldinger i Chat og Kode og dine ventende meldinger i denne tråden"), run: () => setBusyMode(busyMode() === "queue" ? "steer" : "queue") },
     ];
   };
-  const insertTrigger = (char: string) => {
+  const mentionTip = () => props.projectId ? t("Referer til filer, mapper eller tråder") : t("Velg et prosjekt for å referere til filer med @");
+  const insertTrigger = (char: "/" | "$" | "@") => {
     setAttachOpen(false);
     textarea.focus();
-    const before = textarea.value.slice(0, textarea.selectionStart);
-    const text = char === "!" ? "!" : before && !/\s$/.test(before) ? ` ${char}` : char;
-    if (char === "!") textarea.setRangeText("!", 0, 0, "end");
-    else textarea.setRangeText(text, textarea.selectionStart, textarea.selectionEnd, "end");
+    if (char === "@" && !props.projectId) {
+      closeMenu();
+      return toast(mentionTip(), "info");
+    }
+
+    const value = textarea.value;
+    // Slash commands are parsed at the start. Preserve the draft as their argument.
+    const active = menu();
+    const token = active && active.kind !== "shell" ? active : undefined;
+    const prepend = (char === "/" && !!value.slice(0, token?.start ?? textarea.selectionStart).trim()) || value.startsWith("!");
+    const start = prepend ? 0 : token?.start ?? textarea.selectionStart;
+    const end = prepend ? 0 : token?.end ?? textarea.selectionEnd;
+    const prefix = start && !/\s/.test(value[start - 1]) ? " " : "";
+    const suffix = end < value.length && !/\s/.test(value[end]) ? " " : "";
+    textarea.setRangeText(prefix + char + suffix, start, end);
+    const caret = start + prefix.length + 1;
+    textarea.setSelectionRange(caret, caret);
     onInput();
   };
 
@@ -2272,6 +2288,20 @@ export function Composer(props: {
             void addTextFiles(files);
           }}
         />
+        <div class="composer-triggers" role="group" aria-label={t("Kommandoer, skills og vedlegg")}>
+          <For each={[
+            { kind: "command", symbol: "/" as const, label: () => t("Kommandoer"), tip: () => t("Åpne listen over /-kommandoer") },
+            { kind: "skill", symbol: "$" as const, label: () => t("Skills"), tip: () => t("Velg en skill for meldingen") },
+            { kind: "mention", symbol: "@" as const, label: () => t("Filer"), tip: mentionTip },
+          ]}>{item =>
+            <button type="button" class="composer-trigger" data-testid={`composer-trigger-${item.kind}`}
+              disabled={locked()} title={item.tip()} aria-haspopup={item.kind !== "mention" || props.projectId ? "listbox" : undefined}
+              aria-expanded={menu()?.kind === item.kind} aria-controls={menu()?.kind === item.kind ? menuId : undefined}
+              onPointerDown={e => e.preventDefault()} onClick={() => insertTrigger(item.symbol)}>
+              <span class="trigger-symbol" aria-hidden="true">{item.symbol}</span>{item.label()}
+            </button>
+          }</For>
+        </div>
         <ComposerFavorites
           chosen={comparing() ? comparison.ids() : [modelFor(modelId() ?? app.settings.defaultModelId)?.id ?? ""]}
           disabled={locked()}

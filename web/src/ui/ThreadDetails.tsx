@@ -1,32 +1,31 @@
-// The Tråddetaljer button in the top bar (Kode) and the card it opens below itself: three groups.
-// Prosjekt (where the thread works, VS Code, the project's settings), Git og endringer (the
-// branch, the Git workspace and what the thread changed), and Underagenter (the threads other
-// agents made from this one, listed in the card so the sidebar need not open).
-import { createEffect, createMemo, createSignal, For, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
+import { pullUrl } from "../../../shared/linked-pr";
 import type { Thread } from "../../../shared/protocol";
 import { plural, t } from "../lib/i18n";
 import { relativeTime } from "../lib/format";
-import { app, currentProject, LOCAL_SCOPE, mode, modelName, setSettingsOpen } from "../state/app";
+import { openLink } from "../lib/links";
+import { app, currentProject, LOCAL_SCOPE, mode, modelName, scope, setSettingsOpen } from "../state/app";
 import { actions, focusedThread } from "../state/actions";
 import { gitInfo, loadGitInfo } from "../state/home";
-import { openThread } from "../state/navigate";
-import { chatProjectPageId, diffStats, loadDiffStats, profileOpen } from "../state/nav";
+import { chatProjectFor, openThread } from "../state/navigate";
+import { diffStats, loadDiffStats } from "../state/nav";
 import { showPanel } from "../state/panel";
 import { actionsFor, openActionsEditor, openVscode, runProjectAction } from "../state/project-actions";
-import { room } from "../state/artifacts";
-import { skillsOpen } from "../state/skills-workspace";
-import { studioOpen } from "../state/studio";
+import { detectedGitHostFor } from "../state/git-host";
+import { draftPaneModels, pendingModelSelection } from "../state/thread-model-selection";
+import { gridFor } from "../state/grid";
 import { displayKeys, keysFor } from "../state/shortcuts";
 import { STATE_LABEL, threadState } from "../state/thread-status";
-import { setThreadDetailsOpen, threadDetailsOpen } from "../state/thread-details";
+import { setThreadDetailsOpen, threadDetailsAvailable, threadDetailsOpen } from "../state/thread-details";
+import { ChatProjectGlyph } from "./ChatProjectGlyph";
+import { GitHostIcon } from "./GitHostIcon";
+import { IconPullRequest } from "./GitHubShared";
+import { LinkedPrChip } from "./LinkedPrChip";
 import { openGitWorkspace } from "./dialog-state";
-import { IconBranch, IconChevron, IconDiff, IconFolder, IconInfo, IconMonitor, IconPlay, IconPlus, IconSettings, IconVsCode } from "./icons";
+import { IconAgent, IconBranch, IconChat, IconChevron, IconDiff, IconFolder, IconList, IconMonitor, IconPlay, IconPlus, IconSettings, IconVsCode } from "./icons";
 import { Popover } from "./Popover";
 import { ProjectGlyph } from "./ProjectGlyph";
 import { modelProvider, ProviderGlyph } from "./ProviderGlyph";
-
-const away = () => !!room() || profileOpen() || skillsOpen() || (mode() === "chat" && !!chatProjectPageId());
-const available = () => mode() === "code" && !away() && !studioOpen();
 
 function Row(props: { icon: JSX.Element; label: JSX.Element; hint?: JSX.Element; onClick: () => void; testid?: string; expanded?: boolean; title?: string }) {
   return (
@@ -38,9 +37,16 @@ function Row(props: { icon: JSX.Element; label: JSX.Element; hint?: JSX.Element;
   );
 }
 
-function Card(props: { close: () => void }) {
-  const project = () => currentProject();
-  const thread = () => focusedThread();
+const project = () => mode() === "code" ? currentProject() : undefined;
+
+function Card(props: { close: () => void; agents: Thread[] }) {
+  const chatProject = () => {
+    if (mode() !== "chat") return;
+    const current = focusedThread();
+    const id = current ? current.chatProjectId : chatProjectFor(gridFor("chat").focused());
+    return id ? app.chatProjects[id] : undefined;
+  };
+  const thread = focusedThread;
   const run = (fn: () => unknown) => {
     props.close();
     void fn();
@@ -49,7 +55,7 @@ function Card(props: { close: () => void }) {
     const p = project();
     if (p) loadGitInfo(p.id);
   });
-  loadDiffStats();
+  if (project()) loadDiffStats();
   const branch = () => (project() ? gitInfo(project()!.id) : undefined);
   // v1.3.0: the project's actions (or Denne datamaskinen's), run in a new terminal tab.
   const scopeId = () => project()?.id ?? LOCAL_SCOPE;
@@ -81,40 +87,52 @@ function Card(props: { close: () => void }) {
     </>
   );
   const stat = () => (thread() ? diffStats()[thread()!.id] : undefined);
-  // The threads made from this one, or else the project's other agent threads.
-  const own = createMemo(() => Object.values(app.threads).filter((x): x is Thread => !!x && !x.archived && !!thread() && x.parentThreadId === thread()!.id));
-  const projectAgents = createMemo(() => Object.values(app.threads).filter((x): x is Thread => !!x && !x.archived && x.origin === "agent" && !!project() && x.projectId === project()!.id && x.id !== thread()?.id));
-  const subagents = () => (own().length ? own() : projectAgents());
-  const subTitle = () => (own().length ? t("Underagenter") : t("Tidligere agenter"));
-  const [list, setList] = createSignal(false);
-  const sorted = createMemo(() => [...subagents()].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 8));
+  const modelId = () => {
+    const current = thread();
+    if (current) {
+      const pending = pendingModelSelection(current.id);
+      return pending ? pending.modelId : current.modelId;
+    }
+    return draftPaneModels[gridFor(scope()).focused()] ?? project()?.defaultModelId;
+  };
+  const provider = createMemo(() => modelProvider(modelId()));
+  const [expanded, setExpanded] = createSignal<boolean>();
+  const list = () => expanded() ?? (props.agents.length > 0);
+  const sorted = createMemo(() => props.agents.slice().sort((a, b) =>
+    Number(b.running) - Number(a.running) ||
+    Number(b.parentThreadId === thread()?.id) - Number(a.parentThreadId === thread()?.id) ||
+    b.updatedAt - a.updatedAt).slice(0, 8));
   return (
-    <div class="details-card" role="dialog" aria-label={t("Tråddetaljer")} data-testid="thread-details-card" onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); props.close(); } }}>
+    <div class="details-card" role="dialog" aria-label={t("Trådoversikt")} data-testid="thread-details-card" onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); props.close(); } }}>
+      <h2 class="details-heading">{t("Trådoversikt")}</h2>
       <div class="details-group" data-group="project">
         <div class="details-project">
-          <span class="details-project-glyph" aria-hidden="true"><Show when={project()} fallback={<IconMonitor size={16} />}>{(p) => <ProjectGlyph project={p()} size={16} />}</Show></span>
+          <span class="details-project-glyph" aria-hidden="true">
+            <Switch fallback={mode() === "chat" ? <IconChat size={16} /> : <IconMonitor size={16} />}>
+              <Match when={project()}>{p => <ProjectGlyph project={p()} size={16} />}</Match>
+              <Match when={chatProject()}>{p => <ChatProjectGlyph project={p()} size={16} />}</Match>
+            </Switch>
+          </span>
           <span class="details-project-text">
-            <strong>{project() ? project()!.name : t("Denne datamaskinen")}</strong>
+            <strong>{project()?.name ?? chatProject()?.name ?? (mode() === "chat" ? t("Chat uten prosjekt") : t("Denne datamaskinen"))}</strong>
             <Show when={project()}>{(p) => <bdo dir="ltr" class="details-path" title={p().path}>{p().path}</bdo>}</Show>
           </span>
           <Show when={project()}>
             <button type="button" class="icon-button" data-testid="details-open-files" title={t("Åpne Filer")} aria-label={t("Åpne Filer")} onClick={() => run(() => showPanel("files"))}><IconFolder size={14} /></button>
           </Show>
         </div>
-        <Show when={thread()}>
-          {(item) => {
-            const provider = () => modelProvider(item().modelId);
-            return (
-              <div class="details-model" data-testid="details-model" title={provider().label}>
-                <span class="details-row-icon"><ProviderGlyph family={provider().family} provider={provider().provider} size={15} /></span>
-                <span class="details-model-name">{modelName(item().modelId)}</span>
-              </div>
-            );
-          }}
-        </Show>
+        <Show when={detectedGitHostFor(project()?.id)}>{host =>
+          <Row icon={<GitHostIcon host={host().icon} size={15} label={host().hostName} />}
+            label={host().repo} hint={host().hostName} title={host().remoteWebUrl}
+            testid="details-repo" onClick={() => run(() => openLink(host().remoteWebUrl))} />
+        }</Show>
+        <div class="details-model" data-testid="details-model" title={provider().label}>
+          <span class="details-row-icon"><ProviderGlyph family={provider().family} provider={provider().provider} size={15} /></span>
+          <span class="details-model-name">{modelName(modelId())}</span>
+        </div>
         <Show
           when={project()}
-          fallback={<><Row icon={<IconFolder size={15} />} label={t("Åpne mappe…")} onClick={() => run(actions.openFolder)} />{scriptRows()}</>}
+          fallback={<><Row icon={<IconFolder size={15} />} label={t("Åpne mappe…")} onClick={() => run(actions.openFolder)} /><Show when={mode() === "code"}>{scriptRows()}</Show></>}
         >
           {(p) => (
             <>
@@ -125,11 +143,11 @@ function Card(props: { close: () => void }) {
           )}
         </Show>
       </div>
-      <Show when={project()}>
-        {(p) => (
-          <div class="details-group" data-group="git">
-            <Show when={branch()?.branch}>
-              {(name) => <Row icon={<IconBranch size={15} />} label={<span class="details-branch">{name()}</span>} hint={branch()?.detached ? t("frakoblet HEAD") : undefined} title={t("Gren: {name}", { name: name() })} testid="details-branch" onClick={() => run(() => openGitWorkspace(p().id))} />}
+      <Show when={project() || thread()?.linkedPr}>
+        <div class="details-group" data-group="git">
+          <Show when={project()}>{p => <>
+            <Show when={thread()?.worktreeBranch ?? branch()?.branch}>
+              {(name) => <Row icon={<IconBranch size={15} />} label={<span class="details-branch">{name()}</span>} hint={thread()?.worktreePath ? t("Arbeidstre") : branch()?.detached ? t("frakoblet HEAD") : undefined} title={thread()?.worktreePath ?? t("Gren: {name}", { name: name() })} testid="details-branch" onClick={() => run(() => openGitWorkspace(p().id))} />}
             </Show>
             <Row icon={<IconBranch size={15} />} label={t("Git-arbeidsområde")} title={t("Grener og arbeidstrær for prosjektet")} testid="details-git" onClick={() => run(() => openGitWorkspace(p().id, true))} />
             <Row
@@ -139,25 +157,31 @@ function Card(props: { close: () => void }) {
               hint={stat() && (stat()!.additions || stat()!.deletions) ? <span class="details-counts"><span class="diff-add">+{stat()!.additions}</span> <span class="diff-del">−{stat()!.deletions}</span></span> : undefined}
               onClick={() => run(() => showPanel("changes"))}
             />
-          </div>
-        )}
+            <Row icon={<IconPullRequest size={15} />} label={t("Pull requests")} testid="details-pulls"
+              onClick={() => run(() => showPanel("github"))} />
+          </>}</Show>
+          <Show when={thread()?.linkedPr}>{pr =>
+            <Row icon={<IconPullRequest size={15} />} label={t("Tilknyttede pull requests")} hint={<LinkedPrChip pr={pr()} />}
+              testid="details-linked-pr" onClick={() => run(() => mode() === "code" ? showPanel("linked-prs") : openLink(pullUrl(pr(), app.settings.customGitHosts)))} />
+          }</Show>
+        </div>
       </Show>
       <div class="details-group" data-group="agents">
         <Row
           icon={<span class="details-chevron" classList={{ open: list() }}><IconChevron size={14} /></span>}
-          label={subTitle()}
-          hint={<span class="details-count" data-testid="details-agent-count" title={plural(subagents().length, "{count} tråd", "{count} tråder")}>{subagents().length}</span>}
+          label={t("Underagenter")}
+          hint={<span class="details-count" data-testid="details-agent-count" title={plural(props.agents.length, "{count} tråd", "{count} tråder")}>{props.agents.length}</span>}
           expanded={list()}
           testid="details-agents"
-          onClick={() => setList(!list())}
+          onClick={() => setExpanded(!list())}
         />
         <Show when={list()}>
-          <ul class="details-agent-list" aria-label={subTitle()}>
+          <ul class="details-agent-list" aria-label={t("Underagenter")}>
             <For each={sorted()} fallback={<li class="details-empty">{t("Ingen ennå. Agenter som tråden starter, står her.")}</li>}>
               {(agent) => (
                 <li>
                   <button type="button" class="details-agent" data-testid="details-agent" onClick={() => run(() => openThread(agent))}>
-                    <span class="thread-dot" data-state={threadState(agent, false)} title={STATE_LABEL[threadState(agent, false)] || undefined} />
+                    <span class="thread-dot" classList={{ running: threadState(agent, false) === "running" }} data-state={threadState(agent, false)} title={STATE_LABEL[threadState(agent, false)] || undefined} />
                     <span class="details-agent-title">{agent.title}</span>
                     <span class="details-agent-age">{relativeTime(agent.updatedAt)}</span>
                   </button>
@@ -166,19 +190,32 @@ function Card(props: { close: () => void }) {
             </For>
           </ul>
         </Show>
+        <Show when={mode() === "code"}>
+          <Row icon={<IconAgent size={15} />} label={t("Agenter")} title={t("Agenter i tråden og prosjektet")}
+            onClick={() => run(() => showPanel("agents"))} />
+        </Show>
       </div>
     </div>
   );
 }
 
 export function ThreadDetailsButton() {
+  const agents = createMemo(() => {
+    const id = focusedThread()?.id;
+    const projectId = project()?.id;
+    if (!id && !projectId) return [];
+    return Object.values(app.threads).filter((agent): agent is Thread => !!agent && !agent.archived && agent.id !== id
+      && ((!!id && agent.parentThreadId === id) || (!!projectId && agent.origin === "agent" && agent.projectId === projectId)));
+  });
+  const running = createMemo(() => agents().filter(agent => agent.running).length);
+  const overviewTip = () => t("Trådoversikt: underagenter, repo og PR ({keys})", { keys: displayKeys(keysFor("view.details")) });
   // The card goes with the thread, the mode and the page: it is for the thread on show.
-  createEffect(() => { if (!available()) setThreadDetailsOpen(false); });
-  createEffect(() => { focusedThread()?.id; currentProject()?.id; setThreadDetailsOpen(false); });
+  createEffect(() => { if (!threadDetailsAvailable()) setThreadDetailsOpen(false); });
+  createEffect(() => { mode(); focusedThread()?.id; project()?.id; setThreadDetailsOpen(false); });
   let trigger: HTMLButtonElement | undefined;
   const close = () => setThreadDetailsOpen(false);
   return (
-    <Show when={available()}>
+    <Show when={threadDetailsAvailable()}>
       <Popover
         open={threadDetailsOpen()}
         onClose={close}
@@ -189,19 +226,23 @@ export function ThreadDetailsButton() {
           <button
             ref={trigger}
             type="button"
-            class="icon-button"
+            class="icon-button details-trigger"
             data-testid="thread-details-button"
-            title={t("Vis/skjul tråddetaljer ({keys})", { keys: displayKeys(keysFor("view.details")) })}
-            aria-label={t("Vis/skjul tråddetaljer")}
+            title={overviewTip()}
+            aria-label={t("Trådoversikt")}
+            aria-description={running() ? t("{count} underagenter jobber…", { count: running() }) : overviewTip()}
             aria-haspopup="dialog"
             aria-expanded={threadDetailsOpen()}
             onClick={() => setThreadDetailsOpen(!threadDetailsOpen())}
           >
-            <IconInfo />
+            <IconList />
+            <Show when={running() || focusedThread()?.linkedPr}>
+              <span class="details-indicator" classList={{ running: running() > 0 }} aria-hidden="true" />
+            </Show>
           </button>
         }
       >
-        <Card close={() => { close(); trigger?.focus({ preventScroll: true }); }} />
+        <Card agents={agents()} close={() => { close(); trigger?.focus({ preventScroll: true }); }} />
       </Popover>
     </Show>
   );

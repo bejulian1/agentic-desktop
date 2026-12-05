@@ -147,10 +147,7 @@ const HANDLERS: Record<string, () => unknown> = {
   "view.panel": actions.togglePanel,
   "view.terminalDrawer": actions.toggleTerminalDrawer,
   "view.summary": actions.toggleSummary,
-  "view.details": () => {
-    if (mode() !== "code") return toast(t("Tråddetaljer finnes i Kode."), "info");
-    toggleThreadDetails();
-  },
+  "view.details": toggleThreadDetails,
   "view.mode": actions.toggleMode,
   "help.shortcuts": actions.shortcuts,
   "palette.open": () => openPalette(),

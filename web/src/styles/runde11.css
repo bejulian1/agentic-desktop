@@ -34,7 +34,7 @@
 .app:not(.solo) .grid-surface:not(.multi) .pane-head { display: none; }
 .topbar-origin { margin-left: var(--space-1); }
 
-/* The groups at the top right keep their place; Lukk ruten only comes in a narrow window. */
+/* Separate the pane controls from the surface controls at the top right. */
 .topbar-group { display: flex; align-items: center; gap: 2px; flex: none; }
 .topbar-right > .topbar-divider { height: 16px; margin: 0 var(--space-1); background: var(--outliner); }
 .panel-buttons .topbar-divider { height: 16px; margin: 0 var(--space-1); background: var(--outliner); }

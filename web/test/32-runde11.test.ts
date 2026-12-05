@@ -76,7 +76,7 @@ flow("rutens knapper i toppfeltet: ingen ekstra linje, ingen Løsriv, og Lukk ru
   await settled(page);
   assert.equal(await page.locator(".pane-head:visible").count(), 2);
   assert.equal(await page.locator(".pane-inner").getByRole("button", { name: "Lukk ruten" }).count(), 2);
-  assert.equal(await top.getByRole("button", { name: "Lukk ruten" }).count(), 0, "ikke dobbelt i toppfeltet");
+  assert.equal(await top.getByRole("button", { name: "Lukk ruten" }).count(), 1, "lukker den fokuserte ruten fra toppfeltet");
   assert.equal(await page.locator(".pane-head").getByRole("button", { name: /Del til høyre|Del nedover/ }).count(), 0, "ikke dobbelt i rutene");
   assert.deepEqual(await top.getByRole("button", { name: "Del nedover" }).boundingBox(), before, "knappene står fast");
   // Del nedover works on the pane with focus.
@@ -165,7 +165,7 @@ flow("sidepanelet: startside med verktøy som tilpasser seg bredden, uten tom si
   // v0.19: the default "Felles topprad" shows terminal sessions in the panel's shared tab row.
   // This test is about the Terminal's own row ("Separate rader"), which is still a setting.
   await h.api("PATCH", "/api/settings", { panelTabLayout: "grouped" });
-  await page.locator(".sidebar .mode-button", { hasText: "Kode" }).click();
+  await page.keyboard.press("Control+Shift+M");
   if (!(await page.locator(".right-panel").count())) await page.getByRole("button", { name: "Vis eller skjul panelet" }).click();
   const home = page.getByTestId("panel-home");
   await home.waitFor();
@@ -233,7 +233,6 @@ flow("sidepanelet: startside med verktøy som tilpasser seg bredden, uten tom si
 
 flow("Chat har ikke sidepanel: ingen Nettleser i panelknappene, menyen eller hurtigtasten", async (h) => {
   const { page } = h;
-  await page.locator(".sidebar .mode-button", { hasText: "Chat" }).click();
   await send(page, "hei");
   await page.locator(".row-text").first().waitFor();
   for (const style of ["together", "separate"] as const) {
@@ -250,13 +249,13 @@ flow("Chat har ikke sidepanel: ingen Nettleser i panelknappene, menyen eller hur
   await page.locator(".toast", { hasText: "Sidepanelet med verktøy finnes i Kode" }).waitFor();
   assert.equal(await page.locator(".right-panel").count(), 0, "ingen panel i Chat");
   // Back in Kode, the panel is there as before.
-  await page.locator(".sidebar .mode-button", { hasText: "Kode" }).click();
+  await page.keyboard.press("Control+Shift+M");
   await page.getByRole("button", { name: "Legg til sidepanel" }).waitFor();
 });
 
 flow("Kode-sidefanen: «Tråder» i stedet for «Prosjekter +», og prosjektet dukker opp av seg selv", async (h) => {
   const { page } = h;
-  await page.locator(".sidebar .mode-button", { hasText: "Kode" }).click();
+  await page.keyboard.press("Control+Shift+M");
   const heads = () => page.locator(".sidebar-scroll .section-head").evaluateAll((els) => els.map((el) => el.textContent?.trim()));
   await waitFor(async () => (await heads()).join() === "Tråder", "bare Tråder");
   assert.equal(await page.locator('.section-head[data-section="chats"]').getByRole("button").count(), 0, "ingen + ved Tråder");
@@ -424,7 +423,7 @@ flow("smalt vindu: toppfeltet får plass, og sidepanelet ligger over samtalen", 
   // Below 860 px there is no row of icons, so the sidebar button is back in the top bar.
   await page.getByRole("button", { name: "Vis eller skjul sidefanen" }).waitFor();
   const right = (await page.locator(".topbar-right").boundingBox())!;
-  for (const name of ["Del til høyre", "Flere valg", "Legg til sidepanel"]) {
+  for (const name of ["Trådoversikt", "Flere valg", "Vis eller skjul panelet"]) {
     const b = (await page.locator(".topbar").getByRole("button", { name }).boundingBox())!;
     assert.ok(b.x >= right.x - 0.5 && b.x + b.width <= right.x + right.width + 0.5, `${name} er inne i toppfeltet`);
   }

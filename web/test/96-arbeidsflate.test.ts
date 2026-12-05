@@ -87,12 +87,12 @@ flow("Arbeidsflate: fargede prosjektikoner, tolinjers Kode-rader, verktøy og br
   // 5. Innstillinger → Utseende → Arbeidsflate → Enkel (Kode-fokus).
   await page.getByRole("button", { name: "Innstillinger" }).first().click();
   await page.locator(".settings-nav").getByRole("button", { name: "Utseende", exact: true }).click();
-  const preset = page.getByRole("group", { name: "Arbeidsflate" });
+  const preset = page.getByRole("region", { name: "Innstillinger" }).getByRole("group", { name: "Arbeidsflate", exact: true });
   await preset.getByRole("button", { name: "Full", exact: true }).and(page.locator('[aria-pressed="true"]')).waitFor();
   await preset.getByRole("button", { name: "Enkel (Kode-fokus)" }).click();
   await waitFor(async () => {
     const s = (await h.api("GET", "/api/bootstrap")).settings;
-    return s.topbarLayout === "minimal" && s.sidebarSimple === true && s.composerSimple === true && s.topbarShowPanes === false && s.composerStyle === "large";
+    return s.topbarLayout === "minimal" && s.sidebarSimple === true && s.composerSimple === true && s.topbarShowPanes === true && s.composerStyle === "large";
   }, "Enkel er lagret");
   assert.equal(await page.getByRole("switch", { name: "Enkel sidefane", exact: true }).isChecked(), true);
   assert.equal(await page.getByRole("switch", { name: "Enkelt meldingsfelt", exact: true }).isChecked(), true);
@@ -103,7 +103,8 @@ flow("Arbeidsflate: fargede prosjektikoner, tolinjers Kode-rader, verktøy og br
   await minimal.waitFor();
   await minimal.getByTestId("thread-details-button").waitFor();
   await minimal.getByRole("button", { name: "Vis eller skjul panelet" }).waitFor();
-  for (const gone of ["ui-mods-button", "new-pane", "more-options", "add-panel"]) assert.equal(await page.getByTestId(gone).count(), 0, gone);
+  await minimal.getByTestId("new-pane").waitFor();
+  for (const gone of ["ui-mods-button", "more-options", "add-panel"]) assert.equal(await page.getByTestId(gone).count(), 0, gone);
   await page.getByTestId("topbar-thread-crumb").getByText("Demo").waitFor();
   // The sidebar: no mode switch or navigation rows; one row with search, new project and new thread.
   assert.equal(await page.locator(".sidebar .mode-switch").count(), 0);
@@ -139,21 +140,26 @@ flow("Arbeidsflate: fargede prosjektikoner, tolinjers Kode-rader, verktøy og br
   await page.locator(".sidebar .section-label", { hasText: "Treff" }).waitFor();
   await page.keyboard.press("Escape");
 
-  // 6. Each part is its own switch: the pane buttons back, and the preset says Egendefinert.
+  // 6. Each part is its own switch: hide the pane buttons, and the preset says Egendefinert.
   await page.getByRole("button", { name: "Innstillinger" }).first().click();
   await page.locator(".settings-nav").getByRole("button", { name: "Utseende", exact: true }).click();
   await page.getByRole("switch", { name: "Knapper for flere ruter", exact: true }).click();
-  await waitFor(async () => (await h.api("GET", "/api/bootstrap")).settings.topbarShowPanes === true, "rutene er slått på");
-  assert.equal(await preset.locator('[aria-pressed="true"]').count(), 0, "verken Full eller Enkel");
+  await waitFor(async () => (await h.api("GET", "/api/bootstrap")).settings.topbarShowPanes === false, "rutene er slått av");
   await page.getByText(/Egendefinert: du har valgt delene under selv/).waitFor();
+  assert.equal(await preset.locator('[aria-pressed="true"]').count(), 0, "verken Full eller Enkel");
   await page.getByRole("switch", { name: "Enkel sidefane", exact: true }).click();
   await waitFor(async () => (await h.api("GET", "/api/bootstrap")).settings.sidebarSimple === false, "vanlig sidefane");
   await page.getByRole("button", { name: "Tilbake til appen" }).click();
-  await page.getByTestId("topbar-minimal").getByTestId("new-pane").waitFor();
-  await page.locator(".sidebar .mode-switch").waitFor();
+  assert.equal(await minimal.getByTestId("new-pane").count(), 0);
+  assert.equal(await page.getByTestId("sidebar-quick").count(), 0);
   await page.locator(".sidebar-nav").waitFor();
 
   // 7. Full clears every part, and the old top bar is back.
+  await page.getByRole("button", { name: "Innstillinger" }).first().click();
+  await page.locator(".settings-nav").getByRole("button", { name: "Utseende", exact: true }).click();
+  await page.getByRole("switch", { name: "Knapper for flere ruter", exact: true }).click();
+  await page.getByRole("button", { name: "Tilbake til appen" }).click();
+  await minimal.getByTestId("new-pane").waitFor();
   await page.getByRole("button", { name: "Innstillinger" }).first().click();
   await page.locator(".settings-nav").getByRole("button", { name: "Utseende", exact: true }).click();
   await preset.getByRole("button", { name: "Full", exact: true }).click();

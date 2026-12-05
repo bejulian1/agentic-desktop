@@ -356,7 +356,7 @@ function WorkspaceLook() {
           onChange={(v) => { if (v !== "custom") applyWorkspacePreset(v).catch(report); }}
         />
       </Row>
-      <Row label={t("Topplinje")} text={t("Full: alle knappene øverst. Enkel (T3-stil): bare Prosjekt / Tråd til venstre, og Tråddetaljer, terminalen og sidepanelet til høyre.")}>
+      <Row label={t("Topplinje")} text={t("Velg hvor mange verktøy som vises i topplinjen.")}>
         <Segmented<"full" | "minimal">
           label={t("Topplinje")}
           value={app.settings.topbarLayout ?? "full"}
@@ -364,14 +364,12 @@ function WorkspaceLook() {
           onChange={(v) => save({ topbarLayout: v })}
         />
       </Row>
-      <Show when={app.settings.topbarLayout === "minimal"}>
-        <Toggle
-          label={t("Knapper for flere ruter")}
-          text={t("Del til høyre og Del nedover i den enkle topplinjen, for flere ruter og instanser i samme vindu.")}
-          checked={app.settings.topbarShowPanes !== false}
-          onChange={(v) => save({ topbarShowPanes: v })}
-        />
-      </Show>
+      <Toggle
+        label={t("Knapper for flere ruter")}
+        text={t("Vis Del til høyre og Del nedover i topplinjen.")}
+        checked={app.settings.topbarShowPanes !== false}
+        onChange={(v) => save({ topbarShowPanes: v })}
+      />
       <Toggle
         label={t("Enkel sidefane")}
         text={t("Uten Chat/Kode-bryteren og radene Ny tråd, Artifacts og Skills. Et søkefelt med knapper for nytt prosjekt og ny tråd står øverst, og bunnen er bare ikoner. Alt finnes fortsatt i menyen.")}

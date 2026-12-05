@@ -140,7 +140,7 @@ flow("innstillingene for tenkesammendrag og skallutdata brukes i samtalen", asyn
   await send(page, "!echo skall-er-utvidet");
   await page.locator('.row-tool[data-tool="run_command"] .tool-output', { hasText: "skall-er-utvidet" }).waitFor();
 
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await page.keyboard.press("Control+Shift+M");
   await send(page, "hei");
   const thinking = page.locator(".row-thinking").first();
   await thinking.getByText(/Tenkte/).waitFor();

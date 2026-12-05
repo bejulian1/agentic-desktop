@@ -585,7 +585,7 @@ flow("sidefanen og tråddetaljer: gren og modell under tittelen, Ferdig, og kort
   await button.click();
   await details.waitFor();
   await waitFor(async () => (await details.getByTestId("details-agent-count").textContent()) === "1", "én underagent");
-  await details.getByTestId("details-agents").click();
+  assert.equal(await details.getByTestId("details-agents").getAttribute("aria-expanded"), "true");
   await details.getByTestId("details-agent").getByText(side.title).waitFor();
   // Endringer åpner panelet med endringene.
   await details.getByTestId("details-changes").click();

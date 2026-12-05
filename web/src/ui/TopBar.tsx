@@ -176,9 +176,6 @@ function ThreadTitle() {
   );
 }
 
-const narrowPanes = matchMedia("(max-width: 720px)");
-const [panesAsTabs, setPanesAsTabs] = createSignal(narrowPanes.matches);
-narrowPanes.addEventListener("change", () => setPanesAsTabs(narrowPanes.matches));
 const narrowWindow = matchMedia("(max-width: 860px)");
 const [narrow, setNarrow] = createSignal(narrowWindow.matches);
 narrowWindow.addEventListener("change", () => setNarrow(narrowWindow.matches));
@@ -190,10 +187,7 @@ const grid = () => {
   return key ? gridFor(key) : null;
 };
 
-// Del til høyre, Del nedover, and Lukk ruten for the pane with focus. Always in the same place; they
-// are dimmed rather than gone in the Artifacts room. Lukk ruten is here only when there is more than
-// one pane and the panes have no head of their own (as tabs in a narrow window); in a wide window
-// each pane's head has its own (SPEC 24.1).
+// Split or close the focused thread pane.
 function PaneButtons() {
   const count = () => grid()?.count() ?? 1;
   const full = () => count() >= MAX_PANES;
@@ -205,6 +199,9 @@ function PaneButtons() {
   const tip = (name: string, keys?: string) => (away() ? t("{name}: gå tilbake til trådene først", { name }) : full() ? t("{name}: høyst {limit} ruter", { name, limit: MAX_PANES }) : keys ? `${name} (${keys})` : name);
   return (
     <div class="topbar-group pane-buttons" role="group" aria-label={t("Ruter")}>
+      <Show when={count() > 1 && !away()}>
+        <button type="button" class="icon-button" title={t("Lukk ruten")} aria-label={t("Lukk ruten")} onClick={() => grid()?.close(grid()!.focused())}><IconClose /></button>
+      </Show>
       <button
         type="button"
         class="icon-button"
@@ -228,9 +225,6 @@ function PaneButtons() {
       >
         <IconSplitDown />
       </button>
-      <Show when={count() > 1 && panesAsTabs() && !away()}>
-        <button type="button" class="icon-button" title={t("Lukk ruten")} aria-label={t("Lukk ruten")} onClick={() => grid()?.close(grid()!.focused())}><IconClose /></button>
-      </Show>
     </div>
   );
 }
@@ -511,12 +505,8 @@ export function TopBar(props: { sidebarToggleRef: (button: HTMLButtonElement) =>
             </Show>
           </Show>
           <Show when={mode() === "code" && !away() && pinnedSummary()}><PinnedSummary thread={focusedThread()} /></Show>
-          <PaneButtons />
-          <span class="topbar-divider" aria-hidden="true" />
-          {/* v1.2.0: Tråddetaljer, a small card under its button (Kode). It does not open the panel. */}
-          <ThreadDetailsButton />
-          <TerminalDrawerButton />
         </div>
+        <ThreadControls />
         <PanelButtons />
         {/* The window controls of the Electron version (minimise, maximise, close), right of the panel
             buttons. Empty and without width in a browser (WindowControls.tsx). */}
@@ -527,18 +517,27 @@ export function TopBar(props: { sidebarToggleRef: (button: HTMLButtonElement) =>
   );
 }
 
+function ThreadControls() {
+  return (
+    <Show when={!studioOpen()}>
+      <Show when={!narrow() && topbarPanes()}>
+        <PaneButtons />
+        <span class="topbar-divider" aria-hidden="true" />
+      </Show>
+      <ThreadDetailsButton />
+      <Show when={!narrow()}><TerminalDrawerButton /></Show>
+    </Show>
+  );
+}
+
 // v1.4.0, Enkel topplinje (T3-stil): only what you use all the time. The split-pane buttons if
-// chosen, Tråddetaljer, the bottom terminal drawer, the side panel, and the window controls.
+// chosen, Trådoversikt, the bottom terminal drawer, the side panel, and the window controls.
 function MinimalRight() {
   const code = () => mode() === "code" && !studioOpen();
   return (
     <div class="topbar-right topbar-right-minimal" data-testid="topbar-minimal">
       <Show when={!narrow() && code() && !away() && currentProject()?.id} keyed>{(id) => <ProjectScriptRunner projectId={id} />}</Show>
-      <Show when={!narrow() && topbarPanes()}>
-        <PaneButtons />
-        <span class="topbar-divider" aria-hidden="true" />
-      </Show>
-      <Show when={!narrow()}><ThreadDetailsButton /><TerminalDrawerButton /></Show>
+      <ThreadControls />
       <Show when={narrow()}><MoreMenu /></Show>
       <Show when={code()}><PanelToggle /></Show>
       <WindowControls />

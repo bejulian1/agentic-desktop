@@ -11,6 +11,16 @@
 .composer-foot .attach-clip { width: 30px; height: 30px; color: var(--text-3); }
 .composer-foot .attach-clip:hover { color: var(--text); }
 .composer-foot .attach-clip:disabled { opacity: .5; cursor: not-allowed; }
+.composer-triggers { display: flex; flex-wrap: wrap; gap: 2px 6px; margin: 2px 0 4px -4px; }
+.composer-trigger {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding: 2px 6px;
+  border-radius: var(--radius-md); color: var(--text-3); font-size: 12px;
+}
+.composer-trigger:is(:hover, :focus-visible, [aria-expanded="true"]):enabled { color: var(--text); background: var(--hover); }
+.trigger-symbol {
+  display: inline-grid; place-items: center; width: 17px; height: 17px; border-radius: 4px;
+  background: var(--surface-2); color: var(--text-2); font: 12px/1 var(--font-mono);
+}
 /* Model and effort: the mark, the name, and the effort in a quieter colour. No dot, no chevron. */
 .composer-foot .model-button { gap: 6px; width: auto; height: 30px; padding: 0 8px; border-radius: var(--radius-md); }
 .model-button .model-effort { font-weight: var(--weight-regular); color: var(--text-3); }
@@ -26,6 +36,9 @@
 /* The microphone is a quiet ghost; send is a 32 px circle. */
 .composer-foot > .foot-icon[aria-label] .icon { flex: none; }
 .composer.composer-large .send-button { width: 32px; height: 32px; margin-left: 2px; }
+@container (max-width: 620px) {
+  .composer-foot .model-effort { display: none; }
+}
 @container (max-width: 520px) {
   .composer-foot .permission-button span { display: none; }
 }

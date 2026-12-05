@@ -3,6 +3,9 @@ import type { Thread } from "../../../shared/protocol";
 import { patch } from "../lib/api";
 import { app, report, setApp } from "./app";
 
+// A model picked in an empty pane is shared by its composer and the thread overview.
+export const [draftPaneModels, setDraftPaneModel] = createStore<Record<string, string | undefined>>({});
+
 const [selections, setSelections] = createStore<Record<string, { modelId: string | null; saved: Promise<void> } | undefined>>({});
 
 export const pendingModelSelection = (threadId: string) => selections[threadId];

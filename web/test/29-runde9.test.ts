@@ -7,11 +7,11 @@ import path from "node:path";
 import { useFolderPickerFallback, flow, openProject, send, threadItem, waitFor, openTool, toolShown } from "./harness.ts";
 
 const focused = (page: import("playwright-core").Page) => page.locator(".pane-inner.focused");
-const kode = (page: import("playwright-core").Page) => page.locator(".sidebar .mode-button", { hasText: "Kode" }).click();
+const switchMode = (page: import("playwright-core").Page) => page.keyboard.press("Control+Shift+M");
 
 flow("Kode-startsiden: hilsen uten prosjekt, prosjektkortet med miljø og GitHub, og valgene i Innstillinger", async (h) => {
   const { page } = h;
-  await kode(page);
+  await switchMode(page);
   const start = page.getByTestId("pane-empty");
   await start.locator(".home-title", { hasText: "Hva skal vi bygge?" }).waitFor();
   assert.equal(await start.locator(".home-mark").count(), 1, "det lille ikonet");
@@ -62,7 +62,7 @@ flow("Kode-startsiden: hilsen uten prosjekt, prosjektkortet med miljø og GitHub
 
 flow("sidefanen: Festet bare når noe er festet, + ved Prosjekter, Denne datamaskinen, visning, sortering og folding som huskes", async (h) => {
   const { page } = h;
-  await kode(page);
+  await switchMode(page);
   assert.equal(await page.locator('.section-head[data-section="pinned"]').count(), 0, "Festet er skjult");
   assert.equal(await page.locator(".sidebar-cta").count(), 0, "ingen «Velg en mappe»-rad");
   // A message in Kode without a project is a thread on Denne datamaskinen, without tools.
@@ -97,7 +97,6 @@ flow("sidefanen: Festet bare når noe er festet, + ved Prosjekter, Denne datamas
   await menu("Organiser sidepanelet", "menuitem", "Fold sammen alle");
   await waitFor(async () => (await page.locator('.group[data-project] .group-toggle[aria-expanded="true"]').count()) === 0, "alle er foldet");
   await h.reload();
-  await kode(page).catch(() => undefined);
   await waitFor(async () => (await names()).join() === "Alfa,Beta,Gamma", "sorteringen huskes");
   assert.equal(await page.locator('.group[data-project] .group-toggle[aria-expanded="true"]').count(), 0, "foldingen huskes");
   await menu("Organiser sidepanelet", "menuitem", "Fold ut alle");
@@ -294,7 +293,7 @@ flow("panelet uten tråd: terminal i hjemmemappen som Denne datamaskinen, Filer 
   // v0.19: the default "Felles topprad" shows terminal sessions in the panel's shared tab row.
   // This test is about the Terminal's own row ("Separate rader"), which is still a setting.
   await h.api("PATCH", "/api/settings", { panelTabLayout: "grouped" });
-  await kode(page);
+  await switchMode(page);
   const toggle = page.getByRole("button", { name: "Vis eller skjul panelet" });
   if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
   // v0.18 (SIDEPANEL-WORKSPACE.md): every tool opens without a project; Filer reads the home folder.
@@ -313,7 +312,7 @@ flow("panelet uten tråd: terminal i hjemmemappen som Denne datamaskinen, Filer 
   assert.equal((await h.api("GET", "/api/bootstrap")).threads.length, 0);
 
   // Chat has no side panel (SPEC 24.5).
-  await page.locator(".sidebar .mode-button", { hasText: "Chat" }).click();
+  await switchMode(page);
   await waitFor(async () => (await page.locator(".right-panel").count()) === 0, "ingen panel i Chat");
   assert.equal(await page.getByRole("button", { name: "Legg til sidepanel" }).count(), 0);
 });

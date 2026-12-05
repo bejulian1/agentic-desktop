@@ -745,7 +745,7 @@ export interface Settings {
   // v1.4.0, Innstillinger → Utseende → Arbeidsflate: a calmer, T3-like look. Each part is its own
   // switch; the preset Enkel (Kode-fokus) turns them all on and Full clears them. Unset is Full.
   topbarLayout?: TopbarLayout; // full: every button as before; minimal: project / thread, details, panel; default "full"
-  topbarShowPanes?: boolean; // the split-pane buttons in the minimal top bar, default true (always shown in full)
+  topbarShowPanes?: boolean; // the split-pane buttons in the top bar, default true
   sidebarSimple?: boolean; // no mode switch or Ny tråd/Artifacts/Skills rows; a search row and a compact foot; default false
   composerSimple?: boolean; // Kode: no project/environment bar above the message field in a running thread; default false
   // v1.4.1: Meldingsfelt-stil. standard: the compact field; large: a taller, calmer T3-style field with
@@ -760,10 +760,10 @@ export const COMPOSER_STYLES: ComposerStyle[] = ["standard", "large"];
 type WorkspaceKeys = "topbarLayout" | "topbarShowPanes" | "sidebarSimple" | "composerSimple" | "composerStyle";
 // The settings the Arbeidsflate presets set together.
 export const SIMPLE_WORKSPACE: Pick<Settings, WorkspaceKeys> = {
-  topbarLayout: "minimal", topbarShowPanes: false, sidebarSimple: true, composerSimple: true, composerStyle: "large",
+  topbarLayout: "minimal", topbarShowPanes: true, sidebarSimple: true, composerSimple: true, composerStyle: "large",
 };
 export function isSimpleWorkspace(settings: Pick<Settings, WorkspaceKeys>): boolean {
-  return settings.topbarLayout === "minimal" && settings.sidebarSimple === true && settings.composerSimple === true && settings.topbarShowPanes === false && settings.composerStyle === "large";
+  return settings.topbarLayout === "minimal" && settings.sidebarSimple === true && settings.composerSimple === true && settings.topbarShowPanes !== false && settings.composerStyle === "large";
 }
 export function isFullWorkspace(settings: Pick<Settings, WorkspaceKeys>): boolean {
   return (settings.topbarLayout ?? "full") === "full" && !settings.sidebarSimple && !settings.composerSimple && settings.topbarShowPanes !== false && (settings.composerStyle ?? "standard") === "standard";

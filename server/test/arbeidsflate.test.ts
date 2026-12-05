@@ -15,7 +15,7 @@ test("Arbeidsflate: the settings are saved, checked and reset with null", async 
   assert.equal(isFullWorkspace(before), true);
 
   const saved = await h.api("PATCH", "/api/settings", { ...SIMPLE_WORKSPACE });
-  assert.deepEqual([saved.topbarLayout, saved.topbarShowPanes, saved.sidebarSimple, saved.composerSimple, saved.composerStyle], ["minimal", false, true, true, "large"]);
+  assert.deepEqual([saved.topbarLayout, saved.topbarShowPanes, saved.sidebarSimple, saved.composerSimple, saved.composerStyle], ["minimal", true, true, true, "large"]);
   assert.equal(isSimpleWorkspace((await h.api("GET", "/api/bootstrap")).settings), true);
 
   for (const body of [{ topbarLayout: "kompakt" }, { topbarLayout: 1 }, { sidebarSimple: "ja" }, { composerSimple: 1 }, { topbarShowPanes: "nei" }, { composerStyle: "stor" }, { composerStyle: true }]) {

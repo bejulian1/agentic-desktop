@@ -1,5 +1,5 @@
 import { createResource, createSignal, Show } from "solid-js";
-import type { GitHubDetail, LinkedPr, Thread } from "../../../shared/protocol";
+import type { GitHubDetail, GitHubStatus, LinkedPr, Thread } from "../../../shared/protocol";
 import { isGitHubLinkedPr, pullKey, pullUrl } from "../../../shared/linked-pr";
 import { get } from "../lib/api";
 import { lookupMessage, t } from "../lib/i18n";
@@ -24,6 +24,8 @@ function PullCard(props: { pull: LinkedPr; thread: Thread }) {
     async (revision) => {
       const url = githubReferenceUrl("detail", { ...props.pull, kind: "pull" });
       try {
+        const status = await get<GitHubStatus>("/api/github");
+        if (!status.connected) return { item: undefined, error: t("Koble til GitHub i Innstillinger for å se pull requests og issues.") };
         return { item: await get<GitHubDetail>(`${url}&refresh=${revision ? 1 : 0}`), error: "" };
       } catch (error) {
         return { item: undefined, error: lookupMessage((error as Error).message) };

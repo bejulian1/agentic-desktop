@@ -108,6 +108,7 @@ flow("Diff, Pull requests, Agenter og tilknyttede PR-er fungerer samlet og stabl
   await threadItem(page, parent.id).locator(".thread-text").click();
   await pane(page, parent.id).waitFor();
 
+  await page.route("**/api/github", route => route.fulfill({ json: { connected: true, login: "test" } }));
   let refreshes = 0;
   await page.route("**/api/github/detail/pull?*", async (route) => {
     if (new URL(route.request().url()).searchParams.get("refresh") === "1") refreshes++;
