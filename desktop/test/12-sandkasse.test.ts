@@ -85,7 +85,7 @@ test("uten sandkassen: Om sier det rolig, og nettleserpanelet bruker serverens C
     assert.equal(await panel<number>("p.pages().length"), 0, "ingen side i Electron");
 
     // The Browser panel says it where it is met, with the way to Om, until it is dismissed.
-    await page.locator(".mode-button", { hasText: "Kode" }).first().click();
+    await page.keyboard.press("Control+Shift+M");
     await page.keyboard.press("Control+Alt+4");
     const fallback = page.getByTestId("browser-fallback-note");
     await fallback.waitFor();
