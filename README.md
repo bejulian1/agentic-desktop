@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-6366f1.svg)](LICENSE)
 ![Platform: Linux / Ubuntu](https://img.shields.io/badge/platform-Linux%20%C2%B7%20Ubuntu-e95420.svg)
 ![Electron 45 + Node.js 26](https://img.shields.io/badge/Electron%2045-Node.js%2026-47848f.svg)
-[![Release v1.6.1](https://img.shields.io/badge/release-v1.6.1-0ea5e9.svg)](https://github.com/bejulian1/agentic-desktop/releases/latest)
+[![Release v1.6.2](https://img.shields.io/badge/release-v1.6.2-0ea5e9.svg)](https://github.com/bejulian1/agentic-desktop/releases/latest)
 
 [Norsk (README.nb.md)](README.nb.md) · [Download](https://github.com/bejulian1/agentic-desktop/releases/latest) · [Changelog](CHANGELOG.md) · [Credits](CREDITS.md)
 

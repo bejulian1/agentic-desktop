@@ -2,6 +2,14 @@
 
 Hva som er lagt til, runde for runde. Nyeste øverst. Plassholdere er merket **Demo** i appen.
 
+## 1.6.2: Trådoversikt med underagenter, repo og pull requests, delte ruter i topplinjen og klikkbare kommandoknapper i meldingsfeltet (5. desember 2026, bygg 90)
+
+Oppgradering av topplinjen og meldingsfeltet i **Chat & Kode**, inspirert av T3 Code.
+
+- **Trådoversikt øverst til høyre.** Trådoversikt-knappen (`Trådoversikt`) er nå tilgjengelig i både Chat og Kode med en diskret indikator når underagenter kjører eller tråden har en tilknyttet PR. Kortet samler **Prosjekt og repo** (med offisiell Git-tjenestelogo og `eier/repo`), **Git og pull requests** (gren, arbeidstre, endringer, tilknyttet PR-brikke samt snarveier til Pull requests og Tilknyttede pull requests) og **Underagenter** (auto-utvidet når tråden har agenter, pluss snarvei til Agenter-panelet).
+- **Delte ruter og flateknapper som standard i topplinjen.** `Del til høyre` og `Del nedover` står på som standard også i den enkle T3-topplinjen (`Enkel (Kode-fokus)`), sammen med Trådoversikt, terminalskuff og sidepanel, og kan fortsatt skjules under **Innstillinger → Utseende → Knapper for flere ruter**. `Chat & Kode | Studio` beholder fast plassering ved deling.
+- **Tre synlige kommandoknapper i meldingsfeltet.** **`/` Kommandoer**, **`$` Skills** og **`@` Filer** vises som klikkbare knapper med tydelige ord i både Romslig og Standard meldingsfelt. Hver knapp åpner sin liste direkte uten å trenge seg på modell- og tillatelsesraden, og `@ Filer` forklarer rolig hvordan filreferanser aktiveres når ingen prosjektmappe er valgt.
+
 ## 1.6.1: To arbeidsflater Chat & Kode og Studio, felles innboks, lesbar sidefane og egne merker for egendefinerte leverandører over alt (5. desember 2026, bygg 89)
 
 En pusse- og opprydningsversjon oppå 1.6.0. Appen har nå to likeverdige arbeidsflater, **Chat & Kode** og **Studio**, én innboks for alle tråder, roligere skrift i sidefanen og samme tydelige merke for en leverandør på hver flate. README-ene og skjermbildene er fornyet.

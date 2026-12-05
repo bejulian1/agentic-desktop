@@ -1,5 +1,9 @@
 # Status
 
+## 1.6.2
+
+**v1.6.2 (bygg 90):** topplinjens **Trådoversikt** er nå tilgjengelig i både Chat og Kode med diskret indikator og viser prosjekt, Git-tjeneste og repo, gren, endringer, tilknyttet pull request, snarveier til Pull requests / Tilknyttede PR / Agenter og auto-utvidede underagenter. Delte ruter (`Del til høyre`, `Del nedover`) er på som standard også i den enkle T3-topplinjen, og meldingsfeltet viser tre synlige, klikkbare kommandoknapper (**`/` Kommandoer**, **`$` Skills**, **`@` Filer**) i begge skrivestiler. Kontroll: typekontroll, 741 servertester, WCAG AA-kontrast (34 temaer), streng oversettelsessjekk (11 språk), 50 målrettede UI-tester, visuell Chrome-kontroll i mørkt og lyst tema (1280×800 og 760×720) og Electron-pakkekontroll består. Ikke prøvd mot ekte API-nøkler.
+
 ## 1.6.1
 
 **v1.6.1 (bygg 89):** to likeverdige arbeidsflater, **Chat & Kode** og **Studio**, bak en fast `Chat & Kode | Studio`-bryter øverst til venstre som ikke flytter seg mellom startside, prosjekt og tråd. Studio har prosjektverktøylinje (**Terminal**, **Forhåndsvisning**, **Endringer**, **Agent**), åpnes fra begge moduser, menylinjen og kommandopaletten, og beholder utkast ved bytte. Én flat innboks for Chat- og Kode-tråder med felles prosjektfilter; gruppert visning viser både Kode-prosjekter og Chat-tråder. Lesbar sidefane (13,5 px titler, 12 px prosjekt). Modellskinnen ruller bare loddrett. Egendefinerte leverandører har ett farget monogram (`abliteration.ai` → **AB**) på alle flater, også i leverandørkatalogen. Nye README-er og seks 2×-skjermbilder. Kontroll før denne versjonsforberedelsen: `server/test/git-workspace.test.ts` (6/6), `web/test/provider-favicons.test.ts`, typekontroll av `web/`, og visuell gjennomgang av skjermbildene i mørkt og lyst tema. Full kontroll og pakking gjøres ved utgivelse. Ikke prøvd mot ekte API-nøkler.
