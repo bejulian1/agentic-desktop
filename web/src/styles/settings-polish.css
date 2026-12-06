@@ -40,7 +40,6 @@
 .provider-catalog-list strong { overflow-wrap: anywhere; }
 .provider-catalog-empty { padding: var(--space-3) var(--space-4); font-size: var(--text-sm); color: var(--text-2); }
 .provider-catalog-more.link-button { width: 100%; padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border); border-radius: 0; }
-.provider-docs-link { align-self: flex-start; color: var(--accent-text); font-size: var(--text-sm); }
 .model-fetch-actions { flex-wrap: wrap; align-items: center; }
 .model-fetch-actions .link-button { margin-right: auto; }
 .local-model-advisor {

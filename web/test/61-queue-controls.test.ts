@@ -73,7 +73,7 @@ flow("kømeny: rediger uten tap eller ombytting, slett og flytt vedlegg til usen
   await waitFor(async () => await side.getByRole("textbox", { name: "Melding", exact: true }).inputValue() === "første er redigert", "serverutkastet overlever sidelast");
   await side.locator(".chips").getByText("notat.txt", { exact: false }).waitFor();
   assert.deepEqual(await h.events(moved.id), []);
-  await side.getByRole("button", { name: "Fjern vedlegg", exact: true }).click();
+  await side.getByRole("button", { name: /^Fjern .*notat\.txt$/ }).click();
   await threadItem(page, away.id).locator(".thread-text").click();
   await side.waitFor({ state: "detached" });
   await threadItem(page, moved.id).locator(".thread-text").click();

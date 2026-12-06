@@ -19,7 +19,7 @@ import { relativeTime } from "../lib/format";
 import { connection } from "../lib/socket";
 import type { ChatProject, Mode, Project, RepoGroup, RepoGroupMember, Thread } from "../../../shared/protocol";
 import {
-  app, collapsed, listed, saveSettings, setApp, mode, projectId, renameThread, report, scope, setFolderPickerOpen, setSettingsOpen, setSidebarWidth,
+  app, collapsed, listed, saveSettings, setApp, mode, projectId, renameThread, report, scope, setFolderPickerOpen, setSettingsOpen, setSidebarWidth, sidebarWidth,
   setSidebarOpen, setMode, setProjectId, settingsOpen, sortedProjects, toast, toggleCollapsed,
 } from "../state/app";
 import { applyDrop, beginDrag, sectionTarget } from "../state/drag";
@@ -74,6 +74,7 @@ import { groupByProjectId } from "../state/repo-groups";
 import { matchesProjectFilter, saveSidebarLayout, shortDuration, sidebarGroupByProject, sidebarSeparateWorking, splitT3Inbox, workingSince, type ProjectFilter } from "../state/sidebar-layout";
 import { IconChevronDown, IconGauge, IconSliders } from "./icons";
 import "../styles/worktree-groups.css";
+import { resizeKeys } from "./resize-keys";
 
 // Round 14 (SPEC 30.4): a project's threads, live and archived, for its menu.
 const liveIn = (key: { projectId?: string; chatProjectId?: string }) =>
@@ -1777,7 +1778,11 @@ export function Sidebar() {
         <GitHubNavigation afterPick={afterPick} />
       </div>
       </Show>
-      <div class="sidebar-resize" aria-label={t("Dra for å endre bredden. Dobbeltklikk for standard.")} onPointerDown={startResize} onDblClick={() => setSidebarWidth(DEFAULT_SIDEBAR_WIDTH)} />
+      <div class="sidebar-resize" role="separator" tabIndex={0} aria-orientation="vertical" aria-label={t("Bredden på sidefanen")}
+        aria-description={t("Dra eller bruk piltastene. Dobbeltklikk eller Enter gir standardbredden.")}
+        aria-valuenow={sidebarWidth()} aria-valuemin={220} aria-valuemax={460}
+        onPointerDown={startResize} onDblClick={() => setSidebarWidth(DEFAULT_SIDEBAR_WIDTH)}
+        onKeyDown={(e) => resizeKeys(e, { value: sidebarWidth(), min: 220, max: 460, reset: DEFAULT_SIDEBAR_WIDTH, grow: "ArrowRight", set: setSidebarWidth })} />
     </aside>
   );
 }

@@ -321,16 +321,42 @@ const [toasts, setToasts] = createSignal<Toast[]>([]);
 export { toasts };
 let nextToast = 1;
 
+// Each toast goes by itself after a while. The time stands still while the pointer or the focus is
+// on it, so a toast being read or used is not pulled away; a toast with a button stays longer.
+const toastTimers = new Map<number, { left: number; started: number; handle: ReturnType<typeof setTimeout> | null }>();
+
 export function dismissToast(id: number): void {
+  const timer = toastTimers.get(id);
+  if (timer?.handle) clearTimeout(timer.handle);
+  toastTimers.delete(id);
   setToasts(toasts().filter((t) => t.id !== id));
+}
+
+export function pauseToast(id: number): void {
+  const timer = toastTimers.get(id);
+  if (!timer?.handle) return;
+  clearTimeout(timer.handle);
+  timer.handle = null;
+  timer.left -= Date.now() - timer.started;
+}
+
+export function resumeToast(id: number): void {
+  const timer = toastTimers.get(id);
+  if (!timer || timer.handle) return;
+  timer.started = Date.now();
+  // Some time to finish reading after the pointer leaves.
+  timer.handle = setTimeout(() => dismissToast(id), Math.max(2000, timer.left));
 }
 
 export function toast(text: string, kind: Toast["kind"] = "error", action?: Toast["action"]): void {
   // Some callers toast the error text themselves; while the banner shows, it says this already.
   if (text === offlineMessage() && connection() === "offline") return;
   const id = nextToast++;
-  setToasts([...toasts().slice(-3), { id, text, kind, action }]);
-  setTimeout(() => dismissToast(id), kind === "error" || action ? 8000 : 4000);
+  const next = [...toasts().slice(-3), { id, text, kind, action }];
+  for (const old of toasts()) if (!next.includes(old)) dismissToast(old.id);
+  setToasts(next);
+  const left = action ? 20_000 : kind === "error" ? 8000 : 4000;
+  toastTimers.set(id, { left, started: Date.now(), handle: setTimeout(() => dismissToast(id), left) });
 }
 
 // No contact with the server: the banner at the top already says so while the connection is down,

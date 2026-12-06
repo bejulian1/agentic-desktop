@@ -163,7 +163,7 @@ export function Skills() {
             <form class="setting setting-block skill-form" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
               <div class="field-row">
                 <label class="field"><span>{t("Navn")}</span>
-                  <input class="input" value={d().name} disabled={!!d().id} placeholder="for-eksempel-kjor-tester" maxLength={64} spellcheck={false} onInput={(e) => update({ name: e.currentTarget.value.toLowerCase() })} />
+                  <input class="input" value={d().name} disabled={!!d().id} placeholder={t("for-eksempel-kjor-tester")} maxLength={64} spellcheck={false} onInput={(e) => update({ name: e.currentTarget.value.toLowerCase() })} />
                 </label>
                 <div class="field"><span>{t("Hvor")}</span>
                   <Select<string>

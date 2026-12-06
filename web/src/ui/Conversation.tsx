@@ -2,9 +2,9 @@
 // line of scroll code: it opens at the bottom on the first frame, it stays pinned there while text
 // grows, and loading older messages above does not move what is on screen. Nothing listens to
 // scroll events. Position is read by an IntersectionObserver.
-import { localizedFormat, plural, t } from "../lib/i18n";
+import { localizedFormat, lookupMessage, plural, t } from "../lib/i18n";
 import { historySources } from "../../../shared/history-import";
-import { createEffect, createMemo, createSelector, createSignal, createUniqueId, For, onCleanup, onMount, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSelector, createSignal, createUniqueId, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { frameBudget } from "../lib/frame";
 import { motionOff } from "./Motion";
 import { observeResize } from "../lib/resize";
@@ -12,7 +12,7 @@ import { handleCopyClick, shellCommand } from "../markdown/render";
 import type { Chunk, Row, TextRow, ThreadModel, UserRow } from "../state/thread-model";
 import { IconArrowDown, IconBranch, IconCheck, IconClock, IconClose } from "./icons";
 import { ChatTools, confirmScript, ConversationSearch, exportThread, trackTemporary, type ChatToolsValue } from "./ChatTools";
-import { ChapterOf, ForkDivider, ForkStart, NowLine, RetryLine, RowThread, RowView, Selecting, UserRowRegistry } from "./rows";
+import { ChapterOf, ForkDivider, ForkStart, NowLine, RetryLine, RowThread, RowView, RunRecovery, Selecting, UserRowRegistry, type RunRecoveryValue } from "./rows";
 import { forkSource, forkSourceTitle, openForkSource } from "../state/fork";
 import { app, modelName, report, toast } from "../state/app";
 import { patch, post } from "../lib/api";
@@ -124,7 +124,7 @@ function Timeline(props: { marks: Mark[]; current: string | null; jump: (row: Ro
         {(shown) => (
           <div id={tooltipId} class="minimap-card" role="tooltip" style={{ top: `${shown.top}px` }} data-testid="minimap-card">
             <Show when={props.chapter(shown.mark.question)}>{(name) => <div class="minimap-chapter">{name()}</div>}</Show>
-            <div class="minimap-question">{shorten(shown.mark.question.text, 160) || "(vedlegg)"}</div>
+            <div class="minimap-question">{shorten(shown.mark.question.text, 160) || t("(vedlegg)")}</div>
             <div class="minimap-answer">{answerText(shown.mark)}</div>
           </div>
         )}
@@ -339,6 +339,47 @@ export function Conversation(props: { model: ThreadModel; onThread: (id: string)
       return;
     }
     await rewind(key, { latestOnly: true });
+  };
+  // The last meaningful row, when it is a failed run: trailing model-change rows (from switching
+  // model on the card or during a run) stay transparent so "Prøv igjen" stays available.
+  const lastError = createMemo(() => {
+    const chunks = props.model.chunks();
+    for (let c = chunks.length - 1; c >= 0; c--) {
+      const rows = chunks[c].rows();
+      for (let r = rows.length - 1; r >= 0; r--) {
+        const row = rows[r];
+        if (row.kind === "model-change") continue;
+        return row.kind === "notice" && row.status === "error" ? row : null;
+      }
+    }
+    return null;
+  });
+  const [announcement, setAnnouncement] = createSignal("");
+  createEffect(() => {
+    if (running()) setAnnouncement("");
+  });
+  createEffect(on(() => lastError()?.key, (key) => {
+    const row = lastError();
+    if (!key || !row || row.kind !== "notice") return;
+    const message = t("Kjøringen feilet: {error}", { error: lookupMessage(row.error ?? row.failure?.message) || t("Ukjent feil") });
+    // Clear first so a repeated identical failure still mutates the live region for screen readers.
+    setAnnouncement("");
+    const frame = requestAnimationFrame(() => setAnnouncement(message));
+    onCleanup(() => cancelAnimationFrame(frame));
+  }, { defer: true }));
+  const recovery: RunRecoveryValue = {
+    latest: (key) => lastError()?.key === key,
+    retry: async () => {
+      if (running() || rewinding) {
+        toast(t("Vent til svaret er ferdig, eller stopp det først."), "info");
+        return;
+      }
+      const last = users().at(-1);
+      if (!last) return;
+      if (!chat && !await confirmDialog({ title: t("Prøve kjøringen på nytt?"), text: t("Den siste meldingen sendes igjen, og stegene etter den fjernes fra samtalen. Endringer i filene fra den feilede kjøringen blir værende."), confirm: t("Prøv igjen") })) return;
+      if (!root.isConnected || users().at(-1) !== last || rewinding) return;
+      await rewind(last.key).catch(report);
+    },
   };
   const unregisterTools = props.tools?.({ threadId: props.model.id, search: openSearch, retryLast, exportMarkdown: () => void exportThread(props.model.id) });
   if (unregisterTools) onCleanup(unregisterTools);
@@ -765,6 +806,7 @@ export function Conversation(props: { model: ThreadModel; onThread: (id: string)
           <div ref={top} class="scroll-top" />
           <Show when={thread()?.forkedFrom && !props.model.hasOlder() ? thread() : undefined}>{(t) => <ForkBanner thread={t()} />}</Show>
           <ForkStart.Provider value={isForkStart}>
+          <RunRecovery.Provider value={recovery}>
           <RowThread.Provider value={thread}>
           <UserRowRegistry.Provider value={registerUser}>
             <ChapterOf.Provider value={chapterOf}>
@@ -776,7 +818,9 @@ export function Conversation(props: { model: ThreadModel; onThread: (id: string)
             </ChapterOf.Provider>
           </UserRowRegistry.Provider>
           </RowThread.Provider>
+          </RunRecovery.Provider>
           </ForkStart.Provider>
+          <div class="sr-only" role="alert" aria-atomic="true" data-testid="run-error-announcement">{announcement()}</div>
           <Show when={thread()?.forkedFrom && !forkStart() && props.model.chunks().length}><div class="row fork-end"><ForkDivider /></div></Show>
           <Show when={nowLine()}>{(activity) => <NowLine activity={activity()} onThread={props.onThread} />}</Show>
           <Show when={props.model.retry()} keyed>{(retry) => <RetryLine retry={retry} />}</Show>

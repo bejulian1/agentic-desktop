@@ -1,9 +1,10 @@
-import { createMemo, createSignal, For, onMount, Show, type JSX } from "solid-js";
+import { createMemo, For, onMount, Show, type JSX } from "solid-js";
 import type { ProviderConfig, Thread } from "../../../shared/protocol";
 import { formatTokens } from "../lib/format";
 import { t } from "../lib/i18n";
 import { app, projectGroup, report, saveSettings, setProjectGroup, setSettingsOpen } from "../state/app";
 import { closeArtifacts, room } from "../state/artifacts";
+import { homeStats, loadHomeStats } from "../state/home";
 import { openProfile, profileOpen } from "../state/nav";
 import { closeSkills } from "../state/skills-workspace";
 import { setSnoozed, toggleArchived } from "../state/thread-actions";
@@ -64,17 +65,14 @@ export function countConfiguredApiProviders(providers: readonly Pick<ProviderCon
 }
 
 export function SidebarNav(props: { inbox: boolean; attentionCount: number; afterPick: () => void }) {
-  const [usage, setUsage] = createSignal<typeof import("../state/home")>();
+  // state/home is in the main bundle anyway (main.tsx imports it), so it is imported directly.
   const tokenCount = createMemo(() => {
-    const tokens = usage()?.homeStats("7d")?.totalTokens;
+    const tokens = homeStats("7d")?.totalTokens;
     return tokens ? formatTokens(tokens) : "–";
   });
   const readyProviders = createMemo(() => countConfiguredApiProviders(app.providers));
   onMount(() => {
-    void import("../state/home").then((home) => {
-      setUsage(home);
-      home.loadHomeStats("7d");
-    }).catch(report);
+    try { loadHomeStats("7d"); } catch (err) { report(err); }
   });
 
   return (

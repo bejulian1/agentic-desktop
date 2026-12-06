@@ -15,9 +15,10 @@ flow("Kode-startsiden: hilsen uten prosjekt, prosjektkortet med miljø og GitHub
   const start = page.getByTestId("pane-empty");
   await start.locator(".home-title", { hasText: "Hva skal vi bygge?" }).waitFor();
   assert.equal(await start.locator(".home-mark").count(), 1, "det lille ikonet");
-  // The placeholder shows all three helpers.
+  // The placeholder stays short; the three helpers are the / $ @ buttons below the field.
   const hint = focused(page).getByTestId("composer-hint");
-  for (const part of ["/", "kommandoer", "@", "filer", "$", "skills"]) assert.match((await hint.textContent()) ?? "", new RegExp(part.replace("$", "\\$")));
+  assert.match((await hint.textContent()) ?? "", /Spør om hva som helst/);
+  assert.deepEqual(await focused(page).locator(".composer-trigger").allTextContents(), ["/Kommandoer", "$Skills", "@Filer"]);
 
   const project = await openProject(h, "Spill");
   const title = page.locator(".home-title", { hasText: "Hva skal vi jobbe med i Spill?" });

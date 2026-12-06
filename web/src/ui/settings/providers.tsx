@@ -3,6 +3,7 @@
 // to the server once and are never sent back, so no field here ever shows one. Round 14 (SPEC
 // 30.1): the server keeps them in the system keyring; KeyringNote says so when it cannot.
 import { createEffect, createMemo, createResource, createSignal, createUniqueId, For, onCleanup, onMount, Show, Suspense } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import { DictationSettings } from '../Dictation';
 import { del, get, patch, post } from "../../lib/api";
 import { formatTokens } from "../../lib/format";
@@ -19,6 +20,7 @@ import { Choice, Group, Page, Row, Segmented, Toggle, save } from "./parts";
 import { Select } from "../Select";
 import { LocalModelAdvisor } from "./local-model-advisor";
 import { splitDirectPresets } from "../../state/provider-tiers";
+import { savedPreset } from "../../state/provider-keys";
 import "../../styles/provider-disclosure.css";
 
 import { lookupMessage, plural, t } from "../../lib/i18n";
@@ -92,18 +94,31 @@ function ModelForm(props: { model?: ModelConfig; providerId: string; onDone: () 
   const [supportsImages, setSupportsImages] = createSignal(m ? m.supportsImages ?? false : kind() === "openai-compatible" && !provider()?.localKind);
   const [error, setError] = createSignal("");
   const [busy, setBusy] = createSignal(false);
+  const [checked, setChecked] = createSignal(false);
+  const contextProblem = () => {
+    const value = parseNumber(contextWindow());
+    return value === null || !Number.isInteger(value) || value < 1000 ? t("Skriv kontekstvinduet som et helt tall, for eksempel 200000.") : "";
+  };
+  const priceProblem = (text: string) => text.trim() === "" || parseNumber(text) !== null ? "" : t("Skriv prisen som et tall, for eksempel 3 eller 0,25.");
+  const ids = { context: createUniqueId(), input: createUniqueId(), output: createUniqueId() };
+  let form!: HTMLFormElement;
   const submit = async (event: Event) => {
     event.preventDefault();
     if (busy()) return;
+    setChecked(true);
+    if (contextProblem() || priceProblem(input()) || priceProblem(output()) || !name().trim() || !model().trim()) {
+      form.querySelector<HTMLElement>("[aria-invalid='true']")?.focus();
+      return;
+    }
     setBusy(true);
     setError("");
     const body: Record<string, unknown> = {
       providerId: props.providerId,
       name: name(),
       model: model(),
-      contextWindow: Number(contextWindow()),
-      inputPricePerMTok: input() === "" ? null : Number(input().replace(",", ".")),
-      outputPricePerMTok: output() === "" ? null : Number(output().replace(",", ".")),
+      contextWindow: parseNumber(contextWindow()),
+      inputPricePerMTok: input().trim() === "" ? null : parseNumber(input()),
+      outputPricePerMTok: output().trim() === "" ? null : parseNumber(output()),
       webSearch: webSearch(),
       supportsTools: supportsTools(),
       ...(kind() === "openai-compatible" ? { supportsImages: supportsImages() } : {}),
@@ -113,19 +128,23 @@ function ModelForm(props: { model?: ModelConfig; providerId: string; onDone: () 
       else await post("/api/models", body);
       props.onDone();
     } catch (err) {
-      setError((err as Error).message);
+      setError(lookupMessage((err as Error).message));
       report(err);
     } finally { setBusy(false); }
   };
   return (
-    <form class="form" onSubmit={submit} aria-label={t("Modell")}>
-      <label class="field"><span>{t("Navn")}</span><input class="input" required value={name()} onInput={(e) => setName(e.currentTarget.value)} /></label>
-      <label class="field"><span>{t("Modell-ID")}</span><input class="input" required value={model()} onInput={(e) => setModel(e.currentTarget.value)} spellcheck={false} /></label>
-      <label class="field"><span>{t("Kontekstvindu (tokens)")}</span><input class="input" inputmode="numeric" value={contextWindow()} onInput={(e) => setContextWindow(e.currentTarget.value)} /></label>
+    <form class="form" ref={form} onSubmit={submit} noValidate aria-label={t("Modell")}>
+      <label class="field field-required"><span>{t("Navn")}</span><input class="input" required aria-invalid={checked() && !name().trim()} value={name()} onInput={(e) => setName(e.currentTarget.value)} /></label>
+      <label class="field field-required"><span>{t("Modell-ID")}</span><input class="input" required aria-invalid={checked() && !model().trim()} value={model()} onInput={(e) => setModel(e.currentTarget.value)} spellcheck={false} /></label>
+      <label class="field"><span>{t("Kontekstvindu (tokens)")}</span><input class="input" inputmode="numeric" aria-invalid={checked() && !!contextProblem()} aria-describedby={checked() && contextProblem() ? ids.context : undefined} value={contextWindow()} onInput={(e) => setContextWindow(e.currentTarget.value)} /></label>
+      <Show when={checked() && contextProblem()}><p id={ids.context} class="field-error" role="alert">{contextProblem()}</p></Show>
       <div class="field-row">
-        <label class="field"><span>{t("Pris inn per million ($)")}</span><input class="input" inputmode="decimal" value={input()} onInput={(e) => setInput(e.currentTarget.value)} /></label>
-        <label class="field"><span>{t("Pris ut per million ($)")}</span><input class="input" inputmode="decimal" value={output()} onInput={(e) => setOutput(e.currentTarget.value)} /></label>
+        <label class="field"><span>{t("Pris inn per million ($)")}</span><input class="input" inputmode="decimal" aria-invalid={checked() && !!priceProblem(input())} aria-describedby={checked() && priceProblem(input()) ? ids.input : undefined} value={input()} onInput={(e) => setInput(e.currentTarget.value)} /></label>
+        <label class="field"><span>{t("Pris ut per million ($)")}</span><input class="input" inputmode="decimal" aria-invalid={checked() && !!priceProblem(output())} aria-describedby={checked() && priceProblem(output()) ? ids.output : undefined} value={output()} onInput={(e) => setOutput(e.currentTarget.value)} /></label>
       </div>
+      <Show when={checked() && priceProblem(input())}><p id={ids.input} class="field-error" role="alert">{priceProblem(input())}</p></Show>
+      <Show when={checked() && !priceProblem(input()) && priceProblem(output())}><p id={ids.output} class="field-error" role="alert">{priceProblem(output())}</p></Show>
+      <Show when={checked() && (!name().trim() || !model().trim())}><p class="field-error" role="alert">{t("Fyll ut navn og modell-ID.")}</p></Show>
       <label class="field-check">
         <input type="checkbox" role="switch" class="switch" checked={supportsTools()} onChange={(e) => setSupportsTools(e.currentTarget.checked)} />
         <span class="field-check-text">
@@ -155,6 +174,68 @@ function ModelForm(props: { model?: ModelConfig; providerId: string; onDone: () 
   );
 }
 
+const deleteModel = async (model: ModelConfig) => {
+  if (!await confirmDialog({ title: t("Slette {name}?", { name: model.name }), text: t("Modellen fjernes fra listen. Tråder som bruker den, bytter til standardmodellen."), confirm: t("Slett"), danger: true })) return;
+  await del(`/api/models/${model.id}`).catch(report);
+};
+
+// Numbers typed by hand: a comma works as a decimal mark; reject hex/scientific notation and NaN.
+const parseNumber = (text: string): number | null => {
+  const clean = text.trim().replace(",", ".");
+  if (!/^\d+(?:\.\d+)?$/.test(clean)) return null;
+  const value = Number(clean);
+  return Number.isFinite(value) && value >= 0 ? value : null;
+};
+
+// The key for a saved provider, entered again where the problem shows (a fetch that answered 401,
+// a welcome row without a key), so the context stays.
+function KeyFix(props: { provider: ProviderConfig; onSaved: () => void; onCancel: () => void }) {
+  const [key, setKey] = createSignal("");
+  const [error, setError] = createSignal("");
+  const [busy, setBusy] = createSignal(false);
+  const hintId = createUniqueId(), errorId = createUniqueId();
+  let input!: HTMLInputElement;
+  onMount(() => input.focus());
+  const submit = async (event: Event) => {
+    event.preventDefault();
+    if (busy()) return;
+    if (!key().trim()) {
+      setError(t("Skriv inn API-nøkkelen."));
+      input.focus();
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await patch(`/api/providers/${props.provider.id}`, { apiKey: key().trim() });
+      setKey("");
+      toast(t("Nøkkelen for {name} er lagret.", { name: props.provider.name }), "info");
+      props.onSaved();
+    } catch (err) {
+      setError(lookupMessage((err as Error).message));
+    } finally { setBusy(false); }
+  };
+  return (
+    <form class="connect-form key-fix" onSubmit={submit} noValidate aria-label={t("Endre nøkkel for {name}", { name: props.provider.name })} data-testid="key-fix">
+      <label class="field field-required"><span class="connect-label">{t("Ny API-nøkkel")}</span>
+        <SecretInput ref={(el) => (input = el)} label={t("Ny API-nøkkel")} placeholder={t("API-nøkkel")} value={key()} onInput={(value) => { setKey(value); setError(""); }}
+          invalid={!!error()} describedBy={error() ? `${errorId} ${hintId}` : hintId} />
+      </label>
+      <p id={hintId} class="provider-model-hint">{keyStorageHint()}</p>
+      <Show when={error()}><p id={errorId} class="field-error" role="alert">{error()}</p></Show>
+      <div class="form-actions">
+        <button type="button" class="btn" disabled={busy()} onClick={props.onCancel}>{t("Avbryt")}</button>
+        <button type="submit" class="btn btn-primary" disabled={busy()}>{busy() ? t("Lagrer…") : t("Lagre nøkkelen")}</button>
+      </div>
+    </form>
+  );
+}
+
+const keyStorageHint = () => app.keyring?.store === "session" ? t("Nøkkelen beholdes i minnet til du lukker appen.") : app.keyring?.store === "keyring" ? t("Nøkkelen lagres i systemets nøkkelring.") : t("Hvis nøkkelringen er utilgjengelig, beholdes nøkkelen bare i denne økten.");
+
+// A fetch that the provider refused because of the key.
+const keyProblem = (message: string) => /API-nøkkel|api[ _-]?key|\b40[13]\b|unauthori[sz]ed|forbidden|authenticat|invalid[ _-]?(x-)?api/i.test(message);
+
 function ProviderCard(props: { provider: ProviderConfig; preset?: ProviderPreset }) {
   const provider = () => props.provider;
   const [editing, setEditing] = createSignal(false);
@@ -173,9 +254,9 @@ function ProviderCard(props: { provider: ProviderConfig; preset?: ProviderPreset
     setTestResult(null);
     try {
       const result = await post<{ ok: boolean; message: string }>(`/api/providers/${provider().id}/test`, model ? { modelId: model.id } : undefined);
-      setTestResult({ ok: result.ok, message: model ? `${model.name} · ${result.message}` : result.message });
+      setTestResult({ ok: result.ok, message: model ? `${model.name} · ${lookupMessage(result.message)}` : lookupMessage(result.message) });
     } catch (err) {
-      setTestResult({ ok: false, message: (err as Error).message });
+      setTestResult({ ok: false, message: lookupMessage((err as Error).message) });
     } finally { setTesting(null); }
   };
   return (
@@ -190,7 +271,7 @@ function ProviderCard(props: { provider: ProviderConfig; preset?: ProviderPreset
         <div class="provider-actions">
           <Show when={!manual()}><button type="button" class="btn btn-small" disabled={!!testing()} aria-label={t("Test tilkobling")} onClick={() => void test()}>{testing() ? t("Tester…") : t("Test tilkobling")}</button></Show>
           <Show when={!mock()}>
-            <button type="button" class="btn btn-small btn-quiet" aria-label={t("Rediger {name}", { name: provider().name })} aria-expanded={editing()} onClick={() => setEditing(!editing())}>{t("Rediger leverandør")}</button>
+            <button type="button" class="btn btn-small btn-quiet" aria-label={t("Rediger leverandør {name}", { name: provider().name })} aria-expanded={editing()} onClick={() => setEditing(!editing())}>{t("Rediger leverandør")}</button>
             <button type="button" class="btn btn-small btn-quiet" aria-label={t("Koble fra {name}", { name: provider().name })} onClick={() => disconnect(provider())}>{t("Koble fra")}</button>
           </Show>
         </div>
@@ -217,8 +298,8 @@ function ProviderCard(props: { provider: ProviderConfig; preset?: ProviderPreset
               </Show>
               <Show when={!mock()}>
                 <Show when={manual() || local()}><button type="button" class="btn btn-small" disabled={!!testing()} aria-describedby={costNoteId} aria-label={t("Test modell {name}", { name: model.name })} onClick={() => void test(model)}>{testing() === model.id ? t("Tester…") : t("Test modell")}</button></Show>
-                <button type="button" class="btn btn-small" onClick={() => setModelForm(model)}>{t("Rediger")}</button>
-                <button type="button" class="btn btn-small" onClick={() => del(`/api/models/${model.id}`).catch(report)}>{t("Slett")}</button>
+                <button type="button" class="btn btn-small" aria-label={t("Rediger {name}", { name: model.name })} onClick={() => setModelForm(model)}>{t("Rediger")}</button>
+                <button type="button" class="btn btn-small" aria-label={t("Slett {name}", { name: model.name })} onClick={() => void deleteModel(model)}>{t("Slett")}</button>
               </Show>
             </li>
           )}
@@ -245,16 +326,24 @@ function ModelFetcher(props: { provider: ProviderConfig; onDone: () => void; onM
   const [filter, setFilter] = createSignal("");
   const [busy, setBusy] = createSignal(true);
   const [saving, setSaving] = createSignal(false);
+  const [fixingKey, setFixingKey] = createSignal(false);
   const known = () => new Set(app.models.filter((m) => m.providerId === props.provider.id).map((m) => m.model));
-  onMount(async () => {
+  const load = async (focusAfter = false) => {
+    setBusy(true);
+    setError("");
     try {
       setModels(await post<ListedModel[]>(`/api/providers/${props.provider.id}/models/fetch`));
     } catch (err) {
       setError((err as Error).message);
     } finally {
       setBusy(false);
+      if (focusAfter) restoreFetchFocus('input.input, [data-testid="fetch-edit-key"], .fetch-error-actions button');
     }
-  });
+  };
+  onMount(() => void load());
+  // A refused key is fixed right here: the list is fetched again with the new key.
+  const current = () => app.providers.find((p) => p.id === props.provider.id) ?? props.provider;
+  const offerKey = () => !current().localKind && (keyProblem(error()) || !current().hasKey);
   const toggle = (id: string) => {
     const next = new Set(picked());
     if (next.has(id)) next.delete(id);
@@ -274,10 +363,24 @@ function ModelFetcher(props: { provider: ProviderConfig; onDone: () => void; onM
       report(err);
     } finally { setSaving(false); }
   };
+  let fetcherBox!: HTMLDivElement;
+  const restoreFetchFocus = (selector: string) => requestAnimationFrame(() => {
+    fetcherBox?.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
+  });
   return (
-    <div class="fetcher" aria-label={t("Modeller fra leverandøren")}>
-      <Show when={!busy()} fallback={<p class="muted" role="status">{t("Henter modeller fra {name}…", { name: props.provider.name })}</p>}>
-        <Show when={!error()} fallback={<p class="test-result bad" role="alert">{error()}</p>}>
+    <div class="fetcher" ref={fetcherBox} role="group" aria-label={t("Modeller fra leverandøren")}>
+      <Show when={!busy()} fallback={<p class="muted" role="status" tabindex={-1}>{t("Henter modeller fra {name}…", { name: props.provider.name })}</p>}>
+        <Show when={!error()} fallback={
+          <Show when={!fixingKey()} fallback={<KeyFix provider={current()} onCancel={() => { setFixingKey(false); restoreFetchFocus('[data-testid="fetch-edit-key"], .fetch-error-actions button'); }} onSaved={() => { setFixingKey(false); restoreFetchFocus('[role="status"]'); void load(true); }} />}>
+            <div class="fetch-error">
+              <p class="test-result bad" role="alert">{lookupMessage(error())}</p>
+              <div class="fetch-error-actions">
+                <Show when={offerKey()}><button type="button" class="btn btn-small btn-primary" data-testid="fetch-edit-key" onClick={() => setFixingKey(true)}>{t("Endre nøkkel")}</button></Show>
+                <button type="button" class="btn btn-small" onClick={() => void load()}>{t("Prøv igjen")}</button>
+              </div>
+            </div>
+          </Show>
+        }>
           <input class="input" placeholder={t("Filtrer modeller")} aria-label={t("Filtrer modeller")} value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
           <ul class="fetch-list">
             <For each={shown()} fallback={<li class="muted">{t("Ingen modeller")}</li>}>
@@ -433,7 +536,7 @@ const customTypes = (): Array<{ value: CustomType; label: string }> => [
   { value: "anthropic", label: "Anthropic" },
 ];
 
-function ConnectView(props: { preset: ProviderPreset; active?: boolean; onClose: () => void }) {
+function ConnectView(props: { preset: ProviderPreset; active?: boolean; onClose: () => void; heading?: "h1" | "h2" }) {
   const custom = props.preset.id === "custom";
   const [customType, setCustomType] = createSignal<CustomType>("openai-compatible");
   const [name, setName] = createSignal("");
@@ -451,7 +554,18 @@ function ConnectView(props: { preset: ProviderPreset; active?: boolean; onClose:
   const offersModelId = () => custom ? customType() !== "anthropic" : props.preset.kind === "openai-compatible";
   const showAddress = !props.preset.baseUrl || props.preset.category === "local";
   const addressRequired = () => !custom || customType() !== "anthropic";
-  const canSubmit = () => !busy() && (!custom || !!name().trim()) && (!addressRequired() || !!address().trim()) && (!props.preset.keyRequired || !!key().trim());
+  // «Fortsett» is always there to press. What is missing is said next to the field after a try,
+  // instead of a grey button that does not say why.
+  const [checked, setChecked] = createSignal(false);
+  const problems = () => ({
+    name: custom && !name().trim() ? t("Skriv et navn for leverandøren.") : "",
+    address: !addressRequired() && !address().trim() ? ""
+      : !address().trim() ? t("Skriv API-adressen.")
+        : !/^https?:\/\/[^\s]+$/i.test(address().trim()) || !URL.canParse(address().trim()) ? t("Skriv en http- eller https-adresse.") : "",
+    key: props.preset.keyRequired && !key().trim() ? t("Skriv inn API-nøkkelen.") : "",
+  });
+  const shown = (field: "name" | "address" | "key") => checked() ? problems()[field] : "";
+  const ids = { name: createUniqueId(), address: createUniqueId(), key: createUniqueId(), keyHint: createUniqueId() };
   let keyInput!: HTMLInputElement;
   let addressInput!: HTMLInputElement;
   let nameInput!: HTMLInputElement;
@@ -472,7 +586,17 @@ function ConnectView(props: { preset: ProviderPreset; active?: boolean; onClose:
   });
   const submit = async (event: Event) => {
     event.preventDefault();
-    if (!canSubmit()) return;
+    if (busy()) return;
+    setChecked(true);
+    const problem = problems();
+    if (problem.name || problem.address || problem.key) {
+      if (problem.name) nameInput.focus();
+      else if (problem.address) {
+        view.querySelector<HTMLDetailsElement>(".connect-advanced")?.setAttribute("open", "");
+        addressInput.focus();
+      } else keyInput.focus();
+      return;
+    }
     setBusy(true);
     setError("");
     const body: Record<string, unknown> = custom
@@ -498,7 +622,7 @@ function ConnectView(props: { preset: ProviderPreset; active?: boolean; onClose:
       setProvider(created);
       if (!view.closest("[hidden]") && (addedModel() || !manual())) view.querySelector<HTMLElement>(addedModel() ? ".connect-done" : ".connect-model-status")?.focus();
     } catch (err) {
-      setError((err as Error).message);
+      setError(lookupMessage((err as Error).message));
     } finally {
       setBusy(false);
     }
@@ -506,35 +630,42 @@ function ConnectView(props: { preset: ProviderPreset; active?: boolean; onClose:
   const label = () => (custom ? t("Nøkkel") : t("{name}-API-nøkkel", { name: props.preset.name }));
   const optionalLabel = () => (custom ? t("Nøkkel (valgfri)") : t("{name}-API-nøkkel (valgfri)", { name: props.preset.name }));
   const addressField = (
-    <label class="field"><span class="connect-label">{t("API-adresse (Base URL)")}</span>
-      <input ref={addressInput} class="input" type="url" required={addressRequired()} spellcheck={false} autocomplete="off" value={address()} placeholder={local() ? "http://127.0.0.1:8080/v1" : !addressRequired() ? t("Standardadresse (valgfri)") : undefined} onInput={(e) => setAddress(e.currentTarget.value)} />
-    </label>
+    <>
+      <label class="field" classList={{ "field-required": addressRequired() }}><span class="connect-label">{t("API-adresse (Base URL)")}</span>
+        <input ref={addressInput} class="input" type="url" required={addressRequired()} spellcheck={false} autocomplete="off" value={address()} placeholder={local() ? "http://127.0.0.1:8080/v1" : !addressRequired() ? t("Standardadresse (valgfri)") : undefined}
+          aria-invalid={!!shown("address")} aria-describedby={shown("address") ? ids.address : undefined} onInput={(e) => setAddress(e.currentTarget.value)} />
+      </label>
+      <Show when={shown("address")}><p id={ids.address} class="field-error" role="alert">{shown("address")}</p></Show>
+    </>
   );
   return (
     <section class="connect-view" ref={view} aria-label={t("Koble til {name}", { name: props.preset.name })}>
       <div class="connect-bar">
         <button type="button" class="icon-button" aria-label={t("Tilbake til leverandørene")} title={t("Tilbake (Esc)")} disabled={busy()} onClick={props.onClose}><IconBack size={16} /></button>
       </div>
-      <h1 class="connect-title">
+      <Dynamic component={props.heading ?? "h1"} class="connect-title">
         <ProviderIcon brand={providerBrand({ kind: props.preset.kind, name: props.preset.name, presetId: props.preset.id, baseUrl: props.preset.baseUrl, localKind: props.preset.category === "local" })} size={20} decorative />
         <span>{t("Koble til {name}", { name: props.preset.name })}</span>
-      </h1>
+      </Dynamic>
       <Show
         when={provider()}
         fallback={
-          <form class="connect-form" onSubmit={submit} aria-label={t("Koble til {name}", { name: props.preset.name })}>
+          <form class="connect-form" onSubmit={submit} noValidate aria-label={t("Koble til {name}", { name: props.preset.name })}>
             <Show when={props.preset.note}><p class="connect-text">{lookupMessage(props.preset.note)}</p></Show>
             <Show when={props.preset.docsUrl}><a class="provider-docs-link" href={props.preset.docsUrl} target="_blank" rel="noreferrer noopener">{t("Dokumentasjon for {name}", { name: props.preset.name })}</a></Show>
             <Show when={custom}>
-              <label class="field"><span class="connect-label">{t("Navn")}</span><input ref={nameInput} class="input" required value={name()} onInput={(e) => setName(e.currentTarget.value)} /></label>
+              <label class="field field-required"><span class="connect-label">{t("Navn")}</span><input ref={nameInput} class="input" required aria-invalid={!!shown("name")} aria-describedby={shown("name") ? ids.name : undefined} value={name()} onInput={(e) => setName(e.currentTarget.value)} /></label>
+              <Show when={shown("name")}><p id={ids.name} class="field-error" role="alert">{shown("name")}</p></Show>
               <div class="field"><span class="connect-label">{t("Type")}</span><Select<CustomType> active={props.active} label={t("Type")} class="field-select" value={customType()} options={customTypes()} onChange={setCustomType} /></div>
             </Show>
             <Show when={showAddress}>{addressField}</Show>
             <Show when={local()}><p class="provider-model-hint">{t("Start serveren først. For en annen maskin, bruk dens adresse. Bruk HTTPS hvis nøkkelen eller innholdet må krypteres på nettverket.")}</p></Show>
-            <label class="field"><span class="connect-label">{props.preset.keyRequired ? label() : optionalLabel()}</span>
-              <SecretInput ref={(el) => (keyInput = el)} label={custom || props.preset.keyRequired ? label() : optionalLabel()} placeholder={t("API-nøkkel")} value={key()} onInput={setKey} />
+            <label class="field" classList={{ "field-required": props.preset.keyRequired }}><span class="connect-label">{props.preset.keyRequired ? label() : optionalLabel()}</span>
+              <SecretInput ref={(el) => (keyInput = el)} label={custom || props.preset.keyRequired ? label() : optionalLabel()} placeholder={t("API-nøkkel")} value={key()} onInput={setKey}
+                invalid={!!shown("key")} describedBy={shown("key") ? `${ids.key} ${ids.keyHint}` : ids.keyHint} />
             </label>
-            <p class="provider-model-hint">{app.keyring?.store === "session" ? t("Nøkkelen beholdes i minnet til du lukker appen.") : app.keyring?.store === "keyring" ? t("Nøkkelen lagres i systemets nøkkelring.") : t("Hvis nøkkelringen er utilgjengelig, beholdes nøkkelen bare i denne økten.")}</p>
+            <Show when={shown("key")}><p id={ids.key} class="field-error" role="alert">{shown("key")}</p></Show>
+            <p class="provider-model-hint" id={ids.keyHint}>{keyStorageHint()}</p>
             <Show when={!showAddress}><details class="connect-advanced"><summary>{t("Adresse")}</summary>{addressField}</details></Show>
             <Show when={offersModelId()}>
               <label class="field"><span class="connect-label">{t("Modell-ID (valgfri)")}</span>
@@ -543,7 +674,7 @@ function ConnectView(props: { preset: ProviderPreset; active?: boolean; onClose:
               <p id={modelHintId} class="provider-model-hint">{t("Modellen legges til med en gang. La feltet stå tomt for å velge fra leverandørens liste etterpå.")}</p>
             </Show>
             <Show when={error()}><p class="test-result bad" role="alert">{error()}</p></Show>
-            <div><button type="submit" class="btn btn-primary" disabled={!canSubmit()}>{busy() ? t("Lagrer…") : t("Fortsett")}</button></div>
+            <div><button type="submit" class="btn btn-primary" aria-disabled={busy() || undefined}>{busy() ? t("Lagrer…") : t("Fortsett")}</button></div>
           </form>
         }
       >
@@ -579,17 +710,6 @@ const categories = (): { value: CatalogCategory; label: string }[] => [
 ];
 const categoryLabel = (category: Exclude<CatalogCategory, "all">): string => ({ cloud: t("Sky"), gateway: t("Gateway"), local: t("Lokal drift") })[category];
 const CATALOG_PAGE_SIZE = 8;
-
-// Older connections have no saved preset ID. Prefer the provider's name when multiple
-// installations share a URL (common with local servers), otherwise match only a unique URL.
-function savedPreset(provider: ProviderConfig, presets: ProviderPreset[]): ProviderPreset | undefined {
-  if (provider.presetId) return presets.find((preset) => preset.id === provider.presetId);
-  const candidates = presets.filter((preset) => preset.id !== "custom" && preset.kind === provider.kind);
-  const named = candidates.find((preset) => preset.name === provider.name);
-  if (named) return named;
-  const matches = candidates.filter((preset) => !!preset.baseUrl && preset.baseUrl === provider.baseUrl);
-  return matches.length === 1 ? matches[0] : undefined;
-}
 
 function localDetection() {
   const [detected, setDetected] = createSignal<DetectedLocalProvider[]>([]);
@@ -669,6 +789,13 @@ function ProviderCatalog(props: {
     }).sort((left, right) => Number(detectedById().has(right.id)) - Number(detectedById().has(left.id)));
   });
   const count = () => results().length + (filteredView() ? 0 : tiers().primary.length);
+  // The count is said once typing pauses, not on every key.
+  const [announced, setAnnounced] = createSignal("");
+  createEffect(() => {
+    const text = filteredView() ? plural(count(), "{count} leverandør", "{count} leverandører") : "";
+    const timer = setTimeout(() => setAnnounced(text), 700);
+    onCleanup(() => clearTimeout(timer));
+  });
   let search!: HTMLInputElement;
   let list!: HTMLUListElement;
   const updateQuery = (value: string) => { setQuery(value); setLimit(CATALOG_PAGE_SIZE); };
@@ -719,7 +846,7 @@ function ProviderCatalog(props: {
     );
   };
   return (
-    <Group title={t("Leverandørkatalog")} action={<span class="provider-count" role="status">{plural(count(), "{count} leverandør", "{count} leverandører")}</span>}>
+    <Group title={t("Leverandørkatalog")} action={<><span class="provider-count">{plural(count(), "{count} leverandør", "{count} leverandører")}</span><span class="sr-only" role="status">{announced()}</span></>}>
       <div class="provider-catalog-tools">
         <div class="settings-search">
           <IconSearch size={14} />
@@ -807,15 +934,29 @@ export function Providers(props: { active?: boolean; welcome?: boolean } = {}) {
   const welcomeBody = () => <>
     <Group>
       <DefaultModelRow welcome />
-      <For each={app.providers.filter((provider) => !MOCK_PROVIDER(provider))}>{(provider) =>
-        <div class="welcome-saved-provider" id={`provider-card-${provider.id}`} tabindex={-1}>
+      <For each={app.providers.filter((provider) => !MOCK_PROVIDER(provider))}>{(provider) => {
+        // The key can be added or replaced right here, without leaving the welcome page.
+        const [fixing, setFixing] = createSignal(false);
+        const current = () => app.providers.find((p) => p.id === provider.id) ?? provider;
+        let keyButton: HTMLButtonElement | undefined;
+        const closeKeyFix = () => {
+          setFixing(false);
+          requestAnimationFrame(() => keyButton?.focus({ preventScroll: true }));
+        };
+        return <div class="welcome-saved-provider" id={`provider-card-${provider.id}`} tabindex={-1}>
           <Row label={provider.name}>
-            <Show when={presetFor(provider)?.keyRequired && !provider.hasKey} fallback={ready(app.models.some((model) => model.providerId === provider.id))}>
+            <Show when={presetFor(current())?.keyRequired && !current().hasKey} fallback={ready(app.models.some((model) => model.providerId === provider.id))}>
               <span class="muted">{t("Ingen nøkkel satt")}</span>
             </Show>
+            <Show when={!current().localKind}>
+              <button type="button" ref={keyButton} class="btn btn-small btn-quiet" aria-expanded={fixing()} aria-label={current().hasKey ? t("Endre nøkkel for {name}", { name: provider.name }) : t("Legg til nøkkel for {name}", { name: provider.name })} onClick={() => setFixing(!fixing())}>
+                {current().hasKey ? t("Endre nøkkel") : t("Legg til nøkkel")}
+              </button>
+            </Show>
           </Row>
-        </div>
-      }</For>
+          <Show when={fixing()}><div class="welcome-key-fix"><KeyFix provider={current()} onCancel={closeKeyFix} onSaved={closeKeyFix} /></div></Show>
+        </div>;
+      }}</For>
       <DetectLocalRow detection={detection} />
       <For each={detection.detected()}>{(match) =>
         <Show when={presets.latest?.find((preset) => preset.id === match.presetId)}>{(preset) =>
@@ -858,7 +999,7 @@ export function Providers(props: { active?: boolean; welcome?: boolean } = {}) {
         </Page>
         </Show>
       </div>
-      <Show when={connecting()} keyed>{(preset) => <ConnectView preset={preset} active={props.active} onClose={close} />}</Show>
+      <Show when={connecting()} keyed>{(preset) => <ConnectView preset={preset} active={props.active} onClose={close} heading={props.welcome ? "h2" : "h1"} />}</Show>
     </>
   );
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { pluralKey, resolveLanguage, translate } from "../../shared/i18n.ts";
-import { flow, openProject, openTool, send } from "./harness.ts";
+import { flow, openProject, openTool, send, waitFor } from "./harness.ts";
 
 test("system language matching, fallback, placeholders and plurals", () => {
   for (const locale of ["nb-NO", "nn-NO", "no"]) assert.equal(resolveLanguage(undefined, [locale]), "nb");
@@ -25,11 +25,11 @@ flow("changing language updates settings and navigation without a reload and sur
   await page.getByRole("button", { name: "Appearance", exact: true }).click();
   await page.getByRole("heading", { name: "Theme and color", exact: true }).waitFor();
   await page.getByRole("button", { name: "Back to the app", exact: true }).click();
-  await page.getByRole("button", { name: "Code", exact: true }).first().waitFor();
+  await page.getByRole("button", { name: "Chat & Code", exact: true }).first().waitFor();
   assert.equal(await page.evaluate(() => performance.timeOrigin), origin);
   assert.equal((await api("GET", "/api/bootstrap")).settings.language, "en");
   await page.reload();
-  await page.getByRole("button", { name: "Code", exact: true }).first().waitFor();
+  await page.getByRole("button", { name: "Chat & Code", exact: true }).first().waitFor();
   assert.equal(await page.locator("html").getAttribute("lang"), "en");
 });
 
@@ -69,5 +69,6 @@ flow("English composer, settings and side panel retain responsive controls", asy
   assert.equal(await split.getAttribute("aria-label"), "Split down");
   assert.notEqual(await split.evaluate(button => getComputedStyle(button).display), "none");
   await page.setViewportSize({ width: 480, height: 850 });
-  assert.equal(await split.evaluate(button => getComputedStyle(button).display), "none");
+  // The top bar re-renders after the resize; wait until Split down is gone or hidden instead of reading a detached node.
+  await waitFor(async () => await split.count() === 0 || await split.evaluate(button => button.isConnected && getComputedStyle(button).display === "none").catch(() => false), "Split down skjules på smal skjerm");
 });

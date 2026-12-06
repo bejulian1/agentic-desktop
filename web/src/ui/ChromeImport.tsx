@@ -11,6 +11,7 @@ import { report, toast } from "../state/app";
 import { IconBookmark, IconGlobe, IconShield } from "./icons";
 import { IconHistory } from "./nav-icons";
 import { chromeImportOpen, setChromeImportOpen } from "./dialog-state";
+import { radioKeys, radioTabIndex } from "./radio-keys";
 
 const [imported, setImported] = createSignal<BrowserImported | null>(null);
 let loading: Promise<void> | null = null;
@@ -118,14 +119,15 @@ function ImportDialog() {
       <p class="chrome-import-lead"><IconShield size={14} /><span>{t("Leser bare bokmerker og, hvis du vil, historikk fra profilen du velger. Aldri passord, informasjonskapsler, kort eller økter.")}</span></p>
       <Show when={!profiles.loading} fallback={<p class="muted">{t("Ser etter profiler…")}</p>}>
         <Show when={profiles()?.length} fallback={<p class="chrome-import-none" data-testid="chrome-import-none">{t("Fant ingen Chrome- eller Chromium-profil med bokmerker eller historikk på denne maskinen.")}</p>}>
-          <div class="chrome-import-profiles" role="radiogroup" aria-label={t("Profil")}>
+          <div class="chrome-import-profiles" role="radiogroup" aria-label={t("Profil")} onKeyDown={(e) => radioKeys(e)}>
             <For each={profiles()}>
-              {(profile) => (
+              {(profile, index) => (
                 <button
                   type="button"
                   role="radio"
                   class="chrome-import-profile"
                   aria-checked={chosen() === profile}
+                  tabindex={radioTabIndex(chosen() === profile, index() === 0, !!chosen() && !!profiles()?.includes(chosen()!))}
                   onClick={() => setChosen(profile)}
                 >
                   <IconGlobe size={15} />

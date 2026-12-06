@@ -78,12 +78,12 @@ flow("en egendefinert lokal server uten modelliste kan legges til for hånd", as
   await view.getByRole("button", { name: "Legg til modell", exact: true }).click();
   const card = page.getByRole("group", { name: "Min modellserver", exact: true });
   await card.getByText("my-local-chat", { exact: true }).first().waitFor();
-  await card.getByRole("button", { name: "Rediger", exact: true }).click();
+  await card.getByRole("button", { name: "Rediger my-local-chat", exact: true }).click();
   assert.equal(await card.getByLabel("Kontekstvindu (tokens)").inputValue(), "4096");
   assert.equal(await card.getByRole("switch", { name: /Verktøykall/ }).isChecked(), false);
   await card.getByRole("form", { name: "Modell" }).getByRole("button", { name: "Avbryt" }).click();
   assert.equal(llm.requests[0].headers.authorization, "Bearer local-test-key");
-  await card.getByRole("button", { name: "Rediger Min modellserver" }).click();
+  await card.getByRole("button", { name: "Rediger leverandør Min modellserver", exact: true }).click();
   const settings = card.getByRole("form", { name: "Leverandør" });
   await settings.getByRole("checkbox", { name: "Fjern nøkkelen fra dette oppsettet" }).check();
   await settings.getByRole("button", { name: "Lagre" }).click();

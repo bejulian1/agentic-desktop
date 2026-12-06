@@ -70,3 +70,25 @@
   background: var(--surface-2);
 }
 .provider-cards .card-head .card-title { flex: 1; min-width: 180px; }
+
+/* Connecting a provider (also on the welcome page, where settings-polish.css is not loaded). */
+.provider-docs-link {
+  display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; color: var(--text-2); font-size: var(--text-sm);
+  text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; border-radius: var(--radius-sm);
+  transition: color var(--dur-1) var(--ease-out), text-decoration-color var(--dur-1) var(--ease-out);
+}
+.provider-docs-link::after { content: "↗"; font-size: 0.85em; color: var(--text-3); }
+.provider-docs-link:hover { color: var(--accent-text); text-decoration-color: currentColor; }
+.provider-docs-link:visited { color: var(--text-2); }
+/* Required fields: a small dot after the label (no text, so the field's name stays the same), and
+   the message under a field that was left empty or is wrong. */
+.field-required > span:first-child::after, .field-required > .connect-label::after {
+  content: ""; display: inline-block; width: 5px; height: 5px; margin: 0 0 2px 6px; border-radius: 50%; background: var(--danger); vertical-align: middle; opacity: 0.75;
+}
+:is(.connect-form, .form) > .field-error { margin: -6px 0 0; color: var(--danger); font-size: var(--text-sm); }
+.input[aria-invalid="true"], .secret-input:has(.input[aria-invalid="true"]) .input { border-color: var(--danger); }
+.fetch-error { display: flex; flex-direction: column; gap: var(--space-2); }
+.fetch-error .test-result { margin: 0; }
+.fetch-error-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.key-fix { padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-2, var(--surface)); }
+.welcome-key-fix { padding: 0 0 var(--space-3); }

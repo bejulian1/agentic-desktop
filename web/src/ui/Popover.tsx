@@ -1,8 +1,13 @@
 import { createEffect, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
 
+// The controls a keyboard can reach inside an open popover, in order.
+export const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 // A menu anchored to its trigger. The document listener exists only while it is open.
-export function Popover(props: { open: boolean; onClose: () => void; trigger: JSX.Element; children: JSX.Element; align?: "left" | "right"; fixed?: boolean; portal?: boolean; below?: boolean; returnFocus?: boolean; stable?: boolean; gap?: number; panelClass?: string; class?: string }) {
+// autoFocus moves the focus into the panel when it opens: `true` takes the first control, a string
+// is a selector inside the panel (for example a heading with tabindex="-1").
+export function Popover(props: { open: boolean; onClose: () => void; trigger: JSX.Element; children: JSX.Element; align?: "left" | "right"; fixed?: boolean; portal?: boolean; below?: boolean; returnFocus?: boolean; autoFocus?: boolean | string; stable?: boolean; gap?: number; panelClass?: string; class?: string }) {
   let root!: HTMLDivElement;
   let popup: HTMLDivElement | undefined;
   // Fixed menus follow their trigger through panel and window resizes. Keep the opening side
@@ -79,7 +84,17 @@ export function Popover(props: { open: boolean; onClose: () => void; trigger: JS
   });
   const Panel = () => {
     let element!: HTMLDivElement;
-    onMount(() => { if (props.portal) place(element); });
+    onMount(() => {
+      if (props.portal) place(element);
+      if (!props.autoFocus) return;
+      // After placement, so the focus does not scroll a panel that is still at 0,0 into view.
+      const frame = requestAnimationFrame(() => {
+        if (!element.isConnected || element.contains(document.activeElement)) return;
+        const selector = typeof props.autoFocus === "string" ? props.autoFocus : FOCUSABLE;
+        element.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
+      });
+      onCleanup(() => cancelAnimationFrame(frame));
+    });
     return <div
       class={`popover ${props.panelClass ?? ""}`}
       classList={{ right: props.align === "right", fixed: props.fixed, below: props.below, "stable-geometry": props.stable }}

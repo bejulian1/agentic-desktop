@@ -92,6 +92,13 @@
   --danger-soft: #fdecea;
   --ok: #1a7f45; /* round 8: 4.5:1 on every surface (scripts/kontrast.ts) */
   --warn: #9a6200;
+  --favorite-star: #c27803;
+  /* The Annoter element card: a dark tooltip on any page, so it keeps its own colours in both themes. */
+  --annotate-outline: #3199ff;
+  --annotate-outline-fill: rgb(49 153 255 / 0.06);
+  --annotate-card-bg: #101b2df2;
+  --annotate-card-text: #f3f7ff;
+  --annotate-card-muted: #aebbd0;
   --warn-soft: #fdf4e2;
   --add-bg: #e7f5ec;
   --add-text: #1d6b3d;
@@ -161,6 +168,7 @@
   --danger-soft: #3d2624;
   --ok: #6fcf97;
   --warn: #e2b660;
+  --favorite-star: #f5a524;
   --warn-soft: #3a3120;
   --add-bg: #1f3427;
   --add-text: #8bd3a6;
@@ -531,6 +539,7 @@ kbd.recording { color: var(--accent-text); border-color: var(--accent); }
 
 .sidebar-resize { position: absolute; top: 0; bottom: 0; right: -3px; width: 6px; z-index: 3; cursor: col-resize; touch-action: none; }
 .sidebar-resize:hover, .panel-resize:hover { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.sidebar-resize:focus-visible, .panel-resize:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; background: color-mix(in srgb, var(--focus-ring) 60%, transparent); }
 
 /* Popovers and menus. These float, so they may have a shadow. */
 
@@ -847,8 +856,13 @@ kbd.recording { color: var(--accent-text); border-color: var(--accent); }
   display: flex; gap: var(--space-2); width: calc(100% - 40px); max-width: calc(var(--content-max) - 40px); margin: 6px auto; padding: 10px 14px;
   border-radius: var(--radius-lg); background: var(--danger-soft); color: var(--danger);
 }
-.error-card .icon { margin-top: 3px; }
+.error-card .icon { flex: none; margin-top: 3px; }
+.error-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .error-text { color: var(--text); overflow-wrap: anywhere; }
+.error-hint { color: var(--text-2); font-size: var(--text-sm); }
+.error-actions { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin-top: var(--space-2); }
+.error-actions:empty { display: none; }
+.error-actions .btn { gap: 5px; }
 .to-bottom {
   position: absolute; left: 0; right: 0; margin-inline: auto; bottom: 10px; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center;
   border-radius: 50%; background: var(--surface); border: 1px solid var(--border-strong); color: var(--text-2); box-shadow: var(--shadow-pop);
@@ -1212,6 +1226,7 @@ dialog::backdrop { background: var(--scrim); }
 .project-settings .setting { padding: var(--space-3) 0; }
 
 .toasts { position: fixed; right: 14px; top: calc(var(--topbar-h) + 8px); z-index: 80; display: flex; flex-direction: column; gap: 6px; max-width: min(380px, calc(100vw - 28px)); }
+.toasts-group { display: contents; }
 .toast, .toast-ghost { display: flex; align-items: flex-start; gap: var(--space-2); min-width: 0; padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3); border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-pop); font-size: var(--text-sm); overflow-wrap: anywhere; }
 :is(.toast, .toast-ghost) span { flex: 1; min-width: 0; padding-top: 2px; }
 :is(.toast, .toast-ghost).error { border-color: color-mix(in srgb, var(--danger) 60%, transparent); }

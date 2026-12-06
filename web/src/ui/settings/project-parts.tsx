@@ -17,6 +17,7 @@ import { iconFor, ProjectGlyph } from "../ProjectGlyph";
 import { modelProvider, ProviderGlyph } from "../ProviderGlyph";
 // The chips are also used in Rediger prosjekt, which can open before Innstillinger → Prosjekter has loaded.
 import "../../styles/projects-settings.css";
+import { radioKeys, radioTabIndex } from "../radio-keys";
 
 // Effort labels, the same words as the composer's effort button.
 export const effortLabel = (value: ReasoningEffort): string => ({
@@ -193,18 +194,18 @@ export function ChatIconDialog(props: { icon: string | null; color: string | nul
   };
   return (
     <IconDialog title={t("Velg prosjektikon")} intro={t("Velg et av ikonene for Chat-prosjekter og en farge.")} testid="chat-icon-dialog" preview={<ChatProjectGlyph project={{ icon: icon(), color: color() }} size={20} />} onClose={props.onClose} onSave={() => void save()} saving={saving()}>
-      <div class="icon-picker-colors" role="radiogroup" aria-label={t("Farge")}>
-        <button type="button" role="radio" class="swatch swatch-none" aria-checked={!color()} aria-label={t("Automatisk farge")} title={t("Automatisk farge: valgt ut fra prosjektet")} onClick={() => setColor(null)} />
+      <div class="icon-picker-colors" role="radiogroup" aria-label={t("Farge")} onKeyDown={(e) => radioKeys(e)}>
+        <button type="button" role="radio" class="swatch swatch-none" aria-checked={!color()} tabindex={radioTabIndex(!color(), true, PROJECT_COLORS.some((c) => c.id === color()))} aria-label={t("Automatisk farge")} title={t("Automatisk farge: valgt ut fra prosjektet")} onClick={() => setColor(null)} />
         <For each={PROJECT_COLORS}>
-          {(c) => <button type="button" role="radio" class="swatch" aria-checked={color() === c.id} aria-label={lookupMessage(c.label)} title={lookupMessage(c.label)} style={`--swatch:${c.value}`} onClick={() => setColor(c.id)} />}
+          {(c) => <button type="button" role="radio" class="swatch" aria-checked={color() === c.id} tabindex={color() === c.id ? 0 : -1} aria-label={lookupMessage(c.label)} title={lookupMessage(c.label)} style={`--swatch:${c.value}`} onClick={() => setColor(c.id)} />}
         </For>
       </div>
-      <div class="icon-picker-grid" role="radiogroup" aria-label={t("Ikoner")}>
+      <div class="icon-picker-grid" role="radiogroup" aria-label={t("Ikoner")} onKeyDown={(e) => radioKeys(e)}>
         <For each={CHAT_PROJECT_ICONS}>
-          {(id) => {
+          {(id, index) => {
             const Icon = iconFor(id);
             const tint = () => PROJECT_COLORS.find((c) => c.id === color())?.value;
-            return <button type="button" role="radio" class="icon-picker-cell" aria-checked={icon() === id} aria-label={labels[id] ?? id} title={labels[id] ?? id} style={tint() ? `color:${tint()}` : undefined} onClick={() => setIcon(id)}>{Icon ? Icon({ size: 18 }) : null}</button>;
+            return <button type="button" role="radio" class="icon-picker-cell" aria-checked={icon() === id} tabindex={radioTabIndex(icon() === id, index() === 0, CHAT_PROJECT_ICONS.some((other) => other === icon()))} aria-label={labels[id] ?? id} title={labels[id] ?? id} style={tint() ? `color:${tint()}` : undefined} onClick={() => setIcon(id)}>{Icon ? Icon({ size: 18 }) : null}</button>;
           }}
         </For>
       </div>

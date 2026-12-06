@@ -20,7 +20,7 @@ interface Shown extends MemoryItem {
 const MAX_CHARS = 300;
 
 export function Memories(props: { target?: string | null }) {
-  const chatTargets = new Set(["Systeminstruks", "Om deg", "Tone", "Oppdater minnet av seg selv", "Lagrede Chat-minner", "Lokal dato og tid", "Modell og leverandør", "Omtrentlig posisjon"]);
+  const chatTargets = new Set(["Systeminstruks", "Om deg", "Personlighet", "Oppdater minnet av seg selv", "Lagrede Chat-minner", "Lokal dato og tid", "Modell og leverandør", "Omtrentlig posisjon"]);
   const [memoryMode, setMemoryMode] = createSignal<"chat" | "code">(props.target ? (chatTargets.has(props.target) ? "chat" : "code") : settingsOpen() === "chat-personal" ? "chat" : activeMode());
   createEffect(() => {
     if (props.target) setMemoryMode(chatTargets.has(props.target) ? "chat" : "code");

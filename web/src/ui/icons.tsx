@@ -94,6 +94,8 @@ export const IconGauge = (p: P) => <Svg {...p}><path d="M2.75 11.5a5.5 5.5 0 1 1
 export const IconPlug = (p: P) => <Svg {...p}><path d="M5.5 2v3M10.5 2v3M4 5h8v2.5a4 4 0 0 1-8 0zM8 11.5V14" /></Svg>;
 export const IconSliders = (p: P) => <Svg {...p}><path d="M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6" /><circle cx="10" cy="4.5" r="1.5" /><circle cx="6" cy="11.5" r="1.5" /></Svg>;
 export const IconServer = (p: P) => <Svg {...p}><rect x="2.5" y="2.5" width="11" height="4.5" rx="1.25" /><rect x="2.5" y="9" width="11" height="4.5" rx="1.25" /><path d="M5 4.75h.01M5 11.25h.01" /></Svg>;
+// Lagring in Innstillinger: a database cylinder, so it does not look like Prosjekter's folder.
+export const IconDatabase = (p: P) => <Svg {...p}><ellipse cx="8" cy="3.75" rx="5" ry="1.75" /><path d="M3 3.75v8.5c0 .97 2.24 1.75 5 1.75s5-.78 5-1.75v-8.5M3 8c0 .97 2.24 1.75 5 1.75S13 8.97 13 8" /></Svg>;
 export const IconAnchor = (p: P) => <Svg {...p}><circle cx="8" cy="3.75" r="1.5" /><path d="M8 5.25V14M5.5 7.5h5M2.75 9.5a5.25 4.5 0 0 0 10.5 0" /></Svg>;
 export const IconWorktree = (p: P) => <Svg {...p}><circle cx="4" cy="3.5" r="1.5" /><circle cx="4" cy="12.5" r="1.5" /><circle cx="12" cy="8" r="1.5" /><path d="M4 5v6M4 8h6.5" /></Svg>;
 export const IconBook = (p: P) => <Svg {...p}><path d="M3 3.25A1.25 1.25 0 0 1 4.25 2H13v10H4.25A1.25 1.25 0 0 0 3 13.25zM3 13.25A1.25 1.25 0 0 0 4.25 14.5H13" /></Svg>;

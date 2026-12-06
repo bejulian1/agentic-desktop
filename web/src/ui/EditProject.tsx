@@ -15,6 +15,7 @@ import { iconFor, ProjectGlyph } from "./ProjectGlyph";
 import { AgentTab, SourcesTab } from "./ProjectSettings";
 import { cleanScriptDraft, ProjectScriptsEditor, scriptProblem } from "./ProjectScriptsEditor";
 import { editing, setEditing, type ProjectTab } from "./dialog-state";
+import { radioKeys, radioTabIndex } from "./radio-keys";
 
 // The state is in dialog-state.ts, so this file loads only when the dialog opens.
 export { openEditProject, type ProjectTab } from "./dialog-state";
@@ -83,10 +84,10 @@ export function IconPicker(props: { icon: string | null; color: string | null; o
           <input class="search-input" type="search" placeholder={tab() === "emoji" ? t("Søk etter emoji") : t("Søk etter ikoner")} aria-label={t("Søk etter ikoner")} value={query()} onInput={(e) => setQuery(e.currentTarget.value)} />
         </label>
       </Show>
-      <div class="icon-picker-colors" role="radiogroup" aria-label={t("Farge")}>
-        <button type="button" role="radio" class="swatch swatch-none" aria-checked={!props.color} aria-label={t("Automatisk farge")} title={t("Automatisk farge: valgt ut fra prosjektet")} onClick={() => props.onColor(null)} />
+      <div class="icon-picker-colors" role="radiogroup" aria-label={t("Farge")} onKeyDown={(e) => radioKeys(e)}>
+        <button type="button" role="radio" class="swatch swatch-none" aria-checked={!props.color} tabindex={radioTabIndex(!props.color, true, PROJECT_COLORS.some((c) => c.id === props.color))} aria-label={t("Automatisk farge")} title={t("Automatisk farge: valgt ut fra prosjektet")} onClick={() => props.onColor(null)} />
         <For each={PROJECT_COLORS}>
-          {(c) => <button type="button" role="radio" class="swatch" aria-checked={props.color === c.id} aria-label={lookupMessage(c.label)} title={lookupMessage(c.label)} style={`--swatch:${c.value}`} onClick={() => props.onColor(c.id)} />}
+          {(c) => <button type="button" role="radio" class="swatch" aria-checked={props.color === c.id} tabindex={props.color === c.id ? 0 : -1} aria-label={lookupMessage(c.label)} title={lookupMessage(c.label)} style={`--swatch:${c.value}`} onClick={() => props.onColor(c.id)} />}
         </For>
       </div>
       <Show when={tab() === "mono"}>
@@ -117,23 +118,23 @@ export function IconPicker(props: { icon: string | null; color: string | null; o
         </div>
       </Show>
       <Show when={tab() !== "mono"}>
-      <div class="icon-picker-grid" role="radiogroup" aria-label={tab() === "emoji" ? t("Emoji") : t("Ikoner")}>
+      <div class="icon-picker-grid" role="radiogroup" aria-label={tab() === "emoji" ? t("Emoji") : t("Ikoner")} onKeyDown={(e) => radioKeys(e)}>
         <Show
           when={tab() === "icons"}
           fallback={
             <For each={emojis()} fallback={<p class="muted small">{t("Ingen treff")}</p>}>
-              {([emoji, words]) => (
-                <button type="button" role="radio" class="icon-picker-cell emoji" aria-checked={props.icon === `emoji:${emoji}`} aria-label={words} title={words} onClick={() => props.onIcon(`emoji:${emoji}`)}>{emoji}</button>
+              {([emoji, words], index) => (
+                <button type="button" role="radio" class="icon-picker-cell emoji" aria-checked={props.icon === `emoji:${emoji}`} tabindex={radioTabIndex(props.icon === `emoji:${emoji}`, index() === 0, emojis().some(([other]) => props.icon === `emoji:${other}`))} aria-label={words} title={words} onClick={() => props.onIcon(`emoji:${emoji}`)}>{emoji}</button>
               )}
             </For>
           }
         >
           <For each={icons()} fallback={<p class="muted small">{t("Ingen treff")}</p>}>
-            {(id) => {
+            {(id, index) => {
               const Icon = iconFor(id);
               const color = () => PROJECT_COLORS.find((c) => c.id === props.color)?.value;
               return (
-                <button type="button" role="radio" class="icon-picker-cell" aria-checked={(props.icon ?? "folder") === id} aria-label={ICON_NAMES[id]?.split(" ")[0] ?? id} title={ICON_NAMES[id] ?? id} style={color() ? `color:${color()}` : undefined} onClick={() => props.onIcon(id)}>
+                <button type="button" role="radio" class="icon-picker-cell" aria-checked={(props.icon ?? "folder") === id} tabindex={radioTabIndex((props.icon ?? "folder") === id, index() === 0, icons().includes(props.icon ?? "folder"))} aria-label={ICON_NAMES[id]?.split(" ")[0] ?? id} title={ICON_NAMES[id] ?? id} style={color() ? `color:${color()}` : undefined} onClick={() => props.onIcon(id)}>
                   {Icon ? Icon({ size: 18 }) : null}
                 </button>
               );

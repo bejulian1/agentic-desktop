@@ -12,8 +12,10 @@ flow("mål-linjen med tid, pause, redigering og sletting, og plassholderen i Kod
   await openProject(h);
   const hint = page.getByTestId("composer-hint");
   await hint.waitFor();
-  // The three helpers and what they do (round 9, SPEC 21.1).
-  for (const part of ["Spør om hva som helst", "kommandoer", "filer", "skills"]) assert.match(await hint.textContent() ?? "", new RegExp(part));
+  // 1.6.3: the hint stays short; the / $ @ buttons under the field explain the helpers instead.
+  assert.match(await hint.textContent() ?? "", /Spør om hva som helst/);
+  assert.doesNotMatch(await hint.textContent() ?? "", /kommandoer|skills/);
+  for (const kind of ["command", "skill", "mention"]) await page.getByTestId(`composer-trigger-${kind}`).first().waitFor();
   await page.getByLabel("Melding").fill("hei");
   await waitFor(async () => (await hint.count()) === 0, "plassholderen forsvinner når du skriver");
   await page.getByLabel("Melding").fill("");
