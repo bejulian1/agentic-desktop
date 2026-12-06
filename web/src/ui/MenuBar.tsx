@@ -10,6 +10,7 @@ import { displayKeys, keysFor } from "../state/shortcuts";
 import { IconCheck, IconChevron, IconMenu } from "./icons";
 import { enterMode, toggleCodeWorkspace } from "./ModeSwitch";
 import { studioOpen, studioAgentOpen } from "../state/studio";
+import { setModsOpen } from "../state/ui-mods";
 
 type Item =
   | { label: string; run: () => unknown; keys?: string; checked?: () => boolean; disabled?: () => boolean }
@@ -126,6 +127,7 @@ const MENUS: Array<{ id: string; label: string; items: Item[] }> = [
       { get label() { return t("Lyst tema"); }, run: () => actions.theme("light"), checked: () => app.settings.theme === "light" },
       { get label() { return t("Mørkt tema"); }, run: () => actions.theme("dark"), checked: () => app.settings.theme === "dark" },
       { get label() { return t("Følg systemet"); }, run: () => actions.theme("system"), checked: () => app.settings.theme === "system" },
+      { get label() { return t("Tema og mods"); }, run: () => setModsOpen(true) },
     ],
   },
   {

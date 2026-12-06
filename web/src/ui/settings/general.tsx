@@ -22,7 +22,7 @@ import { permissionScope, permissionTitle } from "../permission-copy";
 import { ApplyPermissionToProjects } from "./permission-rules";
 import { Choice, Group, Page, Rich, Row, save, Segmented, Toggle } from "./parts";
 import { UpdatesSection } from "./UpdatesSection";
-import { applyWorkspacePreset, workspacePreset } from "../../state/workspace-look";
+import { applyWorkspacePreset, composerTriggers, topbarExtras, topbarPanes, workspacePreset, type WorkspacePreset } from "../../state/workspace-look";
 import { saveSidebarLayout, sidebarGroupByProject, sidebarSeparateWorking } from "../../state/sidebar-layout";
 import { radioKeys, radioTabIndex } from "../radio-keys";
 
@@ -245,6 +245,8 @@ export function Appearance() {
           </div>
         </Row>
       </Group>
+      {/* Right under Tema og farge: how much the window shows is the first thing to tune. */}
+      <WorkspaceLook />
       <WallpaperSettings/>
       <Group title={t("Egne temaer og mods")}><Row label={t("Tema og mods")} text={t("Lag temaer, animerte pixelart-bakgrunner og informasjonsfelt fra samtalen. Hver samtale kan ha sitt eget tema. Standardutseendet beholdes når mods er av.")}><button class="btn btn-small" onClick={()=>setModsOpen(true)}>{t("Åpne biblioteket")}</button></Row><Toggle label={t("Tillat visuelle mods")} text={t("Temaer bruker validerte farger og tegneelementer. De endrer ikke modellens tillatelser.")} checked={uiMods().enabled} onChange={v=>{void import('../../state/ui-mods').then(m=>m.modPreferences({enabled:v})).catch(report);}}/></Group>
       {/* Round 14 (SPEC 30.2) */}
@@ -290,7 +292,6 @@ export function Appearance() {
         </Row>
       </Group>
       <InboxSettings />
-      <WorkspaceLook />
       {/* Round 11 (SPEC 24.2 and 24.3) */}
       <Group title={t("Panelknapper og sidepanel")}>
         <Row label={t("Panelknapper")} text={t("Knappene øverst til høyre. Samlet: ⋯, én knapp for sidepanelet og + for å legge til et panel. Hver for seg: én knapp per panel. I Chat står bare ⋯, fordi Chat ikke har sidepanel.")}>
@@ -341,36 +342,52 @@ export function Appearance() {
   );
 }
 
-// v1.4.0: Arbeidsflate. Full keeps every button; Enkel (Kode-fokus) is a calm, T3-like look. The
-// preset sets the switches below together, and each switch can still be changed on its own.
+// v1.4.0: Arbeidsflate. Rolig (the default) keeps the top bar and the message field calm, with the
+// extra buttons in ⋯, menus and shortcuts; Enkel (Kode-fokus) is the T3-like look; Full shows every
+// button. The preset sets the switches below together, and each switch can still be changed alone.
 function WorkspaceLook() {
   const preset = workspacePreset;
-  const presetText = () => preset() === "custom"
-    ? t("Egendefinert: du har valgt delene under selv. Velg Full eller Enkel for å sette alle på en gang.")
-    : t("Full viser alle knapper og moduser som før. Enkel (Kode-fokus) gir en rolig topplinje, sidefane og meldingsfelt, og bytter til Kode.");
+  const presetText = () => ({
+    calm: t("Rolig: en ren topplinje og et meldingsfelt uten ekstra knapper. Ruter, temaer og snarveier finnes i ⋯, menyene og hurtigtastene."),
+    simple: t("Enkel (Kode-fokus): en minimal topplinje, enkel sidefane og et romslig meldingsfelt. Bytter til Kode."),
+    full: t("Full: alle knapper i topplinjen og snarveiknappene /, $ og @ i meldingsfeltet."),
+    custom: t("Egendefinert: du har valgt delene under selv. Velg Rolig, Enkel eller Full for å sette alle på en gang."),
+  })[preset()];
   return (
     <Group title={t("Arbeidsflate")}>
       <Row label={t("Arbeidsflate")} text={presetText()}>
-        <Segmented<"full" | "simple" | "custom">
+        <Segmented<WorkspacePreset>
           label={t("Arbeidsflate")}
           value={preset()}
-          options={[{ value: "full", label: t("Full") }, { value: "simple", label: t("Enkel (Kode-fokus)") }]}
+          options={[{ value: "calm", label: t("Rolig") }, { value: "simple", label: t("Enkel (Kode-fokus)") }, { value: "full", label: t("Full") }]}
           onChange={(v) => { if (v !== "custom") applyWorkspacePreset(v).catch(report); }}
         />
       </Row>
-      <Row label={t("Topplinje")} text={t("Velg hvor mange verktøy som vises i topplinjen.")}>
+      <Row label={t("Topplinje")} text={t("Standard har verktøyene for tråden og prosjektet. Enkel (T3-stil) viser bare tråden, Trådoversikt og sidepanelet.")}>
         <Segmented<"full" | "minimal">
           label={t("Topplinje")}
           value={app.settings.topbarLayout ?? "full"}
-          options={[{ value: "full", label: t("Full") }, { value: "minimal", label: t("Enkel (T3-stil)") }]}
+          options={[{ value: "full", label: t("Standard") }, { value: "minimal", label: t("Enkel (T3-stil)") }]}
           onChange={(v) => save({ topbarLayout: v })}
         />
       </Row>
       <Toggle
+        label={t("Ekstra knapper i topplinjen")}
+        text={t("Vis Tema og mods og Festet sammendrag i topplinjen hele tiden. Av: de vises bare når de er i bruk, og finnes ellers i ⋯ og i trådens detaljer.")}
+        checked={topbarExtras()}
+        onChange={(v) => save({ topbarShowExtras: v })}
+      />
+      <Toggle
         label={t("Knapper for flere ruter")}
-        text={t("Vis Del til høyre og Del nedover i topplinjen.")}
-        checked={app.settings.topbarShowPanes !== false}
+        text={t("Vis Del til høyre og Del nedover i topplinjen. Av: de finnes i ⋯ og som hurtigtast.")}
+        checked={topbarPanes()}
         onChange={(v) => save({ topbarShowPanes: v })}
+      />
+      <Toggle
+        label={t("Snarveiknapper i meldingsfeltet")}
+        text={t("Vis knappene / Kommandoer, $ Skills og @ Filer i meldingsfeltet. Av: skriv /, $ eller @ i feltet, eller bruk +.")}
+        checked={composerTriggers()}
+        onChange={(v) => save({ composerShowTriggers: v })}
       />
       <Toggle
         label={t("Enkel sidefane")}

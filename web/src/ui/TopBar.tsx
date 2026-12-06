@@ -1,6 +1,6 @@
 import { groupByProjectId } from "../state/repo-groups";
 import { language, t } from "../lib/i18n";
-import {setModsOpen} from "../state/ui-mods";
+import { effectiveUiMod, setModsOpen } from "../state/ui-mods";
 import {IconPalette} from "./icons";
 import {studioOpen} from "../state/studio";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
@@ -43,7 +43,7 @@ import { modelProvider, ProviderGlyph } from "./ProviderGlyph";
 import { paneTools } from "./Pane";
 import { PANEL_TOOLS, needsProjectTip, shownTool, toggleTool, toolBlocked, toolById, toolOpen, toolTitle } from "./panel-tools";
 import { inStack, placement, setPlacement, stacking, stackTools } from "../state/stack";
-import { setSidebarToolsSlot, topbarMinimal, topbarPanes } from "../state/workspace-look";
+import { setSidebarToolsSlot, topbarExtras, topbarMinimal, topbarPanes } from "../state/workspace-look";
 import { ChatProjectGlyph } from "./ChatProjectGlyph";
 import { IconMonitor } from "./icons";
 import { GitHostIcon } from "./GitHostIcon";
@@ -187,6 +187,14 @@ const grid = () => {
   return key ? gridFor(key) : null;
 };
 
+// Rolig (the default Arbeidsflate): Tema og mods and Festet sammendrag stand in the top bar only
+// while they are in use, a visual mod on the thread or a goal to summarise. Topplinje → Ekstra
+// knapper shows them always. Both are also in ⋯, Meny, the title card and Innstillinger.
+const modsShown = () => topbarExtras() || (!away() && !!effectiveUiMod(focusedThread()?.id ?? null, mode()));
+const summaryShown = () => mode() === "code" && !away() && pinnedSummary() && (topbarExtras() || !!focusedThread()?.goal);
+// The split-pane buttons stand in the top bar when chosen and there is room; otherwise they are in ⋯.
+const panesInBar = () => topbarPanes() && !narrow() && !studioOpen();
+
 // Split or close the focused thread pane.
 function PaneButtons() {
   const count = () => grid()?.count() ?? 1;
@@ -263,17 +271,21 @@ function MoreMenu() {
       if (out.length) out.push("sep");
       out.push({ label: t("Åpne i VS Code"), icon: IconVsCode, title: t("Åpne prosjektmappen i VS Code"), run: () => openVscode(project.id) });
     }
-    if (narrow()) {
+    // What the top bar leaves out (narrow window, Rolig, or Enkel topplinje) is here instead.
+    const panes = !panesInBar() && !studioOpen() && !!g && !!paneId && !away();
+    const drawer = narrow() && terminalDrawerAvailable();
+    const mods = narrow() || topbarMinimal() || !modsShown();
+    if (panes || drawer || mods) {
       if (out.length) out.push("sep");
-      if (g && paneId && !away()) {
+      if (panes) {
         out.push(
-          { label: t("Del til høyre"), icon: IconSplitRight, disabled: g.count() >= MAX_PANES, run: () => g.split(paneId, "right") },
-          { label: t("Del nedover"), icon: IconSplitDown, disabled: g.count() >= MAX_PANES, run: () => g.split(paneId, "bottom") },
+          { label: t("Del til høyre"), icon: IconSplitRight, keys: "pane.new", disabled: g!.count() >= MAX_PANES, run: () => g!.split(paneId!, "right") },
+          { label: t("Del nedover"), icon: IconSplitDown, disabled: g!.count() >= MAX_PANES, run: () => g!.split(paneId!, "bottom") },
         );
-        if (g.count() > 1) out.push({ label: t("Lukk ruten"), icon: IconClose, run: () => g.close(paneId) });
+        if (g!.count() > 1) out.push({ label: t("Lukk ruten"), icon: IconClose, run: () => g!.close(paneId!) });
       }
-      if (terminalDrawerAvailable()) out.push({ label: t("Vis eller skjul terminalfeltet"), keys: "view.terminalDrawer", run: actions.toggleTerminalDrawer });
-      out.push({ label: t("Tema og mods"), icon: IconPalette, run: () => setModsOpen(true) });
+      if (drawer) out.push({ label: t("Vis eller skjul terminalfeltet"), keys: "view.terminalDrawer", run: actions.toggleTerminalDrawer });
+      if (mods) out.push({ label: t("Tema og mods"), icon: IconPalette, run: () => setModsOpen(true) });
     }
     if (out.length) out.push("sep");
     out.push(
@@ -477,7 +489,9 @@ export function TopBar(props: { sidebarToggleRef: (button: HTMLButtonElement) =>
       <Show when={!topbarMinimal()} fallback={<MinimalRight />}>
       <div class="topbar-right">
         <div class="topbar-wide-tools">
-          <button type="button" class="icon-button" title={t("Tema og mods")} aria-label={t("Tema og mods")} data-testid="ui-mods-button" onClick={()=>setModsOpen(true)}><IconPalette size={16}/></button>
+          <Show when={modsShown()}>
+            <button type="button" class="icon-button" title={t("Tema og mods")} aria-label={t("Tema og mods")} data-testid="ui-mods-button" onClick={()=>setModsOpen(true)}><IconPalette size={16}/></button>
+          </Show>
           {/* v1.4.1: the project is named once, at the left (StartCrumb or ThreadCrumb), not here too. */}
           <Show when={mode() === "code" && project()}>
             <Show when={!away() && project()?.id} keyed>{(id) => <ProjectScriptRunner projectId={id} />}</Show>
@@ -504,7 +518,7 @@ export function TopBar(props: { sidebarToggleRef: (button: HTMLButtonElement) =>
               <button type="button" class="icon-button" title={t("Playtest: start prosjektet og åpne det i Nettleser-panelet")} aria-label={t("Playtest")} onClick={() => startPlaytest(project()!.id)}><IconPlay /></button>
             </Show>
           </Show>
-          <Show when={mode() === "code" && !away() && pinnedSummary()}><PinnedSummary thread={focusedThread()} /></Show>
+          <Show when={summaryShown()}><PinnedSummary thread={focusedThread()} /></Show>
         </div>
         <ThreadControls />
         <PanelButtons />
@@ -520,7 +534,7 @@ export function TopBar(props: { sidebarToggleRef: (button: HTMLButtonElement) =>
 function ThreadControls() {
   return (
     <Show when={!studioOpen()}>
-      <Show when={!narrow() && topbarPanes()}>
+      <Show when={panesInBar()}>
         <PaneButtons />
         <span class="topbar-divider" aria-hidden="true" />
       </Show>
@@ -538,7 +552,9 @@ function MinimalRight() {
     <div class="topbar-right topbar-right-minimal" data-testid="topbar-minimal">
       <Show when={!narrow() && code() && !away() && currentProject()?.id} keyed>{(id) => <ProjectScriptRunner projectId={id} />}</Show>
       <ThreadControls />
-      <Show when={narrow()}><MoreMenu /></Show>
+      {/* ⋯ only when it holds something the minimal bar leaves out: the split-pane buttons when they
+          are off, or everything in a narrow window. */}
+      <Show when={narrow() || (!topbarPanes() && !studioOpen() && !away())}><MoreMenu /></Show>
       <Show when={code()}><PanelToggle /></Show>
       <WindowControls />
     </div>

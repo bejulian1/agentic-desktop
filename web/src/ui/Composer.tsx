@@ -9,7 +9,7 @@ import { ApiError, del, get, patch, post } from "../lib/api";
 import { on as onSocket, onOpen } from "../lib/socket";
 import type { Attachment, AttachmentRef, BusyMessages, CommandInfo, ContextUsage, MentionItem, QueueSnapshot, ReasoningEffort, Thread } from "../../../shared/protocol";
 import { CHAT_PERSONALITIES, chatPersonalityId, effortSteps, MAX_ATTACHMENTS, MAX_IMAGE_BYTES, MAX_TEXT_UPLOAD_BYTES, PERSONALITIES } from "../../../shared/protocol";
-import { composerLarge, composerSimple } from "../state/workspace-look";
+import { composerLarge, composerSimple, composerTriggers } from "../state/workspace-look";
 import { untitled } from "../state/app";
 import { app, effectiveProjectOrder, scopeOf, codeScope, modelDisplayName, modelFor, modelName, report, setApp, setMode, mode, projectId as selectedProjectId, setProjectId, setSettingsOpen, sortedProjects, setFolderPickerOpen, settingsOpen, toast } from "../state/app";
 import { actions, forkThread } from "../state/actions";
@@ -2289,6 +2289,9 @@ export function Composer(props: {
             void addTextFiles(files);
           }}
         />
+        {/* Arbeidsflate → Snarveiknapper i meldingsfeltet. Off in Rolig: typing /, $ or @ and the +
+            menu do the same, so the row is only there for those who want the buttons. */}
+        <Show when={composerTriggers()}>
         <div class="composer-triggers" role="group" aria-label={t("Kommandoer, skills og vedlegg")}>
           <For each={[
             { kind: "command", symbol: "/" as const, label: () => t("Kommandoer"), tip: () => t("Åpne listen over /-kommandoer") },
@@ -2306,6 +2309,7 @@ export function Composer(props: {
             </button>
           }</For>
         </div>
+        </Show>
         <ComposerFavorites
           chosen={comparing() ? comparison.ids() : [modelFor(modelId() ?? app.settings.defaultModelId)?.id ?? ""]}
           disabled={locked()}

@@ -3,7 +3,7 @@
 // Only the demo model; nothing leaves the machine.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AUTO_PROJECT_COLORS, defaultProjectColor, isFullWorkspace, isSimpleWorkspace, PROJECT_COLORS, projectColorId, SIMPLE_WORKSPACE } from "../../shared/protocol.ts";
+import { AUTO_PROJECT_COLORS, defaultProjectColor, FULL_WORKSPACE, isCalmWorkspace, isFullWorkspace, isSimpleWorkspace, PROJECT_COLORS, projectColorId, SIMPLE_WORKSPACE, WORKSPACE_KEYS } from "../../shared/protocol.ts";
 import { startHarness } from "./helpers.ts";
 
 const JSON_HEADERS = { "content-type": "application/json" };
@@ -11,14 +11,16 @@ const JSON_HEADERS = { "content-type": "application/json" };
 test("Arbeidsflate: the settings are saved, checked and reset with null", async (t) => {
   const h = await startHarness(t);
   const before = (await h.api("GET", "/api/bootstrap")).settings;
-  for (const key of ["topbarLayout", "topbarShowPanes", "sidebarSimple", "composerSimple", "composerStyle"]) assert.equal(key in before, false, `${key} is unset by default`);
-  assert.equal(isFullWorkspace(before), true);
+  for (const key of WORKSPACE_KEYS) assert.equal(key in before, false, `${key} is unset by default`);
+  assert.equal(isCalmWorkspace(before), true, "unset is Rolig");
+  assert.equal(isFullWorkspace(before), false);
+  assert.equal(isSimpleWorkspace(before), false);
 
   const saved = await h.api("PATCH", "/api/settings", { ...SIMPLE_WORKSPACE });
   assert.deepEqual([saved.topbarLayout, saved.topbarShowPanes, saved.sidebarSimple, saved.composerSimple, saved.composerStyle], ["minimal", true, true, true, "large"]);
   assert.equal(isSimpleWorkspace((await h.api("GET", "/api/bootstrap")).settings), true);
 
-  for (const body of [{ topbarLayout: "kompakt" }, { topbarLayout: 1 }, { sidebarSimple: "ja" }, { composerSimple: 1 }, { topbarShowPanes: "nei" }, { composerStyle: "stor" }, { composerStyle: true }]) {
+  for (const body of [{ topbarLayout: "kompakt" }, { topbarLayout: 1 }, { sidebarSimple: "ja" }, { composerSimple: 1 }, { topbarShowPanes: "nei" }, { topbarShowExtras: "ja" }, { composerShowTriggers: 1 }, { composerStyle: "stor" }, { composerStyle: true }]) {
     const res = await h.raw("PATCH", "/api/settings", { headers: JSON_HEADERS, body: JSON.stringify(body) });
     assert.equal(res.status, 400, JSON.stringify(body));
   }
@@ -29,7 +31,20 @@ test("Arbeidsflate: the settings are saved, checked and reset with null", async 
   assert.equal(isSimpleWorkspace((await h.api("GET", "/api/bootstrap")).settings), false);
   await h.api("PATCH", "/api/settings", { topbarLayout: null, topbarShowPanes: null, sidebarSimple: null, composerSimple: null, composerStyle: null });
   const after = (await h.api("GET", "/api/bootstrap")).settings;
-  for (const key of ["topbarLayout", "topbarShowPanes", "sidebarSimple", "composerSimple", "composerStyle"]) assert.equal(key in after, false, `${key} is reset`);
+  for (const key of WORKSPACE_KEYS) assert.equal(key in after, false, `${key} is reset`);
+  assert.equal(isCalmWorkspace(after), true);
+
+  // Full: every extra button on; false is kept as a value of its own, and null resets it.
+  const full = await h.api("PATCH", "/api/settings", { ...FULL_WORKSPACE });
+  assert.deepEqual([full.topbarShowPanes, full.topbarShowExtras, full.composerShowTriggers], [true, true, true]);
+  assert.equal(isFullWorkspace(full), true);
+  assert.equal(isCalmWorkspace(full), false);
+  const off = await h.api("PATCH", "/api/settings", { topbarShowExtras: false, composerShowTriggers: false, topbarShowPanes: false });
+  assert.deepEqual([off.topbarShowPanes, off.topbarShowExtras, off.composerShowTriggers], [false, false, false]);
+  assert.equal(isCalmWorkspace(off), true, "switched off by hand is Rolig too");
+  await h.api("PATCH", "/api/settings", { topbarShowExtras: null, composerShowTriggers: null, topbarShowPanes: null });
+  const cleared = (await h.api("GET", "/api/bootstrap")).settings;
+  for (const key of ["topbarShowPanes", "topbarShowExtras", "composerShowTriggers"]) assert.equal(key in cleared, false, `${key} is reset`);
 });
 
 test("project colours: automatic from the id, stable, never grey, and the user's choice wins", () => {

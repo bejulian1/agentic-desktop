@@ -1740,7 +1740,7 @@ function round5Settings(body: any): Partial<Settings> {
   }
   for (const key of ROUND5_FLAGS) if (body[key] !== undefined) out[key] = body[key] === true;
   // v1.4.0: Arbeidsflate. Booleans; null resets to the default (left out).
-  for (const key of ["topbarShowPanes", "sidebarSimple", "composerSimple"] as const) {
+  for (const key of ["topbarShowPanes", "topbarShowExtras", "sidebarSimple", "composerSimple", "composerShowTriggers"] as const) {
     if (body[key] === undefined) continue;
     if (body[key] !== null && typeof body[key] !== "boolean") throw new HttpError(400, `Ugyldig verdi for ${key}`);
     out[key] = body[key] ?? undefined;

@@ -72,6 +72,12 @@
   /* The title pulls in by the gap; with the smaller gap it must pull in less, or it covers the slash. */
   .topbar-mid > .topbar-thread-crumb + .topbar-title { margin-left: calc(var(--space-1) * -1 + 2px); }
   .topbar-thread-crumb :is(.project-glyph, .chat-project-glyph, .icon) { display: none; }
+  /* The workspace switch keeps its words here (studio/workspace.css), so the thread's name is what
+     gives way: it ends with … instead of running under Trådoversikt and ⋯ at the right. The project
+     before it is left out at this width; the name's details (the arrow) still say which it is. */
+  .topbar-mid > .topbar-thread-crumb { display: none; }
+  .topbar-mid > .popover-anchor.topbar-title { flex: 0 1 auto; min-width: 24px; margin-left: 0; }
+  .topbar-mid > .popover-anchor.topbar-title > .topbar-title-button { min-width: 0; max-width: 100%; padding-inline: var(--space-1); }
 }
 
 @media (max-width: 440px) {
