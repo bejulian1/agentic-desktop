@@ -95,7 +95,7 @@ flow("Chat skjuler Kode-mål og plan, og midlertidig chat viser minnegrensen, st
   assert.equal(await memory.getAttribute("title"), "Midlertidige chatter bruker ikke lagrede minner.");
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Legg ved", exact: true }).click();
-  assert.equal(await page.getByRole("menuitem", { name: "Legg til mappe", exact: true }).count(), 0, "Chat gir ikke prosjektmapper til modellen");
+  assert.equal(await page.getByRole("menuitem", { name: /Prosjektfiler og mapper/ }).count(), 0, "Chat gir ikke prosjektmapper til modellen");
   await page.keyboard.press("Escape");
   await send(page, "lang strøm 20000 rolig");
   await waitFor(async () => (await pane(page, temp).locator(".row-text").innerText()).length > 150, "svaret strømmer i Chat");

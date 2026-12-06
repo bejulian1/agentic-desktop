@@ -548,6 +548,12 @@ export interface Thread {
   importedFrom?: import("./history-import.ts").ImportedOrigin;
 }
 
+// A snooze with no wake time: the latest instant a Date can hold (still a safe integer, and the
+// server's upper bound for snoozedUntil). It ends when the user wakes the thread or new activity
+// arrives; clients must never arm a timer for it.
+export const SNOOZE_INDEFINITE = 8_640_000_000_000_000;
+export const snoozedIndefinitely = (until: number | null | undefined): boolean => (until ?? 0) >= SNOOZE_INDEFINITE;
+
 // Round 14 (SPEC 30.3): where a fork came from. The title is the source's title when the fork was
 // made, for when the source is deleted later. messageId: forked from that message; null: from the
 // whole thread or from its last message (from says which).

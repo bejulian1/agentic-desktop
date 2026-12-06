@@ -108,8 +108,8 @@ flow("Chat: vedlegg, startsiden og midlertidig chat", async (h) => {
 
   // + has files and images, but no folders or @ in Chat.
   await page.getByRole("button", { name: "Legg ved" }).click();
-  await page.getByRole("menuitem", { name: /Legg til filer/ }).waitFor();
-  assert.equal(await page.getByRole("menuitem", { name: /Legg til mappe/ }).count(), 0, "ingen mapper i Chat");
+  await page.getByRole("menuitem", { name: /Last opp filer fra maskinen/ }).waitFor();
+  assert.equal(await page.getByRole("menuitem", { name: /Prosjektfiler og mapper/ }).count(), 0, "ingen prosjektfiler eller mapper i Chat");
   await page.keyboard.press("Escape");
   await page.getByTestId("text-file-input").setInputFiles([{ name: "notat.txt", mimeType: "text/plain", buffer: Buffer.from("Handleliste: melk og brød\n") }]);
   await page.getByTestId("image-input").setInputFiles([{ name: "prikk.png", mimeType: "image/png", buffer: PNG }]);

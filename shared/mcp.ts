@@ -1,3 +1,5 @@
+import { sourceText } from "./i18n.ts";
+
 // MCP servers (Model Context Protocol): what the server and the web UI share. The server keeps the
 // configuration and the connections (server/src/mcp/); the UI only ever sees the masked view below.
 // Secret values (a GitHub token, an Authorization header) never appear here: a secret pair has an
@@ -85,6 +87,87 @@ export interface McpServerInput {
   approval?: McpApproval;
   timeoutSeconds?: number;
   disabledTools?: string[];
+}
+
+// POST /api/mcp/test: a throwaway connection with the form's values (initialize + tools/list),
+// before anything is saved. serverId: the server being edited, so a blank secret field uses the
+// value already in the keyring; that value is never sent back. Errors and stderr are redacted.
+export interface McpTestRequest extends McpServerInput {
+  serverId?: string;
+}
+
+export interface McpTestResult {
+  ok: boolean;
+  serverName?: string;
+  serverVersion?: string;
+  protocolVersion?: string;
+  tools: Array<{ name: string; title?: string; description?: string }>;
+  stderr?: string;
+  error?: string;
+  ms: number; // how long the test took
+}
+
+// What «Importer fra JSON» reads: an mcpServers map (.mcp.json, Claude Desktop, Cursor, VS Code's
+// "servers"), a list, or a single server object. Names that look like secrets are marked secret.
+export interface McpImportCandidate {
+  input: McpServerInput;
+  error?: string; // why this entry cannot be imported as it is
+}
+
+const SECRET_NAME = /TOKEN|KEY|SECRET|PASSWORD|PASSWD|AUTH|BEARER|CREDENTIAL|COOKIE|(?:^|[_-])PAT(?:$|[_-])/i;
+export const looksSecret = (name: string): boolean => SECRET_NAME.test(name);
+
+function importPairs(value: unknown): McpPairInput[] | string {
+  if (value === undefined || value === null) return [];
+  if (typeof value !== "object" || Array.isArray(value)) return sourceText("env/headers må være et objekt med navn og verdier.");
+  return Object.entries(value as Record<string, unknown>).map(([name, raw]) => ({
+    name,
+    secret: looksSecret(name),
+    value: typeof raw === "string" ? raw : raw === undefined || raw === null ? "" : String(raw),
+  }));
+}
+
+function importOne(name: string, raw: unknown): McpImportCandidate {
+  const base: McpServerInput = { name: name.trim().slice(0, 60), transport: "stdio", code: true, chat: false, approval: "ask" };
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { input: base, error: sourceText("Forventer et objekt med command eller url.") };
+  const entry = raw as Record<string, unknown>;
+  const type = typeof entry.type === "string" ? entry.type.toLowerCase() : "";
+  const url = typeof entry.url === "string" ? entry.url : typeof entry.serverUrl === "string" ? entry.serverUrl : "";
+  if (url || type === "http" || type === "streamable-http" || type === "streamablehttp" || type === "sse") {
+    const headers = importPairs(entry.headers);
+    if (typeof headers === "string") return { input: { ...base, transport: "http", url }, error: headers };
+    const input: McpServerInput = { ...base, transport: "http", url, headers };
+    if (type === "sse") return { input, error: sourceText("SSE-transporten (eldre MCP) støttes ikke. Bruk Streamable HTTP.") };
+    if (!url) return { input, error: sourceText("Mangler url.") };
+    return { input };
+  }
+  const command = typeof entry.command === "string" ? entry.command : "";
+  const args = Array.isArray(entry.args) ? entry.args.map((a) => String(a)) : [];
+  const env = importPairs(entry.env);
+  if (typeof env === "string") return { input: { ...base, command, args }, error: env };
+  const input: McpServerInput = { ...base, transport: "stdio", command, args, env };
+  if (!command) return { input, error: sourceText("Mangler command eller url.") };
+  if (entry.args !== undefined && !Array.isArray(entry.args)) return { input, error: sourceText("args må være en liste.") };
+  return { input };
+}
+
+export function parseMcpImport(text: string): { servers: McpImportCandidate[]; error?: string } {
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return { servers: [], error: sourceText("Teksten er ikke gyldig JSON.") };
+  }
+  if (!json || typeof json !== "object") return { servers: [], error: sourceText("Forventer et JSON-objekt.") };
+  const root = json as Record<string, unknown>;
+  const map = (root.mcpServers ?? root.servers ?? (root.mcp as Record<string, unknown> | undefined)?.servers) as unknown;
+  let entries: Array<[string, unknown]>;
+  if (map && typeof map === "object" && !Array.isArray(map)) entries = Object.entries(map as Record<string, unknown>);
+  else if (Array.isArray(json)) entries = json.map((item, i) => [typeof (item as { name?: unknown })?.name === "string" ? (item as { name: string }).name : `server-${i + 1}`, item]);
+  else if (typeof root.command === "string" || typeof root.url === "string") entries = [[typeof root.name === "string" ? root.name : "server", root]];
+  else return { servers: [], error: sourceText("Fant ingen servere. Forventer «mcpServers», en liste eller ett serverobjekt.") };
+  if (!entries.length) return { servers: [], error: sourceText("Fant ingen servere i JSON-en.") };
+  return { servers: entries.slice(0, 30).map(([name, raw]) => importOne(name || "server", raw)) };
 }
 
 // Presets only fill in the form. Nothing connects until the user saves.

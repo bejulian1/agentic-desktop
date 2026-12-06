@@ -21,3 +21,40 @@
 /* .input has the height of one control; the argument list needs room for about four lines. */
 .mcp-args { height: auto; min-height: calc(4 * 1.45em + 14px); padding: 6px 10px; line-height: 1.45; font-family: var(--font-mono); font-size: var(--text-sm); resize: vertical; }
 .mcp-slug code { font-size: var(--text-xs); }
+/* Test tilkobling: one calm result box under the form, green rule when it works, red when not. */
+.mcp-test-running { display: flex; align-items: center; gap: 8px; color: var(--text-2); font-size: var(--text-sm); }
+.mcp-test { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-left: 3px solid var(--text-3); border-radius: var(--radius-md); background: var(--surface-2); font-size: var(--text-sm); }
+.mcp-test.ok { border-left-color: var(--ok); }
+.mcp-test.bad { border-left-color: var(--danger); }
+.mcp-test-head { display: flex; align-items: center; gap: 6px; }
+.mcp-test-head .muted { margin-left: auto; font-size: var(--text-xs); }
+.mcp-test.ok .mcp-test-icon { color: var(--ok); }
+.mcp-test.bad .mcp-test-icon { color: var(--danger); }
+.mcp-test-icon { display: inline-flex; }
+.mcp-test-facts { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; }
+.mcp-test-facts > div { display: flex; gap: 6px; min-width: 0; }
+.mcp-test-facts dt { color: var(--text-2); }
+.mcp-test-facts dd { margin: 0; overflow-wrap: anywhere; }
+.mcp-test-tools { display: flex; flex-direction: column; gap: 6px; max-height: 220px; margin: 6px 0 0; padding: 0 4px 0 0; overflow-y: auto; list-style: none; }
+.mcp-test-tools li { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.mcp-test-tools li > .muted { overflow-wrap: anywhere; font-size: var(--text-xs); }
+.mcp-test-error { margin: 0; overflow-wrap: anywhere; }
+/* Importer fra JSON */
+.mcp-import-text { min-height: calc(6 * 1.45em + 14px); }
+.mcp-import-list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.mcp-import-row { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); }
+.mcp-import-row.invalid { border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); }
+.mcp-import-head { display: flex; align-items: center; gap: 8px; }
+.mcp-import-name { flex: 1; min-width: 0; }
+.mcp-import-where { font-size: var(--text-xs); overflow-wrap: anywhere; color: var(--text-2); }
+.mcp-import-pairs { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); }
+.mcp-import-pairs li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.mcp-import-pairs li > .muted { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* Slik fungerer MCP her: two short definition lists side by side when there is room. */
+.mcp-guide { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--space-4); padding: var(--space-3) var(--space-4); }
+.mcp-guide h3 { margin: 0 0 6px; font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.mcp-guide dl { display: flex; flex-direction: column; gap: 8px; margin: 0; }
+.mcp-guide dt { font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.mcp-guide dd { margin: 2px 0 0; color: var(--text-2); font-size: var(--text-sm); line-height: 1.45; }
+.mcp-guide p { margin: 8px 0 0; }
+.mcp-test-tools li > code, .mcp-import-where { align-self: flex-start; max-width: 100%; }

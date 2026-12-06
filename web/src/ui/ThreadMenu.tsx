@@ -9,11 +9,12 @@ import { app, deleteThread, moveToSection, report, sectionsFor, sortedChatProjec
 import { patch } from "../lib/api";
 import { finished, markSeen, markUnread } from "../state/home";
 import { newChatProject } from "./chat-projects";
-import { chooseSnoozeTime, copyThread, forkFromLast, forkWhole, openInPane, openInWindow, regenerateThreadTitle, setPinned, setSnoozed, sideChat, snoozeTimes, toggleArchived } from "../state/thread-actions";
+import { chooseSnoozeTime, copyThread, copyThreadBranch, copyThreadPath, forkFromLast, forkWhole, openInPane, openInWindow, regenerateThreadTitle, setPinned, setSnoozed, sideChat, snoozeTimes, threadPath, toggleArchived } from "../state/thread-actions";
+import { gitInfo, loadGitInfo } from "../state/home";
 import { confirmDialog } from "./dialogs";
 import { exportThread } from "./ChatTools";
 import { newSection } from "./sidebar-sections";
-import { IconArchive, IconAt, IconDownload, IconEye, IconBranch, IconClose, IconCode, IconCopy, IconFile, IconFolder, IconGlobe, IconPin, IconPlus, IconPlusCircle, IconReload, IconSection, IconSplitRight, IconTrash } from "./icons";
+import { IconArchive, IconAt, IconDownload, IconEye, IconBranch, IconChat, IconClose, IconCode, IconCopy, IconFile, IconFolder, IconGlobe, IconPin, IconPlus, IconPlusCircle, IconReload, IconSection, IconSplitRight, IconTrash } from "./icons";
 import type { MenuEntry } from "./ContextMenu";
 import { IconPencil, IconSnooze, IconWindow } from "./nav-icons";
 
@@ -67,7 +68,6 @@ function sectionEntries(thread: Thread): MenuEntry[] {
 }
 
 export function threadMenuEntries(thread: Thread, startRename: () => void): MenuEntry[] {
-  const snoozed = !!thread.snoozedUntil && thread.snoozedUntil > Date.now();
   return [
     { label: t("Gi nytt navn"), icon: IconPencil, keys: "thread.rename", run: startRename },
     ...(!thread.temporary ? [{ label: t("Regenerer tittel"), icon: IconReload, title: t("Lager en ny tittel ut fra samtalen så langt"), run: () => void regenerateThreadTitle(thread) } as MenuEntry] : []),
@@ -89,26 +89,11 @@ export function threadMenuEntries(thread: Thread, startRename: () => void): Menu
     ...(!thread.temporary ? [{
       label: t("Utsett"),
       icon: IconSnooze,
-      children: [
-        ...snoozeTimes().map(({ id, label }) => ({ label, run: () => {
-          const time = snoozeTimes().find((item) => item.id === id)!;
-          return setSnoozed(thread, time.at);
-        } })),
-        { label: t("Velg tidspunkt…"), keys: "thread.snooze", run: () => chooseSnoozeTime(thread) },
-        ...(snoozed ? (["sep", { label: t("Hent tilbake"), run: () => setSnoozed(thread, null) }] as MenuEntry[]) : []),
-      ],
+      children: snoozeEntries(thread),
     } satisfies MenuEntry, ...pullEntries(thread)] : []),
     "sep",
     { label: t("Eksporter samtale…"), icon: IconDownload, title: t("Last ned samtalen som en Markdown-fil du kan dele selv"), run: () => exportThread(thread.id) },
-    {
-      label: t("Kopier"),
-      icon: IconCopy,
-      children: [
-        { label: t("Som tekst"), icon: IconFile, run: () => copyThread(thread, "text") },
-        { label: t("Som Markdown"), icon: IconCode, run: () => copyThread(thread, "markdown") },
-        { label: t("Tråd-ID"), icon: IconAt, run: () => copyThread(thread, "id") },
-      ],
-    },
+    { label: t("Kopier"), icon: IconCopy, children: copyEntries(thread) },
     "sep",
     { label: t("Åpne i ny rute"), icon: IconSplitRight, run: () => openInPane(thread) },
     { label: t("Åpne i nytt vindu"), icon: IconWindow, run: () => openInWindow(thread) },
@@ -122,6 +107,46 @@ export function threadMenuEntries(thread: Thread, startRename: () => void): Menu
         if (await confirmDialog({ title: t("Slette tråden?"), text: t("«{title}» slettes for godt. Filer i prosjektet røres ikke.", { title: thread.title }), confirm: t("Slett"), danger: true })) deleteThread(thread.id).catch(report);
       },
     },
+  ];
+}
+
+// Utsett, T3-style: each choice shows the local time it wakes, then a custom time, and Hent tilbake
+// while the thread is snoozed.
+function snoozeEntries(thread: Thread): MenuEntry[] {
+  const snoozed = !!thread.snoozedUntil && thread.snoozedUntil > Date.now();
+  return [
+    ...snoozeTimes().map(({ id, label }) => ({ label, run: () => {
+      // The time is worked out again when chosen, so a menu left open still means «from now».
+      const time = snoozeTimes().find((item) => item.id === id) ?? snoozeTimes().find((item) => item.id === "tomorrow")!;
+      return setSnoozed(thread, time.at);
+    } }) satisfies MenuEntry),
+    "sep",
+    { label: t("Velg tidspunkt…"), keys: "thread.snooze", run: () => chooseSnoozeTime(thread) },
+    ...(snoozed ? (["sep", { label: t("Hent tilbake"), run: () => setSnoozed(thread, null) }] as MenuEntry[]) : []),
+  ];
+}
+
+// Kopier: where the thread works (folder and branch), the conversation, and its id.
+function copyEntries(thread: Thread): MenuEntry[] {
+  const where = threadPath(thread);
+  // The branch chip already reads .git/HEAD for the project; read it now if it is not known yet.
+  if (thread.projectId && !thread.worktreeBranch) loadGitInfo(thread.projectId);
+  const cached = thread.projectId ? gitInfo(thread.projectId) : undefined;
+  // A Git worktree always has a branch. For the project's folder: shown while it is not known yet,
+  // and then only when the folder is a Git checkout.
+  const branch = !!thread.worktreeBranch || (!!thread.projectId && !!app.projects[thread.projectId] && (cached === undefined || !!cached.branch));
+  const workplace: MenuEntry[] = [
+    ...(where ? [{ label: t("Sti"), icon: IconFolder, title: where, run: () => copyThreadPath(thread) } satisfies MenuEntry] : []),
+    ...(branch ? [{ label: t("Gren"), icon: IconBranch, title: thread.worktreeBranch || cached?.branch || undefined, run: () => copyThreadBranch(thread, thread.projectId ? gitInfo(thread.projectId) : undefined) } satisfies MenuEntry] : []),
+  ];
+  return [
+    ...workplace,
+    ...(workplace.length ? (["sep"] as MenuEntry[]) : []),
+    { label: t("Som tekst"), icon: IconFile, title: t("Hele tråden som ren tekst"), run: () => copyThread(thread, "text") },
+    { label: t("Som Markdown"), icon: IconCode, title: t("Hele tråden som Markdown"), run: () => copyThread(thread, "markdown") },
+    { label: t("Siste svar"), icon: IconChat, run: () => copyThread(thread, "last") },
+    "sep",
+    { label: t("Tråd-ID"), icon: IconAt, run: () => copyThread(thread, "id") },
   ];
 }
 

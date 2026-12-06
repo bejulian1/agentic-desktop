@@ -2,7 +2,7 @@
 // textarea: nothing reactive runs on a keystroke unless the word under the caret starts with / or @.
 import { lookupMessage, t } from "../lib/i18n";
 import { Dictation } from './Dictation';
-import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import type { Accessor } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { ApiError, del, get, patch, post } from "../lib/api";
@@ -25,7 +25,7 @@ import {
   IconFile, IconFolder, IconBranch, IconSend, IconStop, IconCode, IconSpark, IconClose, IconTerminal, IconCheck, IconList, IconPlus,
   IconLaptop, IconBolt, IconSearch, IconImage, IconReset, IconBack, IconSliders,
   IconNewThread, IconBrain, IconInfo, IconTarget, IconBook, IconArchive, IconHelp, IconChat, IconPlay, IconUndo, IconEye, IconUsers, IconSplitRight,
-  IconMonitor, IconWarn, IconDots, IconPencil, IconTrash, IconPaperclip, IconArrowUp, IconChevronUp,
+  IconMonitor, IconWarn, IconDots, IconPencil, IconTrash, IconPaperclip, IconArrowUp, IconChevronUp, IconQuote, IconFolderOpen,
 } from "./icons";
 import { GoalLine } from "./Goal";
 import { ChatToolButton, useChatTools } from "./ChatToolMenu";
@@ -47,7 +47,7 @@ import { FolderMissingBar } from "./FolderMissingBar";
 import { gitInfo, loadGitInfo } from "../state/home";
 import { displayKeys } from "../state/shortcuts";
 import { registerChatPersonality } from "../state/chat-personality";
-import { composerDeliveries, deliverToComposer, setComposerDeliveries } from "../state/composer-delivery";
+import { composerDeliveries, deliverToComposer, setComposerDeliveries, withCitations } from "../state/composer-delivery";
 import { beginNavigation, chatProjectPageId, currentNavigationGeneration, openPalette, openedFileContext } from "../state/nav";
 import { closeProjectPicker, useProjectPicker } from "../state/project-picker";
 import { openGitWorkspace } from "./dialog-state";
@@ -152,15 +152,17 @@ export function imageName(name: string, mime: string, taken: string[]): string {
     if (!used.has(candidate)) return candidate;
   }
 }
-type Draft = { text: string; chips: Chip[]; skill: string | null };
+type Draft = { text: string; chips: Chip[]; skill: string | null; citations?: string[] };
 
 const drafts = new Map<string, string>();
-const draftParts = new Map<string, { chips: Chip[]; skill: string | null }>();
+const draftParts = new Map<string, { chips: Chip[]; skill: string | null; citations?: string[] }>();
+// Siter: how many quote cards one message can carry.
+const MAX_CITATIONS = 10;
 const draftOwners = new Map<string, symbol>();
 const draftRestorers = new Map<string, (key: string, draft: Draft) => void>();
 
 function mergeDraft(current: Draft, failed: Draft): Draft {
-  if (!current.text && !current.chips.length && !current.skill) return failed;
+  if (!current.text && !current.chips.length && !current.skill && !current.citations?.length) return failed;
   const text = failed.skill && !/^[/$]/.test(failed.text.trimStart())
     ? `/${failed.skill}${failed.text ? ` ${failed.text}` : ""}` : failed.text;
   toast(t("Meldingen ble ikke sendt. Ny tekst er bevart, og den usendte teksten er lagt under utkastet."), "info");
@@ -168,6 +170,7 @@ function mergeDraft(current: Draft, failed: Draft): Draft {
     text: [current.text, text].filter(Boolean).join("\n\n"),
     chips: [...current.chips, ...failed.chips.filter((chip) => !current.chips.some((item) => item.key === chip.key))],
     skill: current.skill,
+    citations: [...(current.citations ?? []), ...(failed.citations ?? []).filter((quote) => !current.citations?.includes(quote))],
   };
 }
 
@@ -175,9 +178,9 @@ function restoreSentDraft(key: string, failed: Draft): void {
   const restore = draftRestorers.get(key);
   if (restore) return restore(key, failed);
   const parts = draftParts.get(key);
-  const restored = mergeDraft({ text: drafts.get(key) ?? "", chips: parts?.chips ?? [], skill: parts?.skill ?? null }, failed);
+  const restored = mergeDraft({ text: drafts.get(key) ?? "", chips: parts?.chips ?? [], skill: parts?.skill ?? null, citations: parts?.citations ?? [] }, failed);
   drafts.set(key, restored.text);
-  draftParts.set(key, { chips: restored.chips, skill: restored.skill });
+  draftParts.set(key, { chips: restored.chips, skill: restored.skill, citations: restored.citations ?? [] });
 }
 
 // Round 11b (SPEC 25.1): images and text handed to a pane's field from outside, by Annoter in the
@@ -453,23 +456,44 @@ function ContextRing(props: { threadId: () => string | null; modelId: Accessor<s
   );
 }
 
-// Legg til mappe: the project's folders from the mentions endpoint, with search and arrow keys.
-function FolderPicker(props: { projectId: string; onPick: (item: MentionItem) => void; onBack: () => void }) {
+// Prosjektfiler og mapper: the project's files and folders from the mentions endpoint, with a
+// filter (Alle, Filer, Mapper), search and arrow keys. A file becomes an @file chip, a folder an
+// overview chip like @dokumenter/.
+type PathFilter = "all" | "file" | "dir";
+const PATH_FILTERS: Array<{ id: PathFilter; label: () => string }> = [
+  { id: "all", label: () => t("Alle") },
+  { id: "file", label: () => t("Filer") },
+  { id: "dir", label: () => t("Mapper") },
+];
+
+function ProjectPathPicker(props: { projectId: string; onPick: (item: MentionItem) => void; onBack: () => void }) {
   const [query, setQuery] = createSignal("");
+  const [filter, setFilter] = createSignal<PathFilter>("all");
   const [items, setItems] = createSignal<MentionItem[]>([]);
   const [selected, setSelected] = createSignal(0);
+  const [loading, setLoading] = createSignal(true);
+  const listId = createUniqueId();
+  let search: HTMLInputElement | undefined;
   let request = 0;
   createEffect(() => {
     const q = query().trim();
+    const kind = filter() === "all" ? "path" : filter();
     const id = ++request;
-    get<MentionItem[]>(`/api/projects/${props.projectId}/mentions?kind=dir&q=${encodeURIComponent(q)}`)
+    setLoading(true);
+    get<MentionItem[]>(`/api/projects/${props.projectId}/mentions?kind=${kind}&q=${encodeURIComponent(q)}`)
       .then((found) => {
         if (id !== request) return;
-        setItems(q ? found : [{ kind: "dir", label: "./", path: "." }, ...found]);
+        const paths = found.filter((item) => item.kind !== "thread");
+        setItems(!q && kind !== "file" ? [{ kind: "dir", label: "./", path: "." }, ...paths] : paths);
         setSelected(0);
       })
-      .catch(report);
+      .catch(report)
+      .finally(() => { if (id === request) setLoading(false); });
   });
+  const choose = (next: PathFilter) => {
+    setFilter(next);
+    search?.focus();
+  };
   const onKey = (e: KeyboardEvent) => {
     const count = items().length;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -481,26 +505,44 @@ function FolderPicker(props: { projectId: string; onPick: (item: MentionItem) =>
       if (item) props.onPick(item);
     } else if (e.key === "Backspace" && !query()) props.onBack();
   };
+  const tabKeys = (e: KeyboardEvent) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const at = PATH_FILTERS.findIndex((f) => f.id === filter());
+    const next = PATH_FILTERS[(at + (e.key === "ArrowRight" ? 1 : -1) + PATH_FILTERS.length) % PATH_FILTERS.length].id;
+    setFilter(next);
+    (e.currentTarget as HTMLElement).querySelector<HTMLButtonElement>(`[data-filter="${next}"]`)?.focus();
+  };
+  const empty = () => loading() ? t("Henter …")
+    : query() ? (filter() === "dir" ? t("Ingen mapper med det navnet") : filter() === "file" ? t("Ingen filer med det navnet") : t("Ingen treff"))
+    : filter() === "dir" ? t("Ingen mapper") : t("Ingen filer");
   return (
-    <div class="attach-folders" role="dialog" aria-label={t("Legg til mappe")}>
+    <div class="attach-folders attach-paths" role="dialog" aria-label={t("Prosjektfiler og mapper")} data-testid="project-path-picker">
       <div class="folder-head">
         <button type="button" class="icon-button" title={t("Tilbake til menyen")} aria-label={t("Tilbake")} onClick={props.onBack}><IconBack size={14} /></button>
-        <span>{t("Legg til mappe")}</span>
+        <span>{t("Prosjektfiler og mapper")}</span>
+      </div>
+      <div class="path-filters" role="tablist" aria-label={t("Vis")} onKeyDown={tabKeys}>
+        <For each={PATH_FILTERS}>{(item) => (
+          <button type="button" role="tab" class="path-filter" data-filter={item.id} aria-selected={filter() === item.id} aria-controls={listId} tabindex={filter() === item.id ? 0 : -1} onClick={() => choose(item.id)}>{item.label()}</button>
+        )}</For>
       </div>
       <label class="picker-search">
         <IconSearch size={14} />
-        <input class="search-input" placeholder={t("Søk i mapper")} aria-label={t("Søk i mapper")} ref={(el) => requestAnimationFrame(() => el.focus())} onInput={(e) => setQuery(e.currentTarget.value)} onKeyDown={onKey} />
+        <input class="search-input" placeholder={t("Søk i filer og mapper")} aria-label={t("Søk i filer og mapper")} aria-controls={listId} ref={(el) => { search = el; requestAnimationFrame(() => el.focus()); }} onInput={(e) => setQuery(e.currentTarget.value)} onKeyDown={onKey} />
       </label>
-      <div class="menu-list" role="listbox" aria-label={t("Mapper")}>
-        <For each={items()} fallback={<div class="menu-empty">{query() ? t("Ingen mapper med det navnet") : t("Ingen mapper")}</div>}>
+      <div class="menu-list" role="listbox" id={listId} aria-label={filter() === "dir" ? t("Mapper") : filter() === "file" ? t("Filer") : t("Filer og mapper")} aria-busy={loading()}>
+        <For each={items()} fallback={<div class="menu-empty">{empty()}</div>}>
           {(item, index) => (
-            <button type="button" role="option" class="menu-item" classList={{ selected: index() === selected() }} aria-selected={index() === selected()} title={t("Legg ved en oversikt over {folder}", { folder: item.label })} onClick={() => props.onPick(item)}>
-              <IconFolder size={14} /><span class="menu-name">{item.label}</span>
+            <button type="button" role="option" class="menu-item" classList={{ selected: index() === selected() }} aria-selected={index() === selected()} data-kind={item.kind}
+              title={item.kind === "dir" ? t("Legg ved en oversikt over {folder}", { folder: item.label }) : t("Legg ved {file}", { file: item.label })}
+              onClick={() => props.onPick(item)}>
+              {item.kind === "dir" ? <IconFolder size={14} /> : <IconFile size={14} />}<span class="menu-name">{item.label}</span>
             </button>
           )}
         </For>
       </div>
-      <p class="folder-note">{t("Modellen får en oversikt over mappen, ikke innholdet i filene.")}</p>
+      <p class="folder-note">{t("En fil legges ved med innholdet. En mappe gir modellen en oversikt, ikke innholdet i filene.")}</p>
     </div>
   );
 }
@@ -561,6 +603,7 @@ export function Composer(props: {
   const [resolvingCommand, setResolvingCommand] = createSignal(false);
   const [mentions, setMentions] = createSignal<MentionItem[]>([]);
   const [chips, setChips] = createSignal<Chip[]>([]);
+  const [citations, setCitations] = createSignal<string[]>([]);
   const [uploading, setUploading] = createSignal(0);
   const [acceptedThread, setAcceptedThread] = createSignal<string | null>(null);
   createEffect(() => {
@@ -572,7 +615,7 @@ export function Composer(props: {
   let fileInput!: HTMLInputElement;
   let textInput!: HTMLInputElement;
   let attachMenu: HTMLDivElement | undefined;
-  const [attachView, setAttachView] = createSignal<"menu" | "folders">("menu");
+  const [attachView, setAttachView] = createSignal<"menu" | "paths">("menu");
   const [skill, setSkill] = createSignal<string | null>(null);
   const [hasText, setHasText] = createSignal(false);
   const paneKey = props.paneKey;
@@ -1470,12 +1513,22 @@ export function Composer(props: {
     }
   };
 
-  const addFolder = (item: MentionItem) => {
+  // Siter: each excerpt becomes a quote card; the same excerpt twice is one card.
+  const addCitations = (incoming: readonly string[]) => {
+    const next = [...citations()];
+    for (const quote of incoming) if (quote.trim() && !next.includes(quote)) next.push(quote);
+    if (next.length > MAX_CITATIONS) toast(t("Du kan sitere maks {max} utdrag per melding.", { max: MAX_CITATIONS }), "info");
+    setCitations(next.slice(0, MAX_CITATIONS));
+  };
+
+  // A file or folder from Prosjektfiler og mapper: the same chip as @ gives.
+  const addPath = (item: MentionItem) => {
     closeAttach();
     textarea.focus();
-    if (chips().some((c) => c.key === item.path)) return;
+    if (!item.path || chips().some((c) => c.key === item.path)) return;
     if (atLimit()) return toast(limitText(), "info");
-    setChips([...chips(), { kind: "dir", path: item.path!, label: item.label, key: item.path! }]);
+    const kind = item.kind === "dir" ? "dir" : "file";
+    setChips([...chips(), { kind, path: item.path, label: item.label, key: item.path }]);
   };
 
   const closeAttach = () => {
@@ -1516,8 +1569,10 @@ export function Composer(props: {
     replaceWord(current.start, current.end, "");
   };
 
-  const reset = () => {
+  // keepCitations: a command that does not use the quote cards (/btw, !shell) leaves them in place.
+  const reset = (keepCitations = false) => {
     draftRevision++;
+    if (!keepCitations) setCitations([]);
     setCompletion("");
     textarea.value = "";
     setCompletionRevision((revision) => revision + 1);
@@ -1529,7 +1584,7 @@ export function Composer(props: {
   };
 
   const restoreHere = (key: string, failed: Draft) => {
-    const restored = mergeDraft({ text: textarea.value, chips: chips(), skill: skill() }, failed);
+    const restored = mergeDraft({ text: textarea.value, chips: chips(), skill: skill(), citations: citations() }, failed);
     draftRevision++;
     textarea.value = restored.text;
     drafts.set(key, restored.text);
@@ -1537,6 +1592,7 @@ export function Composer(props: {
     setCompletionRevision((revision) => revision + 1);
     setChips(restored.chips);
     setSkill(restored.skill);
+    setCitations(restored.citations ?? []);
   };
 
   const runSideCommand = async (name: "btw" | "background", args: string, raw: string, sourceChips: Chip[]) => {
@@ -1551,7 +1607,7 @@ export function Composer(props: {
     let acceptedRevision: number | undefined;
     const accepted = () => {
       // Text written while the request was starting belongs to the main conversation.
-      if (sideAlive && sideScope() === source && textarea.value === raw && chips() === sourceChips && !skill()) { reset(); acceptedRevision = draftRevision; }
+      if (sideAlive && sideScope() === source && textarea.value === raw && chips() === sourceChips && !skill()) { reset(true); acceptedRevision = draftRevision; }
       else if ((!sideAlive || sideScope() !== source) && draftOwners.get(sourceDraftKey) === draftOwner && drafts.get(sourceDraftKey) === raw) {
         drafts.delete(sourceDraftKey); draftParts.delete(sourceDraftKey);
       }
@@ -1602,7 +1658,7 @@ export function Composer(props: {
       // Transfer them before the parent changes threadId and mounts the thread's composer.
       createdHere = created.id;
       if (textarea.value) drafts.set(created.id, textarea.value);
-      draftParts.set(created.id, { chips: chips().map(chip => ({ ...chip })), skill: skill() });
+      draftParts.set(created.id, { chips: chips().map(chip => ({ ...chip })), skill: skill(), citations: [...citations()] });
       draftOwners.set(created.id, draftOwner);
       draftRestorers.set(created.id, restoreHere);
       if (draftOwners.get(sourceKey) === draftOwner) { drafts.delete(sourceKey); draftParts.delete(sourceKey); draftOwners.delete(sourceKey); }
@@ -1622,6 +1678,8 @@ export function Composer(props: {
     if (uploading()) return toast(t("Vent til bildene er lastet opp."), "info");
     const startingChips = chips();
     const startingSkill = skill();
+    const startingCitations = citations();
+    const cite = (value: string) => withCitations(startingCitations, value, t("Utdrag fra svaret:"));
     const attachments = startingChips.map(chipRef);
     if (attachments.length > MAX_ATTACHMENTS) return toast(limitText(), "info");
     let usedSkill = skill();
@@ -1664,7 +1722,7 @@ export function Composer(props: {
         if ((name === "queue" && !listQueue) || name === "steer") {
           if (name === "queue" && /^add(?:\s|$)/i.test(arg)) args = args.trimStart().replace(/^add(?:[ \t]|\r?\n)?/i, "");
           if (!args.trim()) return toast(t("Skriv meldingen etter /{name}. Utkastet er beholdt.", { name }), "info");
-          body = { text: args, attachments };
+          body = { text: cite(args), attachments };
           deliveryOverride = name === "steer";
         } else {
           replaceWord(0, raw.length, "");
@@ -1672,12 +1730,13 @@ export function Composer(props: {
         }
       } else if (known?.kind === "skill") {
         usedSkill = known.name;
-        body = { text: args, skill: known.name, attachments };
-      } else body = { text, attachments };
+        body = { text: cite(args), skill: known.name, attachments };
+      } else body = { text: cite(text), attachments };
     } else {
-      if (!text && !usedSkill && !attachments.length) return;
-      if (!text && attachments.length && !usedSkill) return toast(t("Skriv en melding til vedleggene."), "info");
-      body = { text: usedSkill ? raw : text, attachments, ...(usedSkill ? { skill: usedSkill } : {}) };
+      // A quote card counts as text: a citation can be sent alone, or with a short comment.
+      if (!text && !usedSkill && !attachments.length && !startingCitations.length) return;
+      if (!text && attachments.length && !usedSkill && !startingCitations.length) return toast(t("Skriv en melding til vedleggene."), "info");
+      body = { text: cite(usedSkill ? raw : text), attachments, ...(usedSkill ? { skill: usedSkill } : {}) };
     }
 
     // While the agent works, the setting decides whether the message waits or goes in at once.
@@ -1696,9 +1755,10 @@ export function Composer(props: {
         paneId = (sourceId && grid.paneWith(sourceId)?.id) || (props.onAccepted ? grid.focused() : props.paneKey);
       } finally { setStartingComparison(false); }
     }
-    const failedDraft = { text: raw, chips: startingChips, skill: startingSkill };
+    const usesCitations = !("shell" in body);
+    const failedDraft = { text: raw, chips: startingChips, skill: startingSkill, citations: usesCitations ? startingCitations : [] };
     if (sourceId) setHandoffSent(handoffKey(sourceId, models[0] ?? modelId()));
-    reset();
+    reset(!usesCitations);
     props.onSent();
     let saveFailed = false;
     let restoreKey = sourceKey;
@@ -1826,6 +1886,7 @@ export function Composer(props: {
     if (event.key === "Backspace" && !textarea.value) {
       if (skill()) setSkill(null);
       else if (chips().length) setChips(chips().slice(0, -1));
+      else if (citations().length) setCitations(citations().slice(0, -1));
       return;
     }
     // Enter sends, or with «Enter gir ny linje» Ctrl+Enter does (SPEC 21.8). Shift+Enter is a new line.
@@ -1863,11 +1924,11 @@ export function Composer(props: {
     draftOwners.set(mountedDraftKey, draftOwner);
     draftRestorers.set(mountedDraftKey, restoreHere);
     const parts = draftParts.get(mountedDraftKey);
-    if (parts) { setChips(parts.chips.map((chip) => ({ ...chip }))); setSkill(parts.skill); }
+    if (parts) { setChips(parts.chips.map((chip) => ({ ...chip }))); setSkill(parts.skill); setCitations([...(parts.citations ?? [])]); }
     onCleanup(() => {
       const owner = createdHere ?? mountedDraftKey;
       for (const key of new Set([mountedDraftKey, owner])) if (draftRestorers.get(key) === restoreHere) draftRestorers.delete(key);
-      if (!draftOwners.has(owner) || draftOwners.get(owner) === draftOwner) draftParts.set(owner, { chips: chips().map((chip) => ({ ...chip })), skill: skill() });
+      if (!draftOwners.has(owner) || draftOwners.get(owner) === draftOwner) draftParts.set(owner, { chips: chips().map((chip) => ({ ...chip })), skill: skill(), citations: [...citations()] });
       if (createdHere && owner !== mountedDraftKey && draftOwners.get(mountedDraftKey) === draftOwner) { drafts.delete(mountedDraftKey); draftParts.delete(mountedDraftKey); draftOwners.delete(mountedDraftKey); }
     });
     const completionResize = new ResizeObserver(syncCompletionLayout);
@@ -1905,6 +1966,7 @@ export function Composer(props: {
         const before = textarea.value;
         textarea.value = before ? `${before}\n\n${delivery.text}` : delivery.text;
       }
+      if (delivery.citations?.length) addCitations(delivery.citations);
       textarea.focus({ preventScroll: true });
       textarea.setSelectionRange(textarea.value.length, textarea.value.length);
       if (delivery.text) onInput();
@@ -1923,7 +1985,7 @@ export function Composer(props: {
     });
   });
 
-  createEffect(on([chips, skill], () => { draftRevision++; }, { defer: true }));
+  createEffect(on([chips, skill, citations], () => { draftRevision++; }, { defer: true }));
 
   // A moved queue message is recoverable even if its original move response was lost.
   // Local typing/deliveries win; the stored snapshot clears only when a message is accepted.
@@ -1936,7 +1998,7 @@ export function Composer(props: {
       if (envelope.threadId === id && envelope.event.type === "user.message" && !envelope.event.from) current = false;
     });
     void get<{ draft: { text: string; attachments?: Attachment[] } | null }>(`/api/threads/${id}/queued-draft`).then(({ draft }) => {
-      if (!current || revision !== draftRevision || !draft || composerDeliveries()[id] || drafts.has(id) || draftParts.has(id) || textarea.value || chips().length || uploading()) return;
+      if (!current || revision !== draftRevision || !draft || composerDeliveries()[id] || drafts.has(id) || draftParts.has(id) || textarea.value || chips().length || citations().length || uploading()) return;
       deliverToComposer(id, { text: draft.text, images: [], attachments: draft.attachments });
     }).catch(report);
     onCleanup(() => { current = false; off(); });
@@ -2153,6 +2215,22 @@ export function Composer(props: {
             </Show>
           </div>
         </Show>
+        <Show when={citations().length}>
+          <ul class="composer-citations" aria-label={t("Sitater")} data-testid="composer-citations">
+            <For each={citations()}>
+              {(quote, index) => (
+                <li class="cite-card" data-testid="cite-card" title={quote.length > 600 ? `${quote.slice(0, 600)}…` : quote}>
+                  <IconQuote size={14} />
+                  <span class="cite-text">{quote}</span>
+                  <button type="button" class="cite-x" title={t("Fjern sitatet")} aria-label={t("Fjern sitat {number}", { number: index() + 1 })} onClick={() => {
+                    setCitations(citations().filter((_, i) => i !== index()));
+                    textarea.focus({ preventScroll: true });
+                  }}><IconClose size={11} /></button>
+                </li>
+              )}
+            </For>
+          </ul>
+        </Show>
         <Show when={chips().length || skill() || uploading()}>
           <div class="chips composer-attachments" role="region" aria-label={t("Vedleggsrad")} tabindex="0" data-testid="attachment-strip" title={t("Rull bortover for å se alle vedlegg")}
             onKeyDown={(event) => {
@@ -2320,21 +2398,9 @@ export function Composer(props: {
           onPickModel={(id, shift) => pickModel(id, shift, false)}
         />
         <div class="composer-foot">
-          {/* v1.4.1, Romslig (T3-stil): a paperclip that opens the file picker at once. Images and
-              text files go the same way as a drop; folders and commands are still @ and /. */}
-          <Show when={composerLarge()}>
-            <button
-              type="button"
-              class="foot-icon attach-clip"
-              data-testid="attach-files"
-              aria-label={t("Legg ved filer eller bilder")}
-              disabled={locked()}
-              onClick={() => (atLimit() ? toast(limitText(), "info") : textInput.click())}
-            >
-              <IconPaperclip size={17} />
-            </button>
-          </Show>
-          <Show when={!composerLarge()}>
+          {/* The attach button: the + in Standard, a paperclip in Romslig (T3-stil). Both open the
+              same menu: project files and folders (Kode), files from the machine, images and the
+              slash commands. */}
           <Popover
             open={attachOpen()}
             onClose={closeAttach}
@@ -2342,10 +2408,15 @@ export function Composer(props: {
               <button
                 type="button"
                 class="foot-icon"
-                title={t("Legg til kommandoer, en mappe, filer eller bilder (maks {max} vedlegg)", { max: MAX_ATTACHMENTS })}
-                aria-label={t("Legg ved")}
+                classList={{ "attach-clip": composerLarge() }}
+                data-testid={composerLarge() ? "attach-files" : "attach-plus"}
+                title={kode()
+                  ? t("Legg ved prosjektfiler, mapper, filer eller bilder, eller åpne kommandoene (maks {max} vedlegg)", { max: MAX_ATTACHMENTS })
+                  : t("Legg ved filer eller bilder, eller åpne kommandoene (maks {max} vedlegg)", { max: MAX_ATTACHMENTS })}
+                aria-label={composerLarge() ? t("Legg ved filer eller bilder") : t("Legg ved")}
                 aria-haspopup="menu"
                 aria-expanded={attachOpen()}
+                disabled={composerLarge() && locked()}
                 onClick={() => (attachOpen() ? closeAttach() : setAttachOpen(true))}
                 onKeyDown={(e) => {
                   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -2354,13 +2425,13 @@ export function Composer(props: {
                   }
                 }}
               >
-                <IconPlus size={18} />
+                <Show when={composerLarge()} fallback={<IconPlus size={18} />}><IconPaperclip size={17} /></Show>
               </button>
             }
           >
             <Show
               when={attachView() === "menu"}
-              fallback={<FolderPicker projectId={props.projectId!} onPick={addFolder} onBack={() => setAttachView("menu")} />}
+              fallback={<ProjectPathPicker projectId={props.projectId!} onPick={addPath} onBack={() => setAttachView("menu")} />}
             >
               <div
                 class="menu-list attach-menu"
@@ -2372,25 +2443,25 @@ export function Composer(props: {
                 }}
                 onKeyDown={menuKeys}
               >
-                <button type="button" role="menuitem" class="menu-item" title={inChatProject() ? t("Åpne listen over /-kommandoer") : t("Åpne listen over /-kommandoer og skills")} onClick={() => { closeAttach(); insertTrigger("/"); }}>
-                  <IconCode size={15} /><span class="menu-name">{t("Skråstrekkommandoer")}</span><kbd class="menu-keys">/</kbd>
-                </button>
                 <Show when={kode()}>
-                  <button type="button" role="menuitem" class="menu-item" disabled={!props.projectId || atLimit()} title={!props.projectId ? t("Krever et prosjekt") : atLimit() ? limitText() : t("Gi modellen en oversikt over en mappe i prosjektet")} onClick={() => setAttachView("folders")}>
-                    <IconFolder size={15} /><span class="menu-name">{t("Legg til mappe")}</span><kbd class="menu-keys">@</kbd>
+                  <button type="button" role="menuitem" class="menu-item" disabled={!props.projectId || atLimit()} title={!props.projectId ? t("Krever et prosjekt") : atLimit() ? limitText() : t("Velg filer og mapper fra prosjektet")} onClick={() => setAttachView("paths")}>
+                    <IconFolderOpen size={15} /><span class="menu-name">{t("Prosjektfiler og mapper")}</span><kbd class="menu-keys">@</kbd>
                   </button>
                 </Show>
                 <button type="button" role="menuitem" class="menu-item" disabled={atLimit()} title={atLimit() ? limitText() : t("Tekstfiler fra maskinen, maks {max} kB per fil", { max: MAX_TEXT_UPLOAD_BYTES / 1024 })} onClick={() => { closeAttach(); textInput.click(); }}>
-                  <IconFile size={15} /><span class="menu-name">{t("Legg til filer")}</span>
+                  <IconFile size={15} /><span class="menu-name">{t("Last opp filer fra maskinen")}</span>
                 </button>
                 <button type="button" role="menuitem" class="menu-item" disabled={atLimit()} title={atLimit() ? limitText() : t("PNG, JPEG, WebP eller GIF, maks 3 MB per bilde")} onClick={() => { closeAttach(); fileInput.click(); }}>
                   <IconImage size={15} /><span class="menu-name">{t("Bilder")}</span>
+                </button>
+                <div class="menu-sep" role="separator" />
+                <button type="button" role="menuitem" class="menu-item" title={inChatProject() ? t("Åpne listen over /-kommandoer") : t("Åpne listen over /-kommandoer og skills")} onClick={() => { closeAttach(); insertTrigger("/"); }}>
+                  <IconCode size={15} /><span class="menu-name">{t("Skråstrekkommandoer")}</span><kbd class="menu-keys">/</kbd>
                 </button>
                 <div class="menu-foot">{t("{count} av {max} vedlegg", { count: chips().length, max: MAX_ATTACHMENTS })}</div>
               </div>
             </Show>
           </Popover>
-          </Show>
           <Show when={!kode()}>
             <ChatToolButton state={chatTools} chatProject={chatProject()} open={toolsOpen} setOpen={setToolsOpen} />
           </Show>
@@ -2458,7 +2529,7 @@ export function Composer(props: {
             <button type="button" class="send-button stop" title={t("Stopp kjøringen")} aria-label={t("Stopp")} onClick={stop}><IconStop size={14} /></button>
           </Show>
           <Show when={!running() || hasText()}>
-            <button type="submit" class="send-button" title={t("Send meldingen ({shortcut})", { shortcut: displayKeys(sendKeys()) })} data-keys={displayKeys(sendKeys())} aria-label={t("Send")} disabled={locked() || startingComparison() || (!hasText() && !skill())}><IconSend /></button>
+            <button type="submit" class="send-button" title={t("Send meldingen ({shortcut})", { shortcut: displayKeys(sendKeys()) })} data-keys={displayKeys(sendKeys())} aria-label={t("Send")} disabled={locked() || startingComparison() || (!hasText() && !skill() && !citations().length)}><IconSend /></button>
           </Show>
         </div>
       </form>

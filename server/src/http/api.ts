@@ -395,7 +395,8 @@ export class Api {
     return files;
   }
 
-  // only: "dir" lists folders alone, for Legg til mappe in the + menu.
+  // only: "dir" lists folders alone and "file" files alone; "path" lists both without threads, for
+  // Prosjektfiler og mapper in the attach menu.
   private async mentions(project: Project, query: string, only: string | null = null): Promise<MentionItem[]> {
     const scored: Array<{ score: number; item: MentionItem }> = [];
     const files = await this.cachedFiles(project);
@@ -414,7 +415,7 @@ export class Api {
       const score = fuzzyScore(query, dir);
       if (score !== null) scored.push({ score, item: { kind: "dir", label: `${dir}/`, path: dir } });
     }
-    for (const thread of only === "file" || only === "dir" ? [] : this.deps.store.projectThreads(project.id)) {
+    for (const thread of only === "file" || only === "dir" || only === "path" ? [] : this.deps.store.projectThreads(project.id)) {
       if (thread.archived) continue;
       const score = fuzzyScore(query, thread.title);
       if (score !== null) scored.push({ score, item: { kind: "thread", label: thread.title, threadId: thread.id, running: thread.running } });

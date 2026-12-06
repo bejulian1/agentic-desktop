@@ -1,7 +1,7 @@
 import { language, t } from "../lib/i18n.ts";
 // What the thread menu does, shared by the sidebar, the smart sidebar and the shortcuts: pin,
 // side chat, branches, copy, snooze, a new window and archive.
-import type { RegenerateTitleResult, Thread, ThreadEventEnvelope } from "../../../shared/protocol";
+import { SNOOZE_INDEFINITE, snoozedIndefinitely, type GitInfo, type RegenerateTitleResult, type Thread, type ThreadEventEnvelope } from "../../../shared/protocol";
 import { get, patch, post } from "../lib/api";
 import { app, archiveThread, report, scopeOf, setApp, toast } from "./app";
 import { forkThread } from "./actions";
@@ -36,26 +36,40 @@ export async function regenerateThreadTitle(thread: Thread): Promise<string | nu
 export async function setSnoozed(thread: Thread, until: number | null): Promise<void> {
   try {
     await patch(`/api/threads/${thread.id}`, { snoozedUntil: until });
-    toast(until ? t("Utsatt til {time}.", { time: new Date(until).toLocaleString(language(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) }) : t("Hentet tilbake."), "info");
+    toast(!until ? t("Hentet tilbake.")
+      : snoozedIndefinitely(until) ? t("Utsatt på ubestemt tid. Tråden kommer tilbake når du henter den eller det skjer noe nytt.")
+      : t("Utsatt til {time}.", { time: new Date(until).toLocaleString(language(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) }), "info");
   } catch (err) {
     report(err);
   }
 }
 
-// Tomorrow and next Monday use local wall time, including across daylight-saving changes.
-export function snoozeTimes(now = new Date()): Array<{ id: "1h" | "3h" | "tomorrow" | "week"; label: string; at: number }> {
-  const morning = (days: number) => {
+export type SnoozeId = "1h" | "3h" | "tonight" | "tomorrow" | "week" | "indefinite";
+
+// The snooze choices, T3-style, each with the local wall-clock time it wakes in parentheses.
+// I kveld is offered only before 18:00. Tomorrow and next Monday use local wall time, including
+// across daylight-saving changes. Indefinite never wakes by itself (SNOOZE_INDEFINITE).
+export function snoozeTimes(now = new Date()): Array<{ id: SnoozeId; label: string; at: number }> {
+  const at = (days: number, hour: number) => {
     const d = new Date(now);
     d.setDate(d.getDate() + days);
-    d.setHours(9, 0, 0, 0);
+    d.setHours(hour, 0, 0, 0);
     return d.getTime();
   };
+  const clock = (time: number) => new Date(time).toLocaleTimeString(language(), { hour: "2-digit", minute: "2-digit" });
   const toMonday = ((8 - now.getDay()) % 7) || 7;
+  const oneHour = now.getTime() + 3_600_000;
+  const threeHours = now.getTime() + 10_800_000;
+  const tonight = at(0, 18);
+  const tomorrow = at(1, 9);
+  const week = at(toMonday, 9);
   return [
-    { id: "1h", label: t("1 time"), at: now.getTime() + 3_600_000 },
-    { id: "3h", label: t("3 timer"), at: now.getTime() + 10_800_000 },
-    { id: "tomorrow", label: t("I morgen kl. 09:00"), at: morning(1) },
-    { id: "week", label: t("Neste uke"), at: morning(toMonday) },
+    { id: "1h", label: t("Om 1 time ({time})", { time: clock(oneHour) }), at: oneHour },
+    { id: "3h", label: t("Om 3 timer ({time})", { time: clock(threeHours) }), at: threeHours },
+    ...(tonight > now.getTime() ? [{ id: "tonight" as const, label: t("I kveld ({time})", { time: clock(tonight) }), at: tonight }] : []),
+    { id: "tomorrow", label: t("I morgen ({time})", { time: clock(tomorrow) }), at: tomorrow },
+    { id: "week", label: t("Neste uke ({time})", { time: new Date(week).toLocaleString(language(), { weekday: "short", hour: "2-digit", minute: "2-digit" }) }), at: week },
+    { id: "indefinite", label: t("På ubestemt tid"), at: SNOOZE_INDEFINITE },
   ];
 }
 
@@ -152,6 +166,31 @@ async function copy(text: string, success: string): Promise<void> {
   } catch {
     toast(t("Nettleseren slapp ikke til utklippstavlen."));
   }
+}
+
+// Kopier › Sti and Gren. A thread in its own Git worktree has its own folder and branch; other
+// Kode threads use the project's folder and the branch checked out there.
+export function threadPath(thread: Thread): string | null {
+  return thread.worktreePath || (thread.projectId ? app.projects[thread.projectId]?.path : undefined) || null;
+}
+
+export async function threadBranch(thread: Thread, cached?: GitInfo): Promise<string | null> {
+  if (thread.worktreeBranch) return thread.worktreeBranch;
+  if (!thread.projectId || !app.projects[thread.projectId]) return null;
+  const info = cached ?? await get<GitInfo>(`/api/projects/${thread.projectId}/git`).catch(() => undefined);
+  return info?.branch ?? null;
+}
+
+export async function copyThreadPath(thread: Thread): Promise<void> {
+  const where = threadPath(thread);
+  if (!where) return toast(t("Tråden har ingen mappe å kopiere."), "info");
+  await copy(where, t("Kopierte stien."));
+}
+
+export async function copyThreadBranch(thread: Thread, cached?: GitInfo): Promise<void> {
+  const branch = await threadBranch(thread, cached);
+  if (!branch) return toast(t("Mappen er ikke et Git-arbeidstre, så det er ingen gren å kopiere."), "info");
+  await copy(branch, t("Kopierte grenen {branch}.", { branch }));
 }
 
 export async function copyThread(thread: Thread, as: "text" | "markdown" | "last" | "id"): Promise<void> {

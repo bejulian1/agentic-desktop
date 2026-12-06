@@ -1,6 +1,7 @@
 import { language, plural, t } from "../lib/i18n.ts";
 // A small card beside a thread or project in the sidebar, after the pointer has rested on it a
 // moment. Nothing runs per pointer move: entering starts one timer and leaving starts another.
+import { snoozeLabel } from "../state/thread-inbox";
 import { createEffect, createMemo, createSignal, on, onCleanup, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import type { ChatProject, Project, Thread } from "../../../shared/protocol";
@@ -105,7 +106,7 @@ function ThreadCard(props: { thread: Thread }) {
       </div>
       <Show when={threadStatus(props.thread)}>{(status) => <div class="hover-card-row muted hover-card-status"><span class="hover-card-state" data-state={state()} aria-hidden="true" /><span>{status()}</span></div>}</Show>
       <Show when={snoozed()}>
-        {(until) => <div class="hover-card-row muted"><IconSnooze size={14} />{t("Utsatt til {time}", { time: new Date(until()).toLocaleString(language(), { weekday: "short", hour: "2-digit", minute: "2-digit" }) })}</div>}
+        {(until) => <div class="hover-card-row muted"><IconSnooze size={14} />{snoozeLabel(until())}</div>}
       </Show>
       <Show when={parent()}>
         {(p) => (

@@ -4,7 +4,7 @@ import { Portal } from "solid-js/web";
 import type { Thread } from "../../../shared/protocol";
 import { deliverToComposer } from "../state/composer-delivery";
 import { sideChat } from "../state/thread-actions";
-import { IconChat, IconSplitRight } from "./icons";
+import { IconQuote, IconSplitRight } from "./icons";
 import "../styles/response-selection.css";
 
 const MAX_QUOTE = 64_000;
@@ -63,11 +63,13 @@ export function ResponseSelection(props: { root: () => HTMLElement; thread: () =
     const selected = ownedSelection();
     const thread = props.thread();
     if (!selected || !thread || selected.text.length > MAX_QUOTE || (side && detached)) return clear();
-    const quote = `Utdrag fra svaret:\n\n${selected.text.split(/\r?\n/).map((line) => `> ${line}`).join("\n")}\n\n`;
+    // A quote card in the field (Siter), not raw text: it can be removed on its own, and it is
+    // sent as quoted context in front of the message.
+    const citation = { text: "", images: [], citations: [selected.text] };
     clear();
     window.getSelection()?.removeAllRanges();
-    if (side) void sideChat(thread, (created) => deliverToComposer(created.id, { text: quote, images: [] }));
-    else deliverToComposer(thread.id, { text: quote, images: [] });
+    if (side) void sideChat(thread, (created) => deliverToComposer(created.id, citation));
+    else deliverToComposer(thread.id, citation);
   };
   onMount(() => {
     const down = (event: PointerEvent) => {
@@ -128,9 +130,9 @@ export function ResponseSelection(props: { root: () => HTMLElement; thread: () =
     <Show when={!props.selecting() && excerpt()}>
       <Portal>
         <div class="response-selection" role="toolbar" aria-label={t("Handlinger for markert svartekst")} data-testid="response-selection" ref={(element) => { toolbar = element; queueMicrotask(place); }} title={t("Alt+Enter flytter fokus til handlingene. Esc lukker.")}>
-          <button type="button" disabled={excerpt()!.text.length > MAX_QUOTE} onClick={() => add(false)}><IconChat size={14} /><span>{t("Legg til i chat")}</span></button>
+          <button type="button" disabled={excerpt()!.text.length > MAX_QUOTE} title={t("Legg utdraget som et sitat i meldingsfeltet")} onClick={() => add(false)}><IconQuote size={14} /><span>{t("Siter")}</span></button>
           <span class="response-selection-divider" aria-hidden="true" />
-          <button type="button" disabled={detached || excerpt()!.text.length > MAX_QUOTE} title={detached ? t("Åpne sidechat fra hovedvinduet") : t("En ny sidechat i samme modus og prosjekt. Bare utdraget legges i utkastet.")} onClick={() => add(true)}><IconSplitRight size={14} /><span>{t("Legg til i sidechat")}</span></button>
+          <button type="button" disabled={detached || excerpt()!.text.length > MAX_QUOTE} title={detached ? t("Åpne sidechat fra hovedvinduet") : t("En ny sidechat i samme modus og prosjekt, med utdraget som sitat i meldingsfeltet.")} onClick={() => add(true)}><IconSplitRight size={14} /><span>{t("Siter i sidechat")}</span></button>
           <Show when={excerpt()!.text.length > MAX_QUOTE}><span class="response-selection-limit" role="status">{t("Velg inntil 64 000 tegn")}</span></Show>
           <span class="sr-only" role="status">{t("Tekst valgt. Alt+Enter åpner handlingene.")}</span>
         </div>

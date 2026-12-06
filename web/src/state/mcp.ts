@@ -2,7 +2,7 @@
 // from mcp.changed on the socket. Secret values never reach this side; a secret only says if it
 // is set.
 import { createStore, reconcile } from "solid-js/store";
-import type { McpServerInput, McpServerView, McpState } from "../../../shared/mcp";
+import type { McpServerInput, McpServerView, McpState, McpTestRequest, McpTestResult } from "../../../shared/mcp";
 import { del, get, patch, post } from "../lib/api";
 import { on, onOpen } from "../lib/socket";
 
@@ -40,3 +40,6 @@ export async function reconnectMcpServer(id: string): Promise<void> {
   await post(`/api/mcp/servers/${id}/reconnect`);
   await refreshMcp();
 }
+
+// Test tilkobling: initialize + tools/list with the form's values. Nothing is saved.
+export const testMcpServer = (input: McpTestRequest): Promise<McpTestResult> => post<McpTestResult>("/api/mcp/test", input);
