@@ -1008,9 +1008,9 @@ export const RunRecovery = createContext<RunRecoveryValue>();
 // The kind of failure decides which way out the card shows first.
 export function runErrorKind(text: string | undefined): "key" | "setup" | "transient" | "other" {
   if (!text) return "other";
-  if (/API-nøkkel|api[ _-]?key|\b40[13]\b|unauthori[sz]ed|authenticat|invalid[ _-]?(x-)?api/i.test(text)) return "key";
+  if (/API-nøkkel|api[ _-]?key|(?:HTTP|status|code|feil|error)\s*[:#]?\s*40[13]\b|\b40[13]\b(?=\s*(?:unauthori[sz]ed|forbidden|invalid|error|feil|[–\-:]|$))|unauthori[sz]ed|authenticat|invalid[ _-]?(x-)?api/i.test(text)) return "key";
   if (/baseUrl|API-adresse|Fant ikke modellen|model[_ ]not[_ ]found|unknown model/i.test(text)) return "setup";
-  if (/Fikk ikke kontakt|Strømmen ble brutt|\b(429|5\d\d)\b|timeout|timed out|overloaded|ECONN|rate.?limit/i.test(text)) return "transient";
+  if (/Fikk ikke kontakt|Strømmen ble brutt|(?:HTTP|status|code|feil|error)\s*[:#]?\s*(?:429|5\d\d)\b|\b(?:429|50[0234]|52\d)\b(?=\s*(?:too many|rate|bad gateway|service unavailable|gateway|overloaded|internal|error|feil|[–\-:]|$))|timeout|timed out|overloaded|ECONN|rate.?limit/i.test(text)) return "transient";
   return "other";
 }
 

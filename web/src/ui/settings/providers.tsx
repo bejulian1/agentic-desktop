@@ -328,7 +328,7 @@ function ModelFetcher(props: { provider: ProviderConfig; onDone: () => void; onM
   const [saving, setSaving] = createSignal(false);
   const [fixingKey, setFixingKey] = createSignal(false);
   const known = () => new Set(app.models.filter((m) => m.providerId === props.provider.id).map((m) => m.model));
-  const load = async () => {
+  const load = async (focusAfter = false) => {
     setBusy(true);
     setError("");
     try {
@@ -337,6 +337,7 @@ function ModelFetcher(props: { provider: ProviderConfig; onDone: () => void; onM
       setError((err as Error).message);
     } finally {
       setBusy(false);
+      if (focusAfter) restoreFetchFocus('input.input, [data-testid="fetch-edit-key"], .fetch-error-actions button');
     }
   };
   onMount(() => void load());
@@ -370,7 +371,7 @@ function ModelFetcher(props: { provider: ProviderConfig; onDone: () => void; onM
     <div class="fetcher" ref={fetcherBox} role="group" aria-label={t("Modeller fra leverandøren")}>
       <Show when={!busy()} fallback={<p class="muted" role="status" tabindex={-1}>{t("Henter modeller fra {name}…", { name: props.provider.name })}</p>}>
         <Show when={!error()} fallback={
-          <Show when={!fixingKey()} fallback={<KeyFix provider={current()} onCancel={() => { setFixingKey(false); restoreFetchFocus('[data-testid="fetch-edit-key"], .fetch-error-actions button'); }} onSaved={() => { setFixingKey(false); restoreFetchFocus('[role="status"]'); void load(); }} />}>
+          <Show when={!fixingKey()} fallback={<KeyFix provider={current()} onCancel={() => { setFixingKey(false); restoreFetchFocus('[data-testid="fetch-edit-key"], .fetch-error-actions button'); }} onSaved={() => { setFixingKey(false); restoreFetchFocus('[role="status"]'); void load(true); }} />}>
             <div class="fetch-error">
               <p class="test-result bad" role="alert">{lookupMessage(error())}</p>
               <div class="fetch-error-actions">

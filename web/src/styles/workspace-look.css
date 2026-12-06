@@ -38,11 +38,11 @@
 .topbar-wide-tools { display: contents; }
 
 @media (min-width: 861px) and (max-width: 1020px) {
-  .app.sidebar-open > .topbar .topbar-mid { overflow: hidden; }
+  .app.sidebar-open > .topbar .topbar-mid { overflow-x: clip; overflow-y: visible; padding-inline: 3px; margin-inline: -3px; }
   .app.sidebar-open > .topbar .topbar-mode .mode-label { display: none; }
   .app.sidebar-open > .topbar .topbar-thread-crumb { display: none; }
   .app.sidebar-open > .topbar .topbar-mid > .topbar-thread-crumb + .topbar-title { margin-left: 0; }
-  .app.sidebar-open > .topbar .topbar-title { flex: 1 1 0; min-width: 0; overflow: hidden; }
+  .app.sidebar-open > .topbar .topbar-title { flex: 1 1 0; min-width: 0; }
   .app.sidebar-open > .topbar .topbar-title-button { padding: 0 4px; }
 }
 
@@ -50,7 +50,7 @@
   .app > .topbar, .app:not(.sidebar-open) > .topbar[data-layout="minimal"] {
     grid-template-columns: max-content minmax(0, 1fr) max-content;
   }
-  .topbar-mid { justify-content: flex-start; align-items: center; overflow: hidden; }
+  .topbar-mid { justify-content: flex-start; align-items: center; overflow-x: clip; overflow-y: visible; padding-inline: 3px; margin-inline: -3px; }
   .app > .topbar .topbar-mode { display: flex; }
   .topbar-wide-tools, .topbar-nav > .thread-history, .topbar-mid > .topbar-origin { display: none; }
   .topbar-mid > .topbar-crumb { display: flex; }

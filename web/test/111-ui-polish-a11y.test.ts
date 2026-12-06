@@ -169,4 +169,17 @@ flow("toppfeltets knapper overlapper ikke i bred, smal og mobil bredde", async (
       assert.deepEqual(await overlaps(), { found: [], outside: [], scroll: false }, `${opened ? "tråd" : "start"} ${width}px`);
     }
   }
+  // Focus ring around the thread title must not be clipped vertically at 900px (sidebar open) or 800px.
+  for (const width of [900, 800]) {
+    await page.setViewportSize({ width, height: 860 });
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    const titleBtn = page.getByTestId("topbar-title");
+    await titleBtn.focus();
+    const clip = await page.evaluate(() => {
+      const btn = document.querySelector<HTMLElement>('[data-testid="topbar-title"]')!;
+      const ancestors = [btn.closest<HTMLElement>(".topbar-title"), btn.closest<HTMLElement>(".topbar-mid")].filter(Boolean) as HTMLElement[];
+      return ancestors.map((el) => ({ cls: el.className, overflowY: getComputedStyle(el).overflowY }));
+    });
+    for (const item of clip) assert.equal(item.overflowY, "visible", `${width}px ${item.cls} skal ikke klippe fokusringen loddrett`);
+  }
 }, { viewport: { width: 1440, height: 860 } });
