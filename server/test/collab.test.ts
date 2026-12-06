@@ -10,7 +10,7 @@ import { hang, httpError, openaiText, openaiToolCall, sse, startFakeLlm, type Fa
 import { ofType, startHarness, textOf, until, type Harness } from "./helpers.ts";
 
 async function addFakeModel(h: Harness, llm: FakeLlm): Promise<string> {
-  const provider = await h.api("POST", "/api/providers", { kind: "openai-compatible", name: "Fake", baseUrl: `${llm.url}/v1`, apiKey: "k" });
+  const provider = await h.api("POST", "/api/providers", { kind: "openai-compatible", name: "Fake", baseUrl: `${llm.url}/v1`, apiKey: "synth-fixture-account" });
   return (await h.api("POST", "/api/models", { providerId: provider.id, name: "Fake", model: "fake", contextWindow: 100_000 })).id;
 }
 

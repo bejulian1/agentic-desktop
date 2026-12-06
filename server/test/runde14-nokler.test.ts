@@ -171,3 +171,71 @@ test("30.1: under node --test velges aldri den ekte nøkkelringen av seg selv", 
   assert.equal(defaultKeyring({ AD_KEYRING: "none" }).kind, "none");
   assert.equal(defaultKeyring({}).kind, "secret-service");
 });
+
+test("a deferred keyring snapshot cannot undo newer changes or deletions", async t => {
+  const ring = new MemoryKeyring();
+  await ring.store("a", "a", "synth-old-a");
+  await ring.store("b", "b", "synth-old-b");
+  const secrets = new Secrets(tempDir(t), ring);
+  await secrets.load();
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const load = ring.load.bind(ring);
+  ring.load = async () => {
+    const snapshot = await load();
+    started.resolve();
+    await release.promise;
+    return snapshot;
+  };
+  const sync = secrets.load();
+  await started.promise;
+  const writes = [secrets.set("a", "synth-new-a"), secrets.set("b", null)];
+  release.resolve();
+  await sync;
+  assert.equal(secrets.get("a"), "synth-new-a");
+  assert.equal(secrets.get("b"), undefined);
+  await Promise.all(writes);
+  assert.deepEqual(await load(), { a: "synth-new-a" });
+});
+
+test("failed deletion readback keeps the tombstone for another sync", async t => {
+  const ring = new MemoryKeyring();
+  await ring.store("a", "a", "synth-old-a");
+  const secrets = new Secrets(tempDir(t), ring);
+  await secrets.load();
+  ring.failure = "locked";
+  await secrets.set("a", null);
+  ring.failure = null;
+  const clear = ring.clear.bind(ring);
+  ring.clear = async () => {};
+  assert.equal((await secrets.load()).store, "session");
+  assert.equal(secrets.get("a"), undefined);
+  ring.clear = clear;
+  assert.equal((await secrets.load()).store, "keyring");
+  assert.deepEqual(await ring.load(), {});
+});
+
+test("generations follow the provider, its shared credential and its environment", async t => {
+  const secrets = new Secrets(tempDir(t), new MemoryKeyring());
+  const provider = { id: "first", name: "Fixture", kind: "openai-compatible" as const, credentialId: "shared", apiKeyEnv: "AD_GENERATION_FIXTURE" };
+  const sibling = { ...provider, id: "second" };
+  const before = secrets.providerGeneration(provider);
+  const siblingBefore = secrets.providerGeneration(sibling);
+  assert.equal(secrets.providerGeneration({ ...provider, name: "renamed" }), before);
+  await secrets.set("shared", "synth-first-credential");
+  const after = secrets.providerGeneration(provider);
+  assert.ok(after > before);
+  assert.ok(secrets.providerGeneration(sibling) > siblingBefore);
+  await secrets.set("shared", null);
+  const removed = secrets.providerGeneration(provider);
+  assert.ok(removed > after);
+  const original = process.env.AD_GENERATION_FIXTURE;
+  t.after(() => {
+    if (original === undefined) delete process.env.AD_GENERATION_FIXTURE;
+    else process.env.AD_GENERATION_FIXTURE = original;
+  });
+  process.env.AD_GENERATION_FIXTURE = "synth-from-env";
+  const fromEnv = secrets.providerGeneration(provider);
+  assert.ok(fromEnv > removed);
+  assert.ok(secrets.providerGeneration({ ...provider, baseUrl: "https://example.test" }) > fromEnv);
+});

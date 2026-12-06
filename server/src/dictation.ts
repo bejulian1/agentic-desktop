@@ -1,3 +1,4 @@
+import { redact } from "./providers/http.ts";
 import { audioLimit, speechTarget } from '../../shared/dictation.ts';
 import type { Store } from './db.ts';
 import { HttpError } from './errors.ts';
@@ -15,13 +16,14 @@ export async function transcribe(store: Store, secrets: Secrets, body: Record<st
   form.set('model', target.model);
   form.set('file', new Blob([Buffer.from(body.audio, 'base64')], { type: mime }), `opptak.${extensions[mime]}`);
   const provider = store.provider(target.providerId)!;
-  const headers = compatibleAuthHeaders(apiKeyFor(provider, secrets), providerPreset(provider.presetId)?.authHeader);
+  const key = apiKeyFor(provider, secrets);
+  const headers = compatibleAuthHeaders(key, providerPreset(provider.presetId)?.authHeader);
   try {
     const res = await fetch(`${target.baseUrl.replace(/\/+$/, '')}/audio/transcriptions`, { method: 'POST', headers, body: form, redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]) });
     if (!res.ok) throw new HttpError(502, `Leverandøren avviste opptaket (${res.status}). Kontroller modell, API-nøkkel og støtte for transkripsjon.`);
     const { text } = await res.json();
     if (typeof text !== 'string' || !text.trim()) throw new HttpError(422, 'Fant ingen tale i opptaket.');
-    return { text: text.trim() };
+    return { text: redact(text.trim(), key) };
   } catch (error) {
     if (error instanceof HttpError) throw error;
     throw new HttpError(502, 'Fikk ikke svar fra taleleverandøren. Kontroller adressen og prøv igjen.');

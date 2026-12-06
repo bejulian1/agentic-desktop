@@ -318,13 +318,14 @@ test("restored threads, expired snoozes, parent wake chains, preview counts, dea
   unitStore.updateThread(missing.id, { linkedPr: { repo, number: 404 } });
   unitStore.updateThread(limited.id, { linkedPr: { repo, number: 429 } });
   const calls: number[] = [];
+  let generation = 0;
   let mode: "not-found" | "rate-limit" = "not-found";
   const inbox = new ThreadInbox(unitStore, () => {}, async (pull) => {
     calls.push(pull.number);
     if (pull.number === 404 && mode === "not-found") throw new GitHubError("not-found", "Fant ikke PR", 404);
     if (pull.number === 429 && mode === "rate-limit") throw new GitHubError("rate-limit", "Grense nådd", 403, Date.now() + 60_000);
     return { repo: pull.repo, number: pull.number, title: "PR", url: `https://github.com/${pull.repo}/pull/${pull.number}`, state: "OPEN", head: "h", draft: false, checks: null, review: null };
-  });
+  }, () => generation);
   await inbox.checkPulls();
   assert.deepEqual(calls, [404, 429]);
   calls.length = 0;
@@ -334,6 +335,13 @@ test("restored threads, expired snoozes, parent wake chains, preview counts, dea
   calls.length = 0;
   await inbox.checkPulls();
   assert.deepEqual(calls, [], "rate-limit must back off before retryPullsAt");
+  generation++;
+  mode = "not-found";
+  await inbox.checkPulls();
+  assert.deepEqual(calls, [404, 429], "changing accounts clears both negative entries and backoff");
+  calls.length = 0;
+  await inbox.checkPulls(Date.now() + 300_001);
+  assert.deepEqual(calls, [404, 429], "negative entries expire");
   inbox.close();
   const staleAfterClose = unitStore.createThread(null, "chat", null);
   ageThreads(unitDir, [staleAfterClose]);

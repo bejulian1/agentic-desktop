@@ -1,10 +1,11 @@
 // Anthropic Messages API over raw fetch, sharing the SSE parser with the OpenAI provider so the
 // app needs no SDK per vendor. Thinking blocks are passed back unchanged, with their signatures.
-import { getJson, mergeRoles, normalizeProviderBaseUrl, parseToolInput, postSse, redact, withoutToolHistory } from "./http.ts";
-import { ProviderError, type Block, type Message, type Provider, type ProviderRequest, type StopReason, type StreamPart } from "./types.ts";
+import { getJson, inputReflectsKey, mergeRoles, normalizeProviderBaseUrl, parseToolInput, postSse, redact, redactModelValue, reflectsKey, StreamingRedactor, tokens, withoutToolHistory } from "./http.ts";
+import { canReplay, type Provenance, ProviderError, type Block, type Message, type Provider, type ProviderRequest, type StopReason, type StreamPart } from "./types.ts";
 import type { WebSource } from "../../../shared/protocol.ts";
 
 export interface AnthropicOptions {
+  provenance?: Provenance;
   baseUrl?: string;
   apiKey?: string;
   stallMs?: number;
@@ -13,8 +14,8 @@ export interface AnthropicOptions {
 const API_VERSION = "2023-06-01";
 const DEFAULT_MAX_TOKENS = 64_000;
 
-export function toAnthropicMessages(messages: Message[]): unknown[] {
-  const merged = mergeRoles(messages.map((m) => ({ role: m.role, content: m.content.flatMap(toAnthropicBlock) as any[] })));
+export function toAnthropicMessages(messages: Message[], target?: Provenance): unknown[] {
+  const merged = mergeRoles(messages.map((m) => ({ role: m.role, content: m.content.flatMap(block => toAnthropicBlock(block, target)) as any[] })));
   // Tool results must come first in a user message.
   for (const message of merged) {
     if (message.role === "user") message.content.sort((a, b) => Number(b.type === "tool_result") - Number(a.type === "tool_result"));
@@ -24,7 +25,8 @@ export function toAnthropicMessages(messages: Message[]): unknown[] {
   return merged;
 }
 
-function toAnthropicBlock(block: Block): unknown[] {
+function toAnthropicBlock(block: Block, target?: Provenance): unknown[] {
+  if (block.type !== "tool_use" && "provenance" in block && !canReplay(block.provenance, target)) return [];
   switch (block.type) {
     case "text":
       return block.text ? [{ type: "text", text: block.text }] : [];
@@ -87,7 +89,7 @@ export function createAnthropicProvider(options: AnthropicOptions): Provider {
       max_tokens: model.maxOutputTokens ?? DEFAULT_MAX_TOKENS,
       stream: true,
       ...(request.system ? { system: [{ type: "text", text: request.system, cache_control: { type: "ephemeral" } }] } : {}),
-      messages: toAnthropicMessages(messages),
+      messages: toAnthropicMessages(messages, options.provenance),
       ...(request.tools.length || request.webSearch
         ? { tools: [...request.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })), ...(request.webSearch ? [WEB_SEARCH_TOOL] : [])] }
         : {}),
@@ -96,7 +98,26 @@ export function createAnthropicProvider(options: AnthropicOptions): Provider {
       ...(model.effort && model.effort !== "none" ? { output_config: { effort: model.effort } } : {}),
     };
 
-    const blocks = new Map<number, { type: string; id?: string; name?: string; json: string; raw?: unknown }>();
+    const blocks = new Map<number, { type: string; id?: string; name?: string; json: string; input?: unknown; raw?: unknown }>();
+    const content = new StreamingRedactor(options.apiKey);
+    const thinking = new StreamingRedactor(options.apiKey);
+    let signature = "";
+    function* flush(blockBoundary = false): Generator<StreamPart> {
+      const thought = thinking.flush(blockBoundary);
+      if (thought) yield { type: "thinking", text: thought };
+      if (signature && !reflectsKey(signature, options.apiKey)) yield { type: "thinking_signature", signature };
+      signature = "";
+      const text = content.flush(blockBoundary);
+      if (text) yield { type: "text", text };
+    }
+    const safe = (value: string) => redactModelValue(value, options.apiKey);
+    // Recursively redact reflected strings in opaque search results before storing them for replay.
+    const clean = (value: unknown): unknown => {
+      if (typeof value === "string") return safe(value);
+      if (Array.isArray(value)) return value.map(clean);
+      if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [safe(k), clean(v)]));
+      return value;
+    };
     let inputTokens = 0;
     let cachedInputTokens = 0;
     let outputTokens = 0;
@@ -120,25 +141,35 @@ export function createAnthropicProvider(options: AnthropicOptions): Provider {
       switch (event.type) {
         case "message_start": {
           const u = event.message?.usage ?? {};
-          cachedInputTokens = u.cache_read_input_tokens ?? 0;
+          cachedInputTokens = tokens(u.cache_read_input_tokens);
           // input_tokens excludes the cached part here, while Usage.inputTokens includes it.
-          inputTokens = (u.input_tokens ?? 0) + cachedInputTokens + (u.cache_creation_input_tokens ?? 0);
-          outputTokens = u.output_tokens ?? 0;
+          inputTokens = tokens(tokens(u.input_tokens) + cachedInputTokens + tokens(u.cache_creation_input_tokens));
+          outputTokens = tokens(u.output_tokens);
           break;
         }
         case "content_block_start": {
           const block = event.content_block;
-          blocks.set(event.index, { type: block.type, id: block.id, name: block.name, json: "", ...(block.type === "web_search_tool_result" ? { raw: block } : {}) });
-          if (block.type === "redacted_thinking") yield { type: "redacted_thinking", data: block.data };
-          if (block.type === "text" && block.text) yield { type: "text", text: block.text };
-          if (block.type === "thinking" && block.thinking) yield { type: "thinking", text: block.thinking };
+          blocks.set(event.index, { type: block.type, id: block.id, name: block.name, input: block.input, json: "", ...(block.type === "web_search_tool_result" ? { raw: clean(block) } : {}) });
+          if (block.type === "redacted_thinking" && !reflectsKey(block.data, options.apiKey)) yield { type: "redacted_thinking", data: block.data };
+          if (block.type === "text" && block.text) {
+            const text = content.push(block.text);
+            if (text) yield { type: "text", text };
+          }
+          if (block.type === "thinking" && block.thinking) {
+            const text = thinking.push(block.thinking);
+            if (text) yield { type: "thinking", text };
+          }
           break;
         }
         case "content_block_delta": {
           const delta = event.delta;
-          if (delta.type === "text_delta") yield { type: "text", text: delta.text };
-          else if (delta.type === "thinking_delta") yield { type: "thinking", text: delta.thinking };
-          else if (delta.type === "signature_delta") yield { type: "thinking_signature", signature: delta.signature };
+          if (delta.type === "text_delta") {
+            const text = content.push(delta.text);
+            if (text) yield { type: "text", text };
+          } else if (delta.type === "thinking_delta") {
+            const text = thinking.push(delta.thinking);
+            if (text) yield { type: "thinking", text };
+          } else if (delta.type === "signature_delta") signature += delta.signature;
           else if (delta.type === "input_json_delta") {
             const block = blocks.get(event.index);
             if (block) block.json += delta.partial_json;
@@ -146,14 +177,19 @@ export function createAnthropicProvider(options: AnthropicOptions): Provider {
           break;
         }
         case "content_block_stop": {
+          yield* flush(true);
           const block = blocks.get(event.index);
+          blocks.delete(event.index);
           if (block?.type === "tool_use") {
-            const { input, parseError } = parseToolInput(block.json);
+            const { input, parseError } = parseToolInput(block.json || JSON.stringify(block.input ?? {}));
+            if ([block.id, block.name, block.json].some(value => reflectsKey(value, options.apiKey)) || inputReflectsKey(input, options.apiKey)) {
+              throw new ProviderError("Leverandøren returnerte API-nøkkelen i et verktøykall. Kallet ble avvist.");
+            }
             yield { type: "tool_call", id: block.id!, name: block.name!, input, parseError };
           } else if (block?.type === "server_tool_use") {
-            const { input } = parseToolInput(block.json);
-            yield { type: "provider_block", provider: "anthropic", data: { type: "server_tool_use", id: block.id, name: block.name, input } };
-            if (block.name === "web_search") yield { type: "web_search", id: block.id!, query: String((input as any)?.query ?? "") };
+            const { input } = parseToolInput(block.json || JSON.stringify(block.input ?? {}));
+            yield { type: "provider_block", provider: "anthropic", data: clean({ type: "server_tool_use", id: block.id, name: block.name, input }) };
+            if (block.name === "web_search") yield { type: "web_search", id: safe(block.id!), query: safe(String((input as any)?.query ?? "")) };
           } else if (block?.type === "web_search_tool_result") {
             const raw = block.raw as any;
             yield { type: "provider_block", provider: "anthropic", data: raw };
@@ -164,7 +200,7 @@ export function createAnthropicProvider(options: AnthropicOptions): Provider {
         case "message_delta": {
           stopReason = event.delta?.stop_reason ?? stopReason;
           stopDetail = event.delta?.stop_details?.explanation ?? stopDetail;
-          outputTokens = event.usage?.output_tokens ?? outputTokens;
+          outputTokens = tokens(event.usage?.output_tokens ?? outputTokens);
           break;
         }
         case "message_stop":
@@ -180,14 +216,16 @@ export function createAnthropicProvider(options: AnthropicOptions): Provider {
       if (finished) break;
     }
     if (!finished) throw new ProviderError("Strømmen ble brutt før svaret var ferdig", { retryable: true });
+    yield* flush();
     yield { type: "usage", inputTokens, outputTokens, cachedInputTokens };
-    yield { type: "stop", reason: mapStopReason(stopReason), detail: stopDetail };
+    yield { type: "stop", reason: mapStopReason(stopReason), detail: stopDetail && safe(stopDetail) };
   }
 
   return {
     stream,
     async test(signal) {
-      await getJson(`${baseUrl}/v1/models?limit=1`, headers(), signal, options.apiKey);
+      const list = await getJson(`${baseUrl}/v1/models?limit=1`, headers(), signal, options.apiKey);
+      if (!list || typeof list !== "object" || !("data" in list) || !Array.isArray(list.data)) throw new ProviderError("Leverandøren sendte ikke en gyldig JSON-modelliste.");
       return { ok: true, message: "Tilkoblingen virker" };
     },
   };

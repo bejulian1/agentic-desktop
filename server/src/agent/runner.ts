@@ -1,6 +1,7 @@
+import { tokens } from "../providers/http.ts";
 import { sourceText } from "../../../shared/i18n.ts";
 import { requestUserInputTool, UserInputs } from "./user-input.ts";
-import { RunSecrets, SecretInputs, SECRET_CANCELLED } from "./secret-input.ts";
+import { recoverSecretRoot, RunSecrets, SecretInputs, SECRET_CANCELLED } from "./secret-input.ts";
 import {uiModTool} from "./ui-mod-tool.ts";
 import type {UiMods} from "../ui-mods.ts";
 import {chatFileTools} from './chat-files.ts';
@@ -11,7 +12,7 @@ import { REPO_ROOT } from "../config.ts";
 import { historyFrom } from "./fork.ts";
 import { deriveSmartTitle } from "./title.ts";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type {
   ApprovalDecision,
@@ -232,6 +233,7 @@ export interface RunnerDeps {
   provider: (model: ModelConfig) => Provider;
   // A provider's own model list, for thread_models (available: true). Absent in tests that do not
   // need it.
+  credentialGeneration?: (id: string) => number | undefined;
   listModels?: (providerId: string, signal: AbortSignal) => Promise<ListedModel[]>;
   modelsChanged?: () => void; // a helper's model was added to the user's models
   gitWorkspace?: () => GitWorkspace;
@@ -252,13 +254,14 @@ export interface RunnerDeps {
 }
 
 function addUsage(total: Usage, part: { inputTokens: number; outputTokens: number; cachedInputTokens: number }, model: ModelConfig): Usage {
+  part = { inputTokens: tokens(part.inputTokens), outputTokens: tokens(part.outputTokens), cachedInputTokens: tokens(part.cachedInputTokens) };
   const priced = model.inputPricePerMTok !== undefined || model.outputPricePerMTok !== undefined;
   const cost = ((model.inputPricePerMTok ?? 0) * part.inputTokens + (model.outputPricePerMTok ?? 0) * part.outputTokens) / 1_000_000;
   return {
-    inputTokens: total.inputTokens + part.inputTokens,
-    outputTokens: total.outputTokens + part.outputTokens,
-    cachedInputTokens: total.cachedInputTokens + part.cachedInputTokens,
-    contextTokens: part.inputTokens + part.outputTokens,
+    inputTokens: tokens(tokens(total.inputTokens) + part.inputTokens),
+    outputTokens: tokens(tokens(total.outputTokens) + part.outputTokens),
+    cachedInputTokens: tokens(tokens(total.cachedInputTokens) + part.cachedInputTokens),
+    contextTokens: tokens(part.inputTokens + part.outputTokens),
     costUsd: priced ? (total.costUsd ?? 0) + cost : total.costUsd,
   };
 }
@@ -290,6 +293,7 @@ const HELD_TITLES = ["Melding stoppet av hook", "Melding ikke sendt"];
 
 export class Runner {
   readonly userInputs: UserInputs;
+  private secretRoot: string;
   readonly secretInputs: SecretInputs;
   private deps: RunnerDeps;
   private store: Store;
@@ -300,6 +304,7 @@ export class Runner {
   private pendingSecretCleanup = new Set<RunSecrets>();
   // Agent messages queued behind user work reserve one of the project's collaboration slots.
   private agentQueueSlots = new Set<string>();
+  private executions = new Set<Promise<void>>();
   private approvals = new Map<string, PendingApproval>();
   private idleWaiters = new Map<string, Set<() => void>>();
   private incomingWaiters = new Map<string, Set<() => void>>();
@@ -316,6 +321,7 @@ export class Runner {
   private memorySnapshots = new Map<string, string>();
 
   constructor(deps: RunnerDeps) {
+    this.secretRoot = recoverSecretRoot(deps.dataDir);
     this.deps = deps;
     this.store = deps.store;
     this.log = deps.log;
@@ -364,6 +370,7 @@ export class Runner {
       gitWorkspace: deps.gitWorkspace,
       knownSecrets: deps.knownSecrets,
       threadChanged: deps.threadChanged,
+      credentialGeneration: deps.credentialGeneration,
       listProviderModels: deps.listModels,
       modelsChanged: deps.modelsChanged,
     });
@@ -1104,18 +1111,42 @@ export class Runner {
       chatMemoryTexts: thread.mode === "chat" ? (job.kind === "message" && !job.from && job.modelText ? [job.text] : []) : null,
       contextKey: this.contextKey(thread),
       abort: new AbortController(),
-      secrets: new RunSecrets(),
+      secrets: new RunSecrets(this.secretRoot),
       shuttingDown: false,
       recentCalls: [],
       toolErrors: 0,
       mistakes: 0,
       ...(heldPrompt ? { heldPrompt } : {}),
     };
-    this.active.set(thread.id, active);
-    this.store.createRun({ id: active.runId, threadId: thread.id, modelId: model.id, turnId: active.turnId, startSeq: this.store.lastSeq(thread.id) + 1 });
-    this.log.append(thread.id, { type: "run.started", runId: active.runId, modelId: model.id, model: this.store.answerModel(model) });
-    this.deps.threadChanged(thread.id);
-    void this.execute(active);
+    const threadId = thread.id;
+    this.store.createRun({ id: active.runId, threadId, modelId: model.id, turnId: active.turnId, startSeq: this.store.lastSeq(threadId) + 1 });
+    this.active.set(threadId, active);
+    try {
+      this.log.append(threadId, { type: "run.started", runId: active.runId, modelId: model.id, model: this.store.answerModel(model) });
+      this.deps.threadChanged(threadId);
+    } catch (error) {
+      this.releaseRun(active);
+      throw error;
+    }
+    const execution = this.execute(active).catch(() => {
+      console.error(`Run finalization failed (${active.runId}).`);
+    }).finally(() => {
+      this.executions.delete(execution);
+      this.releaseRun(active);
+    });
+    this.executions.add(execution);
+  }
+
+  private releaseRun(active: ActiveRun): void {
+    const { threadId } = active;
+    // Normal completion can already have started the next queued run.
+    if (this.active.get(threadId) === active) {
+      this.active.delete(threadId);
+      this.agentQueueSlots.delete(threadId);
+      if (!active.secrets.cleanup()) this.pendingSecretCleanup.add(active.secrets);
+    }
+    if (![...this.active.values()].some(run => run.job.chainId === active.job.chainId)) this.collab.release(active.job.chainId);
+    if (!this.active.has(threadId)) this.wake(threadId);
   }
 
   // Name the thread from the first descriptive prompt or attachment. Wait for prompt hooks to
@@ -1176,7 +1207,7 @@ export class Runner {
     const { checkpointPath, threadId, turnId } = active;
     if (!checkpointPath) return false;
     try {
-      const checkpoint = await captureCheckpoint(checkpointPath, threadId, turnId, undefined, phase);
+      const checkpoint = await captureCheckpoint(checkpointPath, threadId, turnId, undefined, phase, this.deps.env());
       if (!checkpoint) return false;
       if (!this.store.thread(threadId)) {
         this.pruneCheckpoints(checkpointPath, threadId);
@@ -1194,7 +1225,7 @@ export class Runner {
   }
 
   private pruneCheckpoints(folder: string, threadId: string): void {
-    const cleanup = pruneThreadCheckpoints(folder, threadId).catch((error: Error) => {
+    const cleanup = pruneThreadCheckpoints(folder, threadId, this.deps.env()).catch((error: Error) => {
       console.warn("Could not remove Git checkpoints:", error.message);
     }).finally(() => this.checkpointCleanup.delete(cleanup));
     this.checkpointCleanup.add(cleanup);
@@ -1226,7 +1257,7 @@ export class Runner {
       checkpointPath && (isInside(folder, checkpointPath) || isInside(checkpointPath, folder)))) {
       throw new HttpError(409, "En tråd kjører i prosjektet");
     }
-    const rewind = rewindToCheckpoint(folder, checkpoint.ref);
+    const rewind = rewindToCheckpoint(folder, checkpoint.ref, this.deps.env());
     this.rewinds.set(folder, rewind);
     try {
       const result = await rewind;
@@ -1306,8 +1337,6 @@ export class Runner {
       }
     }
     this.active.delete(threadId);
-    // Helpers still working after their root finishes share the same message budget.
-    if (![...this.active.values()].some((run) => run.job.chainId === active.job.chainId)) this.collab.release(active.job.chainId);
     try {this.deps.uiMods?.finish(threadId,status==="done");}catch(error){console.warn("Kunne ikke laste mod etter tur:",(error as Error).message);}
     if (!thread) {
       this.agentQueueSlots.delete(threadId);
@@ -1594,7 +1623,16 @@ export class Runner {
     const system = this.systemPrompt(thread, project, skills, true, model);
     const githubContext = this.githubContext(project, this.toolDefs(thread, project, skills, model).map(tool => tool.name));
     const permissionMode = project && effectiveMode(project, thread);
-    const provider = this.deps.provider(model);
+    let client: Provider | undefined;
+    let generation: number | undefined;
+    const provider = () => {
+      const current = this.deps.credentialGeneration?.(model.providerId);
+      if (!client || generation !== current) {
+        client = this.deps.provider(model);
+        generation = current;
+      }
+      return client;
+    };
     const checks = project && !this.isChat(thread, project) ? verifyCommands(project.path) : [];
     // Round 13 (SPEC 27.2): a chat with Nettsøk on, on a model with its own web search.
     const chat = this.isChat(thread, project);
@@ -1610,7 +1648,7 @@ export class Runner {
       this.assertRunContext(active);
       if (step > 0) active.emittedOutput = true;
       if (step > 0) await this.takeSteered(active);
-      if (autoCompact) await this.maybeCompact(active, model, provider, [system, ...active.skillInstructions].join("\n\n"), step);
+      if (autoCompact) await this.maybeCompact(active, model, provider(), [system, ...active.skillInstructions].join("\n\n"), step);
       const stepThread = this.store.thread(threadId)!;
       const stepProject = this.projectOf(stepThread);
       const tools = this.toolDefs(stepThread, stepProject, skills, model);
@@ -1750,7 +1788,7 @@ export class Runner {
   private async streamStep(
     active: ActiveRun,
     model: ModelConfig,
-    provider: Provider,
+    getProvider: () => Provider,
     system: string,
     tools: ToolDef[],
     webSearch = false,
@@ -1786,6 +1824,8 @@ export class Runner {
       try {
         this.assertRunContext(active);
         const messages = this.store.messages(threadId);
+        const provider = getProvider();
+        const provenance = { providerId: model.providerId, credentialGeneration: this.deps.credentialGeneration?.(model.providerId) ?? 0 };
         for await (const part of provider.stream({ model, system, messages, tools, signal: abort.signal, ...(webSearch ? { webSearch } : {}) })) {
           abort.signal.throwIfAborted();
           this.assertRunContext(active);
@@ -1798,7 +1838,7 @@ export class Runner {
               emitted = active.emittedOutput = true;
               let block = blocks.at(-1);
               if (block?.type !== "thinking" || block.signature) {
-                block = { type: "thinking", text: "", ...(part.field ? { field: part.field } : {}) };
+                block = { type: "thinking", text: "", provenance, ...(part.field ? { field: part.field } : {}) };
                 blocks.push(block);
                 endThinking();
               }
@@ -1813,7 +1853,7 @@ export class Runner {
               break;
             }
             case "redacted_thinking":
-              blocks.push({ type: "redacted_thinking", data: part.data });
+              blocks.push({ type: "redacted_thinking", provenance, data: part.data });
               break;
             case "text": {
               emitted = active.emittedOutput = true;
@@ -1837,7 +1877,7 @@ export class Runner {
               blocks.push({
                 type: "tool_use", id: part.id, name: part.name, input: part.input,
                 ...(part.parseError ? { parseError: part.parseError } : {}),
-                ...(part.geminiThoughtSignature ? { geminiThoughtSignature: part.geminiThoughtSignature } : {}),
+                ...(part.geminiThoughtSignature ? { provenance, geminiThoughtSignature: part.geminiThoughtSignature } : {}),
               });
               break;
             case "usage":
@@ -1863,7 +1903,7 @@ export class Runner {
               break;
             }
             case "provider_block":
-              blocks.push({ type: "provider", provider: part.provider, data: part.data });
+              blocks.push({ type: "provider", provenance, provider: part.provider, data: part.data });
               break;
             case "stop":
               stop = part.reason;
@@ -2030,7 +2070,7 @@ export class Runner {
     if (selected && "text" in selected) return rejectInvalid(selected.text);
     const destination = (model: ModelConfig | undefined) => {
       const provider = model && this.store.provider(model.providerId);
-      return provider && model ? JSON.stringify([model.id, model.model, model.name, provider.id, provider.name, provider.kind, provider.baseUrl]) : undefined;
+      return provider && model ? JSON.stringify([model.id, model.model, model.name, provider.id, provider.name, provider.kind, provider.baseUrl, this.deps.credentialGeneration?.(provider.id)]) : undefined;
     };
     // A model ID that is not configured yet, on the running provider: saved when the helper starts.
     const draft = selected && "draft" in selected ? selected as DraftModel : undefined;
@@ -2696,13 +2736,14 @@ export class Runner {
       run.shuttingDown = true;
       run.abort.abort(new DOMException("Serveren stopper", "AbortError"));
     }
-    while (this.active.size) await new Promise((resolve) => setTimeout(resolve, 10));
+    await Promise.allSettled(this.executions);
     await Promise.allSettled(this.rewinds.values());
     await Promise.all(this.checkpointCleanup);
     this.log.flushAll();
     for (const files of this.pendingSecretCleanup) {
       if (files.cleanup()) this.pendingSecretCleanup.delete(files);
     }
+    if (!this.pendingSecretCleanup.size) rmdirSync(this.secretRoot);
     if (this.pendingSecretCleanup.size) throw new Error("Kunne ikke slette alle midlertidige filer for private forespørsler.");
   }
 }

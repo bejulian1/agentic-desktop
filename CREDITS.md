@@ -38,6 +38,8 @@ Commits fra dette arbeidet har en `Co-Authored-By`-linje til Claude.
 
 ## Codex – OpenAI
 
+GPT 6.2 Astra implementerte isolering av API-nøkler og leverandørspesifikk samtalehistorikk, gjenoppretting av hendelsesstrømmer og isolerte regresjonstester for disse endringene.
+
 GPT 6.2 Astra utviklet trådoversikten med underagenter, repo og pull requests, rutekontrollene i topplinjen og kommandoknappene i meldingsfeltet.
 
 Codex med GPT 6.2 Sol implementerte den todelte startskjermen, arbeidsflaten og innstillingene for ACP og Pi, og tilbakespoling til Git-sjekkpunkter i Endringer-panelet. Bidraget omfatter elleve oversettelser og en isolert grensesnitttest med testdriver og Git-arbeidsmappe.

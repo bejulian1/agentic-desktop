@@ -1,5 +1,5 @@
-import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { MAX_SECRET_FIELD_LENGTH, type SecretFieldSpec, type SecretRequest } from "../../../shared/protocol.ts";
@@ -56,10 +56,31 @@ function secretRequest(threadId: string, input: unknown): SecretRequest {
   };
 }
 
+// Keep transient files outside the database/backup tree. Only the process holding the
+// canonical data directory's lock may reclaim its run directories.
+export function recoverSecretRoot(dataDir: string): string {
+  const scope = createHash("sha256").update(realpathSync(dataDir)).digest("hex");
+  const root = path.join(tmpdir(), `agentic-desktop-private-${scope}`);
+  try { mkdirSync(root, { mode: 0o700 }); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+  const stat = lstatSync(root);
+  if (!stat.isDirectory() || (stat.mode & 0o777) !== 0o700 || (process.getuid && stat.uid !== process.getuid())) {
+    throw new Error("Unsafe private input directory");
+  }
+  for (const entry of readdirSync(root)) {
+    if (/^run-[a-zA-Z0-9]{6}$/.test(entry)) rmSync(path.join(root, entry), { recursive: true, force: true });
+  }
+  return root;
+}
+
 // One private directory per run, created only when a user actually submits values.
 export class RunSecrets {
   readonly redact = new RunRedaction();
   private dir?: string;
+
+  private root: string;
+
+  constructor(root: string) { this.root = root; }
 
   get directory(): string | undefined {
     return this.dir;
@@ -68,7 +89,7 @@ export class RunSecrets {
   deliver(fields: SecretFieldSpec[], values: Record<string, string>): Record<string, string> {
     const created: Array<[string, string]> = [];
     try {
-      this.dir ??= mkdtempSync(path.resolve(tmpdir(), "agentic-desktop-secret-")); // mkdtemp creates mode 0700
+      this.dir ??= mkdtempSync(path.join(this.root, "run-")); // mkdtemp creates mode 0700
       for (const field of fields) {
         const file = path.join(this.dir, randomUUID());
         created.push([field.name, file]);

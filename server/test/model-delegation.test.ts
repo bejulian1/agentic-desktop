@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { openaiText, openaiToolCall, sse, startFakeLlm, type FakeLlm } from "./fake-llm.ts";
+import { anthropicEvents, openaiChunk, openaiText, openaiToolCall, sse, startFakeLlm, type FakeLlm } from "./fake-llm.ts";
 import { ofType, startHarness, tempDir, until, type Harness } from "./helpers.ts";
 
 async function addModel(h: Harness, llm: FakeLlm, providerName: string, name: string, model: string, contextWindow = 50_000) {
@@ -19,7 +19,7 @@ async function setup(t: TestContext, mode: "ask" | "full" = "full", contextWindo
   return { h, project, coordinator, helper, source, target, thread };
 }
 
-for (const action of ["allow", "deny", "stop", "change", "steer"] as const) {
+for (const action of ["allow", "deny", "stop", "change", "rotate", "steer"] as const) {
   test(`delegering på tvers av leverandører: ${action}`, async (t) => {
     const { h, project, coordinator, helper, target, thread } = await setup(t, action === "allow" ? "ask" : "full");
     await h.api("PATCH", `/api/threads/${thread.id}`, { title: "PRIVAT-TITTEL-FRA-BRUKERMELDING" });
@@ -37,6 +37,7 @@ for (const action of ["allow", "deny", "stop", "change", "steer"] as const) {
     assert.equal(helper.requests.length, 0);
     if (action === "stop") await h.api("POST", `/api/threads/${thread.id}/stop`);
     else {
+      if (action === "rotate") await h.api("PATCH", `/api/providers/${target.providerId}`, { apiKey: "synth-helper-second" });
       if (action === "change") await h.api("PATCH", `/api/models/${target.id}`, { model: "new-destination" });
       if (action === "steer") await h.api("POST", `/api/threads/${thread.id}/messages`, { text: "Ikke deleger", steer: true });
       await h.api("POST", `/api/approvals/${approval.approvalId}`, { decision: action === "deny" ? "deny" : "allow" });
@@ -46,7 +47,7 @@ for (const action of ["allow", "deny", "stop", "change", "steer"] as const) {
     if (action !== "allow") {
       assert.equal(spawned.length, 0);
       assert.equal(helper.requests.length, 0);
-      assert.equal(ofType(events, "tool.finished")[0].status, action === "stop" ? "cancelled" : action === "change" ? "error" : "denied");
+      assert.equal(ofType(events, "tool.finished")[0].status, action === "stop" ? "cancelled" : (action === "change" || action === "rotate") ? "error" : "denied");
       if (action === "steer") assert.match(coordinator.requests[1].body.messages.at(-1).content, /Ikke deleger/);
       return;
     }
@@ -115,3 +116,49 @@ test("et implisitt modellvalg arver den pågående kjøringen selv om standarden
   await h.finished(spawned.childThreadId);
   assert.equal(helper.requests.length, 0);
 });
+
+test("the next step in a live run uses a rotated key and drops the old account's private state", async t => {
+  const { h, coordinator, source, thread } = await setup(t);
+  const gate = Promise.withResolvers<void>();
+  coordinator.reply(async (req, res) => {
+    await gate.promise;
+    await sse(openaiChunk({ reasoning_content: "old-private-reason" }) + openaiToolCall("thread_models", {}))(req, res);
+  });
+  coordinator.reply(sse(openaiText("done")));
+  await h.api("POST", `/api/threads/${thread.id}/messages`, { text: "list models" });
+  try {
+    await until(() => coordinator.requests.length > 0, "first step");
+    await h.api("PATCH", `/api/providers/${source.providerId}`, { apiKey: "synth-rotated-key" });
+  } finally { gate.resolve(); }
+  await h.finished(thread.id);
+  assert.equal(coordinator.requests[1].headers.authorization, "Bearer synth-rotated-key");
+  assert.doesNotMatch(JSON.stringify(coordinator.requests[1].body.messages), /old-private-reason/);
+  assert.match(JSON.stringify(coordinator.requests[1].body.messages), /thread_models/);
+});
+
+for (const kind of ["openai-compatible", "anthropic"] as const) {
+  test(`reflected credentials split across ${kind} events are absent from WebSocket and durable history`, async t => {
+    const h = await startHarness(t);
+    const upstream = await startFakeLlm(t);
+    const apiKey = "synth-private-account-1234";
+    const head = apiKey.slice(0, 9), tail = apiKey.slice(9);
+    const provider = await h.api("POST", "/api/providers", { kind, name: "Fixture", baseUrl: upstream.url, apiKey });
+    const model = await h.api("POST", "/api/models", { providerId: provider.id, model: "fixture", name: "Fixture", contextWindow: 50_000 });
+    const thread = await h.thread(null, "chat", model.id);
+    const socket = await h.socket();
+    socket.send({ type: "thread.subscribe", threadId: thread.id, afterSeq: 0 });
+    upstream.reply(sse(kind === "anthropic" ? anthropicEvents([
+      ...[head, tail].map((text, index) => ({ type: "content_block_start", index, content_block: { type: "text", text } })).flatMap(block => [block, { type: "content_block_stop", index: block.index }]),
+      { type: "message_stop" },
+    ]) : openaiChunk({ content: head }) + openaiText(tail)));
+    await h.api("POST", `/api/threads/${thread.id}/messages`, { text: "hello" });
+    const events = await h.finished(thread.id);
+    await socket.waitFor(m => m.type === "thread.event" && m.envelope.event.type === "run.finished");
+    const live = socket.received.flatMap(m => m.type === "thread.event" && m.envelope.event.type === "text.delta" ? [m.envelope.event.text] : []).join("");
+    const persisted = ofType(events, "text.delta").map(p => p.text).join("");
+    assert.equal(live, persisted);
+    assert.match(live, /\[skjult\]/);
+    assert.ok(!live.includes(apiKey));
+    assert.ok(!JSON.stringify(h.app.store.messages(thread.id)).includes(apiKey));
+  });
+}

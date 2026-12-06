@@ -1270,6 +1270,13 @@ export class Store {
     });
   }
 
+  // Allocate only when credentials change or are first observed after startup. Private
+  // replay metadata in durable conversations must never alias a previous account.
+  nextCredentialGeneration(): number {
+    const row = this.q("INSERT INTO meta (key,value) VALUES ('credential_generation',1) ON CONFLICT(key) DO UPDATE SET value=value+1 RETURNING value").get();
+    return Number(row!.value);
+  }
+
   historyRevision(threadId: string): number {
     const row = this.q("SELECT history_revision FROM threads WHERE id = ?").get(threadId) as { history_revision: number } | undefined;
     return Number(row?.history_revision ?? 0);

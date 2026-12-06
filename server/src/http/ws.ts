@@ -19,6 +19,46 @@ const MAX_BUFFERED = 32 * 1024 * 1024;
 const MAX_BACKLOG = 20_000;
 const HEARTBEAT_MS = 30_000;
 
+const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const integer = (v: unknown, min = 0) => typeof v === "number" && Number.isSafeInteger(v) && v >= min;
+const id = (v: unknown) => typeof v === "string" && v.length > 0 && v.length <= 256;
+const finite = (v: unknown) => typeof v === "number" && Number.isFinite(v);
+
+function browserInput(v: unknown): boolean {
+  if (!object(v) || !integer(v.modifiers)) return false;
+  if (v.kind === "key") return typeof v.action === "string" && ["up", "down", "char"].includes(v.action) && typeof v.key === "string" && typeof v.code === "string" && (v.text === undefined || typeof v.text === "string");
+  if (!finite(v.x) || !finite(v.y)) return false;
+  if (v.kind === "wheel") return finite(v.deltaX) && finite(v.deltaY);
+  return v.kind === "mouse" && typeof v.action === "string" && ["move", "down", "up"].includes(v.action) &&
+    typeof v.button === "string" && ["left", "middle", "right", "none"].includes(v.button) && integer(v.clicks);
+}
+
+function validMessage(v: Record<string, unknown>): v is Record<string, unknown> & ClientMessage {
+  if (typeof v.type !== "string") return false;
+  if (v.type.startsWith("browser.") && (!id(v.projectId) || (v.tabId !== undefined && typeof v.tabId !== "string"))) return false;
+  switch (v.type) {
+    case "thread.subscribe": return id(v.threadId) && integer(v.afterSeq) && (v.historyRevision === undefined || integer(v.historyRevision));
+    case "thread.unsubscribe": return id(v.threadId);
+    case "project.watch": return id(v.projectId) && Array.isArray(v.directories) && v.directories.every(d => typeof d === "string");
+    case "project.unwatch": return id(v.projectId);
+    case "terminal.open": return id(v.projectId) && (v.terminalId === undefined || id(v.terminalId)) && integer(v.cols, 1) && integer(v.rows, 1);
+    case "terminal.attach": return id(v.projectId) && id(v.terminalId) && integer(v.cols, 1) && integer(v.rows, 1);
+    case "terminal.resize": return id(v.terminalId) && integer(v.cols, 1) && integer(v.rows, 1);
+    case "terminal.close": case "terminal.detach": return id(v.terminalId);
+    case "terminal.input": return id(v.terminalId) && typeof v.data === "string";
+    case "browser.open": return integer(v.width, 1) && integer(v.height, 1) && (v.native === undefined || typeof v.native === "boolean");
+    case "browser.close": case "browser.clear-data": return true;
+    case "browser.close-tab": return typeof v.tabId === "string";
+    case "browser.navigate": return typeof v.url === "string";
+    case "browser.history": return v.action === "back" || v.action === "forward" || v.action === "reload";
+    case "browser.resize": return integer(v.width, 1) && integer(v.height, 1);
+    case "browser.input": return browserInput(v.event);
+    case "browser.frame-ack": return integer(v.sessionId);
+    case "browser.find": return typeof v.text === "string" && typeof v.backwards === "boolean";
+    default: return false;
+  }
+}
+
 export class Client {
   ws: WebSocket;
   threads = new Set<string>();
@@ -134,10 +174,16 @@ export class Hub {
     let message: ClientMessage;
     try {
       const value: unknown = JSON.parse(raw);
-      if (value === null || typeof value !== "object" || Array.isArray(value) || !("type" in value) || typeof value.type !== "string" || !value.type) {
+      if (!object(value)) return client.send({ type: "error", message: "Ugyldig melding" });
+      // Older subscriptions used "after" or omitted the cursor to start at the beginning.
+      if (value.type === "thread.subscribe" && value.afterSeq === undefined) value.afterSeq = value.after ?? 0;
+      if (value.requestId !== undefined && !requestIdOf(value)) {
+        if (typeof value.type === "string" && value.type.startsWith("browser.") && typeof value.projectId === "string")
+          return client.send({ type: "browser.error", projectId: value.projectId, tabId: tabOf(value), command: value.type, message: "Ugyldig melding" });
         return client.send({ type: "error", message: "Ugyldig melding" });
       }
-      message = value as ClientMessage;
+      if (!validMessage(value)) return client.send({ type: "error", message: "Ugyldig melding" });
+      message = value;
     } catch {
       return client.send({ type: "error", message: "Ugyldig melding" });
     }
@@ -192,13 +238,13 @@ export class Hub {
         subscribers.add(client);
         // If the thread history was rewritten while the client was away, ask it to reload instead
         // of replaying events against stale/reused sequence numbers.
-        if (clientRevision !== undefined && clientRevision !== currentRevision) {
+        if ((clientRevision !== undefined && clientRevision !== currentRevision) || store.lastSeq(message.threadId) - message.afterSeq > MAX_BACKLOG) {
           client.send({ type: "thread.reset", threadId: message.threadId, historyRevision: currentRevision });
           return;
         }
         // SQLite reads are sync, so nothing can fall between the backlog and the subscription.
         // The stored envelope JSON goes out as it is, with the revision from the same snapshot.
-        for (const envelope of store.eventsJson(message.threadId, Number(message.afterSeq) || 0, MAX_BACKLOG)) {
+        for (const envelope of store.eventsJson(message.threadId, message.afterSeq, MAX_BACKLOG)) {
           client.sendText(`{"type":"thread.event","historyRevision":${currentRevision},"envelope":${envelope}}`);
         }
         return;

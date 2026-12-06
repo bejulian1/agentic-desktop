@@ -17,7 +17,7 @@ test('dictation forwards only to the confirmed endpoint, without redirect or fal
     assert.equal(req.headers.authorization, 'Bearer fake-test'); assert.equal(form.get('model'), 'whisper-test');
     assert.equal(await (form.get('file') as File).text(), 'fake-audio');
     if (redirect) res.writeHead(307, { location: '/do-not-follow' });
-    res.end(JSON.stringify({ text: ' Hei! ' }));
+    res.end(JSON.stringify({ text: ' Hei! fake-test ' }));
   });
   await new Promise<void>(resolve => fake.listen(0, '127.0.0.1', resolve)); t.after(() => new Promise<void>(resolve => fake.close(() => resolve())));
   const baseUrl = `http://127.0.0.1:${(fake.address() as AddressInfo).port}/v1`;
@@ -26,7 +26,7 @@ test('dictation forwards only to the confirmed endpoint, without redirect or fal
   const body = { ...choice, baseUrl, mime: 'audio/webm', audio: Buffer.from('fake-audio').toString('base64') };
   await assert.rejects(harness.api('POST', '/api/dictation', body), /409/);
   await harness.api('PATCH', '/api/settings', { dictation: choice });
-  assert.deepEqual(await harness.api('POST', '/api/dictation', body), { text: 'Hei!' });
+  assert.deepEqual(await harness.api('POST', '/api/dictation', body), { text: 'Hei! [skjult]' });
   redirect = true;
   await assert.rejects(harness.api('POST', '/api/dictation', body), /502/);
   await assert.rejects(harness.api('POST', '/api/dictation', { ...body, baseUrl: baseUrl + '/other' }), /409/);

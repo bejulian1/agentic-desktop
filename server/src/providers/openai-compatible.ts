@@ -1,12 +1,13 @@
 // OpenAI-style chat completions: OpenRouter, OpenAI, Ollama, LM Studio, Groq and others.
 import { randomUUID } from "node:crypto";
-import { getJson, mergeRoles, normalizeProviderBaseUrl, parseToolInput, postSse, redact, redactModelValue, reflectsKey, withoutToolHistory, type PostOptions, type SseMessage } from "./http.ts";
+import { getJson, inputReflectsKey, mergeRoles, normalizeProviderBaseUrl, parseToolInput, postSse, redact, redactModelValue, reflectsKey, StreamingRedactor, tokens, withoutToolHistory, type PostOptions, type SseMessage } from "./http.ts";
 import { fetchLocalModels, localCatalogStatus } from "./local.ts";
 import { compatibleAuthHeaders, parseModelList } from "./presets.ts";
-import { ProviderError, type Block, type Message, type Provider, type ProviderRequest, type StopReason, type StreamPart } from "./types.ts";
+import { canReplay, type Provenance, ProviderError, type Block, type Message, type Provider, type ProviderRequest, type StopReason, type StreamPart } from "./types.ts";
 import { isOpenRouter, modelAllowsTools, type LocalProviderKind, type ProviderPreset, type WebSource } from "../../../shared/protocol.ts";
 
 export interface OpenAiOptions {
+  provenance?: Provenance;
   baseUrl: string;
   apiKey?: string;
   localKind?: LocalProviderKind;
@@ -23,14 +24,14 @@ interface PendingCall {
 
 const REASONING_FIELDS = ["reasoning", "reasoning_content", "thinking"] as const;
 
-export function toOpenAiMessages(system: string, messages: Message[], supportsImages: boolean, gemini = false, localKind?: LocalProviderKind): unknown[] {
+export function toOpenAiMessages(system: string, messages: Message[], supportsImages: boolean, gemini = false, localKind?: LocalProviderKind, target?: Provenance): unknown[] {
   const out: unknown[] = system ? [{ role: "system", content: system }] : [];
   for (const message of mergeRoles(messages)) {
     if (message.role === "assistant") {
       const text = textOf(message.content);
       const calls = message.content.filter((b) => b.type === "tool_use");
       if (localKind && !text && !calls.length) continue;
-      const thinking = message.content.find((b) => b.type === "thinking" && b.field === (localKind ? "ollama_reasoning" : "reasoning_content"));
+      const thinking = message.content.find((b) => b.type === "thinking" && canReplay(b.provenance, target) && b.field === (localKind ? "ollama_reasoning" : "reasoning_content"));
       const replay = localKind === "ollama" ? "reasoning" : localKind ? undefined : "reasoning_content";
       out.push({
         role: "assistant",
@@ -39,7 +40,7 @@ export function toOpenAiMessages(system: string, messages: Message[], supportsIm
         ...(calls.length
           ? { tool_calls: calls.map((call) => ({
             id: call.id, type: "function", function: { name: call.name, arguments: JSON.stringify(call.input ?? {}) },
-            ...(gemini && call.geminiThoughtSignature
+            ...(gemini && canReplay(call.provenance, target) && call.geminiThoughtSignature
               ? { extra_content: { google: { thought_signature: call.geminiThoughtSignature } } }
               : {}),
           })) }
@@ -103,7 +104,7 @@ export function createOpenAiProvider(options: OpenAiOptions): Provider {
     const messages = allowToolCalls ? request.messages : withoutToolHistory(request.messages);
     const body = {
       model: model.model,
-      messages: toOpenAiMessages(request.system, messages, model.supportsImages === true, gemini, localKind),
+      messages: toOpenAiMessages(request.system, messages, model.supportsImages === true, gemini, localKind, options.provenance),
       stream: true,
       ...(tools.length
         ? { tools: tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })) }
@@ -114,6 +115,9 @@ export function createOpenAiProvider(options: OpenAiOptions): Provider {
       ...reasoningOptions(baseUrl, model.effort),
     };
 
+    const content = new StreamingRedactor(apiKey);
+    const reasoning = new StreamingRedactor(apiKey);
+    let reasoningField: string | undefined;
     const calls = new Map<number, PendingCall>();
     let lastIndex = -1;
     let finish: string | undefined;
@@ -151,9 +155,9 @@ export function createOpenAiProvider(options: OpenAiOptions): Provider {
         const u = chunk.usage;
         usage = {
           type: "usage",
-          inputTokens: u.prompt_tokens ?? 0,
-          outputTokens: u.completion_tokens ?? 0,
-          cachedInputTokens: u.prompt_tokens_details?.cached_tokens ?? u.prompt_cache_hit_tokens ?? 0,
+          inputTokens: tokens(u.prompt_tokens),
+          outputTokens: tokens(u.completion_tokens),
+          cachedInputTokens: tokens(u.prompt_tokens_details?.cached_tokens ?? u.prompt_cache_hit_tokens),
         };
       }
       const choice = chunk?.choices?.[0];
@@ -163,15 +167,24 @@ export function createOpenAiProvider(options: OpenAiOptions): Provider {
       for (const field of REASONING_FIELDS) {
         const text = delta[field];
         const replay = localKind === "ollama" && field === "reasoning" ? "ollama_reasoning" : !localKind && field === "reasoning_content" ? field : undefined;
-        if (typeof text === "string" && text) yield { type: "thinking", text: redactModelValue(text, apiKey), ...(replay ? { field: replay } : {}) };
+        if (typeof text === "string" && text) {
+          reasoningField = replay;
+          const safe = reasoning.push(text);
+          if (safe) yield { type: "thinking", text: safe, ...(replay ? { field: replay } : {}) };
+        }
       }
       for (const detail of Array.isArray(delta.reasoning_details) ? delta.reasoning_details : []) {
         // OpenRouter sends both `reasoning` and `reasoning_details`; only use the latter on its own.
-        if (typeof detail?.text === "string" && detail.text && !delta.reasoning) yield { type: "thinking", text: redactModelValue(detail.text, apiKey) };
+        if (typeof detail?.text === "string" && detail.text && !delta.reasoning) {
+          reasoningField = undefined;
+          const safe = reasoning.push(detail.text);
+          if (safe) yield { type: "thinking", text: safe };
+        }
       }
       if (typeof delta.content === "string" && delta.content) {
         hasText ||= !!delta.content.trim();
-        yield { type: "text", text: redactModelValue(delta.content, apiKey) };
+        const safe = content.push(delta.content);
+        if (safe) yield { type: "text", text: safe };
       }
       for (const note of !localKind && Array.isArray(delta.annotations) ? delta.annotations : []) {
         const citation = note?.type === "url_citation" ? (note.url_citation ?? note) : null;
@@ -210,6 +223,10 @@ export function createOpenAiProvider(options: OpenAiOptions): Provider {
     }
 
     if (!done && !finish) throw new ProviderError("Strømmen ble brutt før svaret var ferdig", { retryable: true });
+    const tail = reasoning.flush();
+    if (tail) yield { type: "thinking", text: tail, ...(reasoningField ? { field: reasoningField } : {}) };
+    const textTail = content.flush();
+    if (textTail) yield { type: "text", text: textTail };
     if (!allowToolCalls && (unsolicitedTool || mapFinishReason(finish ?? "") === "tool_use")) {
       if (!hasText) throw new ProviderError("Modellen svarte med et verktøykall, men denne turen hadde ingen tilgjengelige verktøy.");
       if (mapFinishReason(finish ?? "") === "tool_use") finish = "stop";
@@ -225,6 +242,7 @@ export function createOpenAiProvider(options: OpenAiOptions): Provider {
         throw new ProviderError("Leverandøren returnerte API-nøkkelen i et verktøykall. Kallet ble avvist.");
       }
       const { input, parseError } = parseToolInput(call.args);
+      if (inputReflectsKey(input, apiKey)) throw new ProviderError("Leverandøren returnerte API-nøkkelen i et verktøykall. Kallet ble avvist.");
       yield {
         type: "tool_call", id: call.id || (localKind ? `call_${randomUUID().replaceAll("-", "")}` : `call_${index}`), name: call.name, input, parseError,
         ...(call.geminiThoughtSignature ? { geminiThoughtSignature: call.geminiThoughtSignature } : {}),

@@ -373,9 +373,111 @@ test("anthropic: connection test", async (t) => {
   const llm = await startFakeLlm(t);
   llm.reply((req, res) => {
     assert.equal(req.url, "/v1/models?limit=1");
-    res.writeHead(200).end("{}");
+    res.writeHead(200).end(JSON.stringify({ data: [] }));
   });
   assert.equal((await anthropic(llm).test(new AbortController().signal)).ok, true);
   llm.reply(httpError(401, { error: { message: "Nei" } }));
   await assert.rejects(() => anthropic(llm).test(new AbortController().signal), /401/);
+});
+
+
+test("Anthropic rejects a malformed models response", async t => {
+  const llm = await startFakeLlm(t);
+  llm.reply((_req, res) => { res.end("{}"); });
+  await assert.rejects(anthropic(llm).test(request().signal), /JSON-modelliste/);
+});
+
+test("split reflected credentials in both adapters never reach streamed text or thinking", async t => {
+  const llm = await startFakeLlm(t);
+  const key = "synth-key-alpha-123456";
+  const first = key.slice(0, 7);
+  const rest = key.slice(7);
+  llm.reply(sse(openaiChunk({ reasoning_content: first, content: first }) +
+    openaiChunk({ reasoning_content: rest, content: rest }, "stop") +
+    'data: {"usage":{"prompt_tokens":"65","completion_tokens":-2,"prompt_cache_hit_tokens":3.8}}\n\n' + OPENAI_DONE));
+  const open = await collect(createOpenAiProvider({ apiKey: key, baseUrl: llm.url }));
+  llm.reply(sse(anthropicEvents([
+    { type: "message_start", message: { usage: { input_tokens: "20", cache_creation_input_tokens: -3, cache_read_input_tokens: 3.8 } } },
+    ...(["text", "thinking"] as const).flatMap((type, index) => [
+      { type: "content_block_start", index, content_block: { type, [type]: first } },
+      { type: "content_block_delta", index, delta: { type: type + "_delta", [type]: rest } },
+      { type: "content_block_stop", index },
+    ]),
+    { type: "content_block_start", index: 2, content_block: { type: "server_tool_use", name: "web_search", id: "search", input: { query: key } } },
+    { type: "content_block_stop", index: 2 },
+    { type: "content_block_start", index: 3, content_block: { type: "web_search_tool_result", tool_use_id: "search", content: [{ type: "web_search_result", url: "https://example.test", title: key }] } },
+    { type: "content_block_stop", index: 3 },
+    { type: "message_delta", usage: { output_tokens: -1 } }, { type: "message_stop" },
+  ])));
+  const anth = await collect(createAnthropicProvider({ apiKey: key, baseUrl: llm.url }));
+  for (const parts of [open, anth]) {
+    assert.equal(textParts(parts, "text"), "[skjult]");
+    assert.equal(textParts(parts, "thinking"), "[skjult]");
+    assert.ok(!JSON.stringify(parts).includes(key));
+    assert.deepEqual(parts.find(p => p.type === "usage"), { type: "usage", inputTokens: parts === open ? 0 : 3, cachedInputTokens: 3, outputTokens: 0 });
+  }
+  llm.reply(sse(anthropicEvents([
+    { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "one", name: "read_file" } },
+    { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: '{"path":"' + first } },
+    { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: rest + '"}' } },
+    { type: "content_block_stop", index: 0 }, { type: "message_stop" },
+  ])));
+  await assert.rejects(collect(createAnthropicProvider({ apiKey: key, baseUrl: llm.url })), /verktøykall/);
+});
+
+test("provider-private history replays only under its original provider and credential", () => {
+  const provenance = { providerId: "source", credentialGeneration: 7 };
+  const history: Message[] = [{ role: "assistant", content: [
+    { type: "text", text: "ordinary" },
+    { type: "thinking", text: "private-reason", signature: "private-sig", field: "reasoning_content", provenance },
+    { type: "redacted_thinking", data: "private-data", provenance },
+    { type: "provider", provider: "anthropic", data: { type: "private-block" }, provenance },
+    { type: "tool_use", id: "call", name: "read_file", input: {}, geminiThoughtSignature: "private-google", provenance },
+  ] }];
+  for (const target of [provenance, { ...provenance, providerId: "other" }, { ...provenance, credentialGeneration: 8 }]) {
+    for (const value of [toOpenAiMessages("", history, true, true, undefined, target), toAnthropicMessages(history, target)]) {
+      const wire = JSON.stringify(value);
+      assert.match(wire, /ordinary/);
+      assert.match(wire, /read_file/);
+      assert.equal(wire.includes("private-"), target === provenance);
+    }
+  }
+});
+
+test("bounded HTTP and SSE reads cancel an overflowing upstream", async t => {
+  const { errorFromResponse, getJson, postSse } = await import("../src/providers/http.ts");
+  const signal = request().signal;
+  const day = "Tue, 01 Dec 2026 10:00:00 GMT";
+  t.mock.method(Date, "now", () => Date.parse(day) - 15_000);
+  assert.equal((await errorFromResponse(new Response("slow", { status: 429, headers: { "retry-after": day } }))).retryAfterMs, 15_000);
+  const fetch = t.mock.method(globalThis, "fetch");
+  for (const kind of ["error", "models", "sse line", "sse event"]) {
+    let cancelled = false;
+    const data = Buffer.from("data: " + "x".repeat(65_536) + (kind === "sse event" ? "\n" : ""));
+    const response = new Response(new ReadableStream({
+      pull(controller) { controller.enqueue(data); },
+      cancel() { cancelled = true; },
+    }), { status: kind === "error" ? 429 : 200 });
+    fetch.mock.mockImplementation(async () => response);
+    await assert.rejects(async () => {
+      if (kind === "error") await errorFromResponse(response);
+      else if (kind === "models") await getJson("http://local.test", {}, signal);
+      else for await (const _ of postSse("http://local.test", { body: {}, headers: {}, signal })) assert.fail("oversized event escaped");
+    }, err => err instanceof ProviderError && /limit/.test(err.message));
+    assert.equal(cancelled, true, kind);
+  }
+});
+
+test("escaped credentials in decoded tool input are rejected by both providers", async t => {
+  const llm = await startFakeLlm(t);
+  const apiKey = 'synth-account-"quoted"';
+  const input = { payload: [apiKey] };
+  llm.reply(sse(openaiChunk({ tool_calls: [{ id: "call", function: { name: "read_file", arguments: JSON.stringify(input) } }] }, "tool_calls") + OPENAI_DONE));
+  llm.reply(sse(anthropicEvents([
+    { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "call", name: "read_file", input } },
+    { type: "content_block_stop", index: 0 }, { type: "message_stop" },
+  ])));
+  for (const make of [createOpenAiProvider, createAnthropicProvider]) {
+    await assert.rejects(collect(make({ baseUrl: llm.url, apiKey })), /verktøykall/);
+  }
 });

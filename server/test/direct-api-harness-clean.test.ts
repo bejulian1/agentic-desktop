@@ -123,6 +123,8 @@ test("startup loads legacy projects and threads without probing ACP or Pi execut
   assert.equal(ofType(await h.finished(thread.id), "run.finished")[0].status, "done");
   assert.match(JSON.stringify(llm.requests[0].body.messages), /An existing message/);
   assert.equal(h.app.store.thread(thread.id)?.externalSessionId, "legacy-session");
+  const archived = await h.api("POST", "/api/threads/archive", { projectId: project.id, archived: true });
+  assert.ok(archived.ids.includes(thread.id));
   assert.equal(existsSync(marker), false, "no external agent executable was launched");
 });
 

@@ -11,10 +11,17 @@ export interface EnvScrub {
 export function childEnv(scrub: EnvScrub, extra: Record<string, string> = {}): Record<string, string> {
   const names = new Set(scrub.names);
   const values = new Set([...scrub.values].filter(Boolean));
+  const credentials = [...values].filter(value => value.length >= 8);
   const env: Record<string, string> = {};
   for (const [name, value] of Object.entries(process.env)) {
-    if (value === undefined || SECRET_NAME.test(name) || names.has(name) || values.has(value)) continue;
+    if (value === undefined || SECRET_NAME.test(name) || names.has(name) || values.has(value) || credentials.some(secret => value.includes(secret))) continue;
     env[name] = value;
   }
   return { ...env, ...extra };
+}
+
+// Noninteractive desktop helpers need paths, locale and the session bus.
+export function helperEnv(source = childEnv({ names: [], values: [] })): Record<string, string> {
+  return Object.fromEntries(Object.entries(source).filter(([name]) =>
+    /^(?:PATH|HOME|LANG|LANGUAGE|LC_.*|XDG_(?:DATA|CONFIG|CACHE|STATE)_HOME|XDG_(?:DATA|CONFIG)_DIRS|XDG_RUNTIME_DIR|GH_CONFIG_DIR|DBUS_SESSION_BUS_ADDRESS|SystemRoot)$/i.test(name)));
 }

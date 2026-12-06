@@ -10,7 +10,7 @@ const answer = [{ questionId: "choice", selectedOptions: ["Kort"], text: "På no
 async function setup(t: TestContext, mode: "chat" | "code" = "chat") {
   const h = await startHarness(t, { localWorkspace: true, homeDir: tempDir(t) });
   const llm = await startFakeLlm(t);
-  const provider = await h.api("POST", "/api/providers", { kind: "openai-compatible", name: "Lokal test", baseUrl: `${llm.url}/v1`, apiKey: "test" });
+  const provider = await h.api("POST", "/api/providers", { kind: "openai-compatible", name: "Lokal test", baseUrl: `${llm.url}/v1`, apiKey: "synth-question-fixture" });
   const model = await h.api("POST", "/api/models", { providerId: provider.id, name: "Lokal test", model: "fake", contextWindow: 100_000 });
   const thread = await h.thread(null, mode, model.id);
   llm.always((req, res) => sse(req.body.messages.some((message: any) => message.role === "tool")

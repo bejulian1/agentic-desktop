@@ -202,3 +202,27 @@ test("a failed run redacts its error and removes the temporary files", async (t)
   const delivered = JSON.parse(ofType(events, "tool.finished")[0].result!);
   assert.equal(existsSync(path.dirname(delivered.file)), false);
 });
+
+test("startup reclaims abandoned private input only for its locked data directory", async t => {
+  const { recoverSecretRoot, RunSecrets } = await import("../src/agent/secret-input.ts");
+  const dataDir = tempDir(t);
+  const abandoned = new RunSecrets(recoverSecretRoot(dataDir));
+  const { secret } = abandoned.deliver([{ name: "secret", label: "Test" }], { secret: "synth-abandoned-value" });
+  const root = path.dirname(path.dirname(secret));
+  assert.equal(statSync(root).mode & 0o777, 0o700);
+  await startHarness(t);
+  assert.ok(existsSync(secret));
+  await startHarness(t, { dataDir });
+  assert.ok(!existsSync(secret));
+});
+
+test("a persistence failure during run finalization releases the slot and permits shutdown", async t => {
+  const h = await startHarness(t);
+  const thread = await h.thread(null, "chat");
+  const failed = Promise.withResolvers<void>();
+  t.mock.method(h.app.store, "finishRun", () => { failed.resolve(); throw new Error("synthetic storage failure"); });
+  await h.api("POST", `/api/threads/${thread.id}/messages`, { text: "hello" });
+  await failed.promise;
+  await until(() => !h.app.runner.isRunning(thread.id), "release after finalization failure");
+  await h.app.close();
+});

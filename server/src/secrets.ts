@@ -9,6 +9,7 @@
 // the app closes and is never written in plain text; the app tries the keyring again on request.
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
+import type { StoredProvider } from "./db.ts";
 import type { KeyringStatus } from "../../shared/protocol.ts";
 import { KeyringError, type Keyring, type KeyringFailure } from "./keyring.ts";
 import { writeAtomic } from "./write-atomic.ts";
@@ -19,6 +20,10 @@ export class Secrets {
   private keys = new Map<string, string>();
   // Keys set or removed while the keyring could not be reached; written to it when it comes back.
   private pending = new Map<string, string | null>();
+  private mutations = new Map<string, number>();
+  private observed = new Map<string, { revision: number; credential: string; url?: string; env?: string; value?: string; generation: number }>();
+  private counter = 0;
+  private nextGeneration: () => number;
   private file: string;
   private keyring: Keyring;
   private label: (provider: string) => string;
@@ -26,7 +31,8 @@ export class Secrets {
   private state: KeyringStatus;
   onChange: ((status: KeyringStatus) => void) | null = null;
 
-  constructor(dataDir: string, keyring: Keyring, label: (provider: string) => string = (p) => `Agentic Desktop: ${p}`) {
+  constructor(dataDir: string, keyring: Keyring, label: (provider: string) => string = (p) => `Agentic Desktop: ${p}`, nextGeneration?: () => number) {
+    this.nextGeneration = nextGeneration ?? (() => ++this.counter);
     this.file = path.join(dataDir, LEGACY_FILE);
     this.keyring = keyring;
     this.label = label;
@@ -38,6 +44,24 @@ export class Secrets {
 
   get(providerId: string): string | undefined {
     return this.keys.get(providerId);
+  }
+
+  generation(id: string): number {
+    return this.mutations.get(id) ?? 0;
+  }
+
+  // Only the generation leaves this module. Environment values stay in memory.
+  providerGeneration(provider: StoredProvider): number {
+    const credential = provider.credentialId ?? provider.id;
+    const revision = this.generation(credential);
+    const env = provider.apiKeyEnv;
+    const value = env ? process.env[env] : undefined;
+    const url = provider.baseUrl;
+    const last = this.observed.get(provider.id);
+    if (last && last.revision === revision && last.credential === credential && last.url === url && last.env === env && last.value === value) return last.generation;
+    const generation = this.nextGeneration();
+    this.observed.set(provider.id, { revision, credential, env, value, url, generation });
+    return generation;
   }
 
   values(): string[] {
@@ -61,19 +85,22 @@ export class Secrets {
 
   // The key is in use at once; the keyring is written in the background, in order.
   set(providerId: string, key: string | null): Promise<void> {
+    const revision = this.generation(providerId) + 1;
+    this.mutations.set(providerId, revision);
+    this.pending.set(providerId, key);
     if (key) this.keys.set(providerId, key);
     else this.keys.delete(providerId);
     this.forgetLegacy(providerId);
     return this.enqueue(async () => {
-      if (this.state.store !== "keyring") {
-        this.pending.set(providerId, key);
-        return;
-      }
+      if (this.state.store !== "keyring" || this.generation(providerId) !== revision) return;
       try {
         if (key) await this.keyring.store(providerId, this.label(providerId), key);
-        else await this.keyring.clear(providerId);
+        else {
+          await this.keyring.clear(providerId);
+          if (Object.hasOwn(await this.keyring.load(), providerId)) throw new KeyringError("error", "readback");
+        }
+        if (this.generation(providerId) === revision) this.pending.delete(providerId);
       } catch (err) {
-        this.pending.set(providerId, key);
         this.update({ store: "session", reason: reasonOf(err), legacy: this.state.legacy });
       }
     });
@@ -124,14 +151,24 @@ export class Secrets {
   }
 
   private async sync(): Promise<KeyringStatus> {
+    const revisions = new Map(this.mutations);
+    const pending = new Map(this.pending);
+    const unchanged = (id: string) => revisions.get(id) === this.mutations.get(id);
+    const merge = (snapshot: Record<string, string>) => {
+      for (const id of new Set([...this.keys.keys(), ...Object.keys(snapshot)])) {
+        if (!unchanged(id) || this.keys.get(id) === snapshot[id]) continue;
+        this.mutations.set(id, this.generation(id) + 1);
+        if (snapshot[id]) this.keys.set(id, snapshot[id]);
+        else this.keys.delete(id);
+      }
+    };
     const legacy = this.readLegacy();
     let stored: Record<string, string>;
     try {
       stored = await this.keyring.load();
     } catch (err) {
       const reason = reasonOf(err);
-      // Keys set during the session stay as they are; the rest come from keys.json, if any.
-      for (const [provider, key] of Object.entries(legacy.keys)) if (!this.pending.has(provider)) this.keys.set(provider, key);
+      // Legacy values were loaded in the constructor. A failed refresh cannot replace newer memory state.
       this.update({ store: "session", reason, legacy: legacy.exists ? { reason: legacy.unreadable ? "unreadable" : reason } : null });
       return this.status();
     }
@@ -139,25 +176,25 @@ export class Secrets {
     // What the keyring should hold: what it has, the keys from keys.json, and changes made while it
     // could not be reached.
     const wanted: Record<string, string> = { ...stored, ...legacy.keys };
-    for (const [provider, key] of this.pending) {
+    for (const [provider, key] of pending) {
       if (key) wanted[provider] = key;
       else delete wanted[provider];
     }
     try {
       for (const [provider, key] of Object.entries(wanted)) if (stored[provider] !== key) await this.keyring.store(provider, this.label(provider), key);
       for (const provider of Object.keys(stored)) if (!(provider in wanted)) await this.keyring.clear(provider);
-      const back = Object.keys(wanted).length || Object.keys(stored).length ? await this.keyring.load() : stored;
+      const back = pending.size || Object.keys(wanted).length || Object.keys(stored).length ? await this.keyring.load() : stored;
       const same = Object.entries(wanted).every(([provider, key]) => back[provider] === key);
-      if (!same) throw new KeyringError("error", "readback");
-      this.keys = new Map(Object.entries(back));
+      if (!same || [...pending].some(([id, key]) => key === null && Object.hasOwn(back, id))) throw new KeyringError("error", "readback");
+      for (const id of pending.keys()) if (unchanged(id)) this.pending.delete(id);
+      merge(back);
     } catch (err) {
-      this.keys = new Map(Object.entries(wanted));
+      merge(wanted);
       const reason = reasonOf(err);
       const readback = err instanceof KeyringError && err.message === "readback";
       this.update({ store: "session", reason, legacy: legacy.exists ? { reason: legacy.unreadable ? "unreadable" : readback ? "readback" : reason } : null });
       return this.status();
     }
-    this.pending.clear();
 
     // Everything is in the keyring and reads back the same: keys.json can go. A file that could not
     // be read is left alone, so nothing is lost that was not understood.

@@ -353,7 +353,9 @@ class Folder {
     if (task) Object.assign(task, change);
   }
 
-  constructor(private code: boolean) {}
+  private readonly code: boolean;
+
+  constructor(code: boolean) { this.code = code; }
 
   private add(row: Row): void {
     this.finishText(); // Whatever comes next, earlier text in this run is complete.
@@ -861,6 +863,10 @@ export class ThreadModel {
     }
     if (historyRevision !== undefined && historyRevision !== this.historyRevision) return;
     if (envelope.seq <= this.lastSeq) return;
+    if (envelope.seq > this.lastSeq + 1) {
+      void this.reload();
+      return;
+    }
     this.lastSeq = envelope.seq;
     const { event } = envelope;
     const phase = this.folder.activity?.phase;
@@ -951,18 +957,20 @@ export class ThreadModel {
 
   private async fetchOlder(): Promise<void> {
     const folderAtStart = this.folder;
-    let span = PAGE_EVENTS;
+    let end = this.firstSeq - 1;
+    const later: ThreadEventEnvelope[][] = [];
     while (true) {
-      const after = Math.max(0, this.firstSeq - 1 - span);
-      const { data: events, headers } = await getWithHeaders<ThreadEventEnvelope[]>(`/api/threads/${encodeURIComponent(this.id)}/events?after=${after}&limit=${this.firstSeq - 1 - after}`);
+      const after = Math.max(0, end - PAGE_EVENTS);
+      const { data: events, headers } = await getWithHeaders<ThreadEventEnvelope[]>(`/api/threads/${encodeURIComponent(this.id)}/events?after=${after}&limit=${end - after}`);
       if (this.folder !== folderAtStart || this.reloading) return;
       if (historyRevisionOf(headers) !== this.historyRevision) return this.reload();
       const start = after === 0 ? 0 : events.findIndex((e) => startsRun(e.event));
       if (start === -1) {
-        span *= 2;
+        later.push(events);
+        end = after;
         continue;
       }
-      const kept = events.slice(start);
+      const kept = events.slice(start).concat(...later.reverse());
       const folder = new Folder(this.code);
       folder.live = false;
       const rows: Row[] = [];
@@ -993,7 +1001,7 @@ export class ThreadModel {
       }
       const start = events.findIndex((e) => startsRun(e.event));
       if (start === -1 && tail < 20_000) {
-        tail *= 4;
+        tail = Math.min(tail * 4, 20_000);
         continue;
       }
       const kept = start === -1 ? events : events.slice(start);
@@ -1071,9 +1079,9 @@ export function forgetModel(id: string): void {
 
 // The log was cut back (Chat: an edited message or a new answer), so what is in memory no longer
 // matches it. A model in view reads it again in place. A cached one is just dropped.
-function resetModel(id: string, revision?: number): void {
+function resetModel(id: string): void {
   const model = models.get(id);
-  if (!model || model.historyRevision === revision) return;
+  if (!model) return;
   if (model.refs > 0) void model.reload();
   else models.delete(id);
 }
@@ -1081,7 +1089,7 @@ function resetModel(id: string, revision?: number): void {
 export function wireThreadEvents(): void {
   on("thread.event", ({ envelope, historyRevision }) => models.get(envelope.threadId)?.apply(envelope, historyRevision));
   on("thread.deleted", ({ threadId }) => forgetModel(threadId));
-  on("thread.reset", ({ threadId, historyRevision }) => resetModel(threadId, historyRevision));
+  on("thread.reset", ({ threadId }) => resetModel(threadId));
   onOpen(() => {
     // Also the very first time: anything retained before the socket opened is not subscribed yet.
     for (const model of models.values()) {

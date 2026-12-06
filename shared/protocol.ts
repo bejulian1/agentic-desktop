@@ -2,7 +2,7 @@ import type {UiModsState} from "./ui-mods.ts";
 import type { HookEvent, HookOutcome, HooksState } from "./hooks.ts";
 import type { McpState } from "./mcp.ts";
 import type { UserAnswer, UserInputCloseReason, UserQuestion } from "./user-input.ts";
-import type { AcpPlanEntry, AcpSessionState, AcpToolDetail, ApprovalPreview, DriverFailure } from "./acp-session.ts";
+import type { AcpPlanEntry, AcpToolDetail, ApprovalPreview, DriverFailure } from "./acp-session.ts";
 import type { CustomGitHostConfig, DetectedGitHost, LinkedPr } from "./git-hosts.ts";
 export type * from "./acp-session.ts";
 export type * from "./repo-groups.ts";
@@ -1757,10 +1757,7 @@ export type BrowserInput =
   | { kind: "key"; action: "down" | "up" | "char"; key: string; code: string; text?: string; modifiers: number };
 
 export type ServerMessage =
-  | { type: "acp.session"; state: AcpSessionState }
-  | { type: "acp.session.closed"; threadId: string }
   | { type: "checkpoint.created"; checkpoint: TurnCheckpoint }
-  | { type: "drivers.changed"; drivers: DriverAvailability[] }
   | {type:"ui-mods.changed";state:UiModsState}
   | { type: "secret.requests"; requests: SecretRequest[] }
   | { type: "pr-watch.changed"; watches: PrWatch[]; activity?: PrWatchActivity }

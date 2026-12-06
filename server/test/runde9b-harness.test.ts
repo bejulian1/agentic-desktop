@@ -218,7 +218,7 @@ test("the memory upgrade merges, removes what is out of date and trims, and only
 test("a real model can make the upgrade proposal, and a bad answer falls back to the rules", async (t) => {
   const h = await startHarness(t);
   const llm = await startFakeLlm(t);
-  const provider = await h.api("POST", "/api/providers", { kind: "openai-compatible", name: "Fake", baseUrl: `${llm.url}/v1`, apiKey: "k" });
+  const provider = await h.api("POST", "/api/providers", { kind: "openai-compatible", name: "Fake", baseUrl: `${llm.url}/v1`, apiKey: "synth-fixture-account" });
   const model = await h.api("POST", "/api/models", { providerId: provider.id, name: "Fake", model: "fake", contextWindow: 100_000 });
   await h.api("PATCH", "/api/settings", { defaultModelId: model.id });
   const a = await h.api("POST", "/api/memories", { scope: "global", text: "Bruker vim" });

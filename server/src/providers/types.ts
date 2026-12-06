@@ -1,17 +1,26 @@
 // The format the agent loop speaks. Each provider translates to and from it.
 import type { ModelConfig, WebSource } from "../../../shared/protocol.ts";
 
+export interface Provenance {
+  providerId: string;
+  credentialGeneration: number;
+}
+
 export type Block =
   | { type: "text"; text: string }
-  | { type: "thinking"; text: string; signature?: string; field?: string }
-  | { type: "redacted_thinking"; data: string }
-  | { type: "tool_use"; id: string; name: string; input: unknown; parseError?: string; geminiThoughtSignature?: string }
+  | { type: "thinking"; provenance?: Provenance; text: string; signature?: string; field?: string }
+  | { type: "redacted_thinking"; provenance?: Provenance; data: string }
+  | { type: "tool_use"; provenance?: Provenance; id: string; name: string; input: unknown; parseError?: string; geminiThoughtSignature?: string }
   | { type: "tool_result"; toolUseId: string; content: string; isError?: boolean; image?: ImageData }
   // An image the user attached. Only in user messages.
   | { type: "image"; image: ImageData; name?: string }
   // Round 13: a block only one provider understands, kept as it came so the history can be sent back
   // (Anthropic's web search call and its results). Other providers leave it out.
-  | { type: "provider"; provider: string; data: unknown };
+  | { type: "provider"; provenance?: Provenance; provider: string; data: unknown };
+
+export function canReplay(provenance?: Provenance, target?: Provenance): boolean {
+  return !provenance || (provenance.providerId === target?.providerId && provenance.credentialGeneration === target.credentialGeneration);
+}
 
 export interface ImageData {
   mime: string;
