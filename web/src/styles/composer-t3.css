@@ -255,3 +255,30 @@
 .composer-strip-item > .icon { flex: none; }
 .composer-strip-branch { flex: 0 1 auto; }
 .composer-strip .thread-pr { font-size: var(--text-xs); }
+
+/* Siter: excerpts quoted from an answer, as calm cards above the field. A quote mark, two lines of
+   the excerpt and a remove button; the full text is in the title and goes with the message. */
+.composer-citations { display: flex; flex-direction: column; gap: 4px; margin: 0 0 6px; padding: 0; list-style: none; max-height: 168px; overflow-y: auto; }
+.cite-card {
+  display: flex; align-items: flex-start; gap: 8px; min-width: 0; padding: 6px 6px 6px 10px;
+  border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--radius-md);
+  background: var(--surface-2); color: var(--text-2); font-size: var(--text-sm); line-height: 1.4;
+}
+.cite-card > .icon { flex: none; margin-top: 2px; color: var(--text-3); }
+.cite-text {
+  flex: 1; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+  white-space: pre-line; overflow-wrap: anywhere;
+}
+.cite-x { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: var(--radius-sm, 4px); color: var(--text-3); }
+.cite-x:hover { color: var(--text); background: var(--hover); }
+.cite-x:focus-visible { outline: 2px solid var(--field-focus); outline-offset: 0; color: var(--text); }
+
+/* Prosjektfiler og mapper: Alle, Filer and Mapper as one quiet segmented row above the search. */
+.popover:has(.attach-paths) { width: 360px; }
+.path-filters { display: flex; gap: 2px; margin: 0 2px 4px; padding: 2px; border-radius: var(--radius-md); background: var(--surface-2); }
+.path-filter { flex: 1; min-height: 26px; padding: 2px 8px; border-radius: calc(var(--radius-md) - 2px); color: var(--text-2); font-size: var(--text-sm); }
+.path-filter:hover { color: var(--text); }
+.path-filter[aria-selected="true"] { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
+.path-filter:focus-visible { outline: 2px solid var(--field-focus); outline-offset: -2px; }
+.attach-paths .menu-item[data-kind="dir"] > .icon { color: var(--text-2); }
+.attach-paths .menu-item[data-kind="file"] > .icon { color: var(--text-3); }

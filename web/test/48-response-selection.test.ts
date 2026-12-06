@@ -3,7 +3,8 @@ import type { Locator, Page } from "playwright-core";
 import { flow, openProject, pane, send, threadItem, waitFor } from "./harness.ts";
 
 const menu = (page: Page) => page.getByTestId("response-selection");
-const quote = (text: string) => `Utdrag fra svaret:\n\n${text.split(/\r?\n/).map((line) => `> ${line}`).join("\n")}\n\n`;
+// Siter puts the excerpt in a quote card above the field; the typed draft stays as it was.
+const cites = (scope: Page | Locator) => scope.getByTestId("cite-card").locator(".cite-text").allTextContents();
 
 async function selectContents(locator: Locator): Promise<string> {
   await locator.scrollIntoViewIfNeeded();
@@ -37,13 +38,14 @@ flow("Markert svartekst: bevarer utkast og full tekst, tastatur, avgrensning og 
   await menu(page).waitFor();
   const eventsBefore = await h.events((await page.locator(".pane-inner").getAttribute("data-thread-id"))!);
   await page.keyboard.press("Alt+Enter");
-  assert.equal(await menu(page).getByRole("button", { name: "Legg til i chat", exact: true }).evaluate((el) => el === document.activeElement), true);
+  assert.equal(await menu(page).getByRole("button", { name: "Siter", exact: true }).evaluate((el) => el === document.activeElement), true);
   await page.keyboard.press("ArrowRight");
-  assert.equal(await menu(page).getByRole("button", { name: "Legg til i sidechat", exact: true }).evaluate((el) => el === document.activeElement), true);
+  assert.equal(await menu(page).getByRole("button", { name: "Siter i sidechat", exact: true }).evaluate((el) => el === document.activeElement), true);
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("Enter");
   await menu(page).waitFor({ state: "detached" });
-  assert.equal(await field.inputValue(), `${draft}\n\n${quote(selected)}`, "utkastets eksisterende mellomrom og hele markeringen beholdes");
+  assert.equal(await field.inputValue(), draft, "utkastet og dets mellomrom er urørt");
+  assert.deepEqual(await cites(page), [selected], "hele markeringen er ett sitat");
   assert.equal(await field.evaluate((el) => el === document.activeElement), true);
   assert.equal(await field.evaluate((el: HTMLTextAreaElement) => el.selectionStart === el.value.length && el.selectionEnd === el.value.length), true);
   const threadId = (await page.locator(".pane-inner").getAttribute("data-thread-id"))!;
@@ -120,10 +122,11 @@ flow("Markert svartekst: bevarer utkast og full tekst, tastatur, avgrensning og 
   await response.evaluate((element) => { element.textContent = "A".repeat(64_001); });
   await selectContents(response);
   await menu(page).waitFor();
-  assert.equal(await menu(page).getByRole("button", { name: "Legg til i chat", exact: true }).isDisabled(), true);
-  assert.equal(await menu(page).getByRole("button", { name: "Legg til i sidechat", exact: true }).isDisabled(), true);
+  assert.equal(await menu(page).getByRole("button", { name: "Siter", exact: true }).isDisabled(), true);
+  assert.equal(await menu(page).getByRole("button", { name: "Siter i sidechat", exact: true }).isDisabled(), true);
   await menu(page).getByText("Velg inntil 64 000 tegn", { exact: true }).waitFor();
-  assert.equal(await field.inputValue(), `${draft}\n\n${quote(selected)}`);
+  assert.equal(await field.inputValue(), draft);
+  assert.deepEqual(await cites(page), [selected], "for lange utdrag gir ikke et nytt sitat");
 });
 
 flow("Markert svartekst: riktig rute, ny sidechat og Chat-prosjekt uten overføring av historikk", async (h) => {
@@ -144,21 +147,25 @@ flow("Markert svartekst: riktig rute, ny sidechat og Chat-prosjekt uten overfør
   await pane(page, a.id).getByLabel("Melding", { exact: true }).fill("Utkast i A");
   await pane(page, b.id).getByLabel("Melding", { exact: true }).fill("Utkast i B");
   const selected = await selectContents(pane(page, a.id).locator(".row-text p").first());
-  await menu(page).getByRole("button", { name: "Legg til i chat", exact: true }).click();
-  assert.equal(await pane(page, a.id).getByLabel("Melding", { exact: true }).inputValue(), `Utkast i A\n\n${quote(selected)}`);
+  await menu(page).getByRole("button", { name: "Siter", exact: true }).click();
+  assert.equal(await pane(page, a.id).getByLabel("Melding", { exact: true }).inputValue(), "Utkast i A");
+  assert.deepEqual(await cites(pane(page, a.id)), [selected]);
   assert.equal(await pane(page, b.id).getByLabel("Melding", { exact: true }).inputValue(), "Utkast i B");
+  assert.deepEqual(await cites(pane(page, b.id)), []);
 
   await selectContents(pane(page, a.id).locator(".row-text p").first());
-  await menu(page).getByRole("button", { name: "Legg til i sidechat", exact: true }).click();
+  await menu(page).getByRole("button", { name: "Siter i sidechat", exact: true }).click();
   await waitFor(async () => (await h.api("GET", "/api/bootstrap")).threads.some((t: any) => t.parentThreadId === a.id), "sidechat er opprettet");
   const side = (await h.api("GET", "/api/bootstrap")).threads.find((t: any) => t.parentThreadId === a.id);
   await pane(page, side.id).getByLabel("Melding", { exact: true }).waitFor();
-  await waitFor(async () => (await pane(page, side.id).getByLabel("Melding", { exact: true }).inputValue()) === quote(selected), "sidechatens utkast tar imot sitatet");
+  await waitFor(async () => JSON.stringify(await cites(pane(page, side.id))) === JSON.stringify([selected]), "sidechatens felt tar imot sitatet");
+  assert.equal(await pane(page, side.id).getByLabel("Melding", { exact: true }).inputValue(), "");
   assert.equal(side.mode, "chat");
   assert.equal(side.projectId, null);
   assert.equal(side.chatProjectId, project.id);
   assert.deepEqual(await h.events(side.id), [], "sidechat inneholder ingen historikk eller sendt sitat");
-  assert.equal(await pane(page, a.id).getByLabel("Melding", { exact: true }).inputValue(), `Utkast i A\n\n${quote(selected)}`);
+  assert.equal(await pane(page, a.id).getByLabel("Melding", { exact: true }).inputValue(), "Utkast i A");
+  assert.deepEqual(await cites(pane(page, a.id)), [selected]);
   assert.equal(await pane(page, b.id).getByLabel("Melding", { exact: true }).inputValue(), "Utkast i B");
 });
 
@@ -170,11 +177,11 @@ flow("Markert svartekst i Kode: kodeutdrag, modus og prosjekt bevares; løsrevet
   await finished(page);
   const original = (await page.locator(".pane-inner").getAttribute("data-thread-id"))!;
   const text = await selectContents(page.locator(".row-text pre code").first());
-  await menu(page).getByRole("button", { name: "Legg til i sidechat", exact: true }).click();
+  await menu(page).getByRole("button", { name: "Siter i sidechat", exact: true }).click();
   await waitFor(async () => (await h.api("GET", "/api/bootstrap")).threads.some((t: any) => t.parentThreadId === original), "Kode-sidechat er opprettet");
   const side = (await h.api("GET", "/api/bootstrap")).threads.find((t: any) => t.parentThreadId === original);
   await pane(page, side.id).getByLabel("Melding", { exact: true }).waitFor();
-  await waitFor(async () => (await pane(page, side.id).getByLabel("Melding", { exact: true }).inputValue()) === quote(text), "hele kodeutdraget er i utkastet");
+  await waitFor(async () => JSON.stringify(await cites(pane(page, side.id))) === JSON.stringify([text]), "hele kodeutdraget er et sitat");
   assert.equal(side.mode, "code");
   assert.equal(side.projectId, project.id);
   assert.deepEqual(await h.events(side.id), []);
@@ -191,14 +198,15 @@ flow("Markert svartekst i Kode: kodeutdrag, modus og prosjekt bevares; løsrevet
   await field.fill("Løsrevet utkast");
   const soloText = await selectContents(solo.locator(".row-text p").first());
   await menu(solo).waitFor();
-  const disabled = menu(solo).getByRole("button", { name: "Legg til i sidechat", exact: true });
+  const disabled = menu(solo).getByRole("button", { name: "Siter i sidechat", exact: true });
   assert.equal(await disabled.isDisabled(), true);
   assert.equal(await disabled.getAttribute("title"), "Åpne sidechat fra hovedvinduet");
   const countBefore = (await h.api("GET", "/api/bootstrap")).threads.length;
   const disabledBox = (await disabled.boundingBox())!;
   await solo.mouse.click(disabledBox.x + disabledBox.width / 2, disabledBox.y + disabledBox.height / 2);
   assert.equal((await h.api("GET", "/api/bootstrap")).threads.length, countBefore, "ingen skjult sidechat opprettes");
-  await menu(solo).getByRole("button", { name: "Legg til i chat", exact: true }).click();
-  assert.equal(await field.inputValue(), `Løsrevet utkast\n\n${quote(soloText)}`);
+  await menu(solo).getByRole("button", { name: "Siter", exact: true }).click();
+  assert.equal(await field.inputValue(), "Løsrevet utkast");
+  assert.deepEqual(await cites(solo), [soloText]);
   await solo.close();
 });

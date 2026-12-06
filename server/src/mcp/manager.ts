@@ -28,6 +28,7 @@ import {
   type McpServerView,
   type McpState,
   type McpStatus,
+  type McpTestResult,
   type McpToolView,
 } from "../../../shared/mcp.ts";
 import { resolveToolName } from "../agent/args.ts";
@@ -51,6 +52,8 @@ const DEFAULT_TIMEOUT_S = 120;
 const RESTART_DELAYS_MS = [1000, 5000, 20_000];
 const STABLE_MS = 60_000; // connected this long: a later crash starts the restart count again
 const PUBLISH_DELAY_MS = 100;
+const TEST_TIMEOUT_MS = 15_000; // Test tilkobling: initialize and tools/list, each
+const MAX_TESTS = 3; // live tests at once, so a stuck form cannot pile up processes
 
 type Mode = "code" | "chat";
 
@@ -143,6 +146,7 @@ export class McpServers {
   private publishTimer?: NodeJS.Timeout;
   private closed = false;
   private version = appVersion();
+  private testing = new Set<McpClient>();
 
   constructor(deps: McpDeps) {
     this.deps = deps;
@@ -233,6 +237,65 @@ export class McpServers {
     return this.viewOf(id);
   }
 
+  // Test tilkobling: connects once with the form's values (initialize + tools/list) and always
+  // closes again. Nothing is saved, and no secret is written to the keyring. With serverId, a
+  // blank secret field uses the value stored for that server; the value itself never leaves here,
+  // and is hidden in the error text and stderr like everything else from the server.
+  async test(raw: unknown): Promise<McpTestResult> {
+    const started = Date.now();
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new HttpError(400, "Forventer en MCP-server.");
+    const { serverId, ...input } = raw as Record<string, unknown>;
+    if (serverId !== undefined && typeof serverId !== "string") throw new HttpError(400, "Forventer en MCP-server.");
+    const current = serverId ? this.servers.find((s) => s.id === serverId) : undefined;
+    if (serverId && !current && !this.broken.some((b) => b.id === serverId)) throw new HttpError(404, "Fant ikke MCP-serveren.");
+    if (this.testing.size >= MAX_TESTS) throw new HttpError(429, "Vent til de andre testene er ferdige.");
+    // A fresh id for anything new, so nothing can collide with or read another server's secrets.
+    const id = current?.id ?? (serverId as string | undefined) ?? `test-${randomUUID()}`;
+    const { server, secrets } = this.validate(input, current, id);
+    const sameEndpoint = (() => {
+      if (!current || current.transport !== server.transport) return false;
+      if (server.transport === "stdio") return current.command === server.command;
+      try { return new URL(current.url).origin === new URL(server.url).origin; } catch { return false; }
+    })();
+    const value = (kind: "env" | "header", name: string) => {
+      const key = secretId(id, kind, name);
+      return secrets[key] ?? (sameEndpoint ? this.deps.secrets.get(key) : undefined) ?? "";
+    };
+    const pairs = (kind: "env" | "header") => Object.fromEntries((kind === "env" ? server.env : server.headers).map((p) => [p.name, p.secret ? value(kind, p.name) : (p.value ?? "")]));
+    const redact = redactor([...server.env.filter((p) => p.secret).map((p) => value("env", p.name)), ...server.headers.filter((p) => p.secret).map((p) => value("header", p.name))]);
+    const missing = [...server.env.filter((p) => p.secret && !value("env", p.name)), ...server.headers.filter((p) => p.secret && !value("header", p.name))][0];
+    if (missing) return { ok: false, tools: [], error: `Mangler verdien for ${missing.name}. Skriv den inn og test igjen.`, ms: Date.now() - started };
+    let stderr = "";
+    const transport: Transport = server.transport === "stdio"
+      ? new StdioTransport({ command: server.command, args: server.args, env: { ...this.deps.env(), ...pairs("env") }, cwd: this.deps.cwd, onStderr: (tail) => { stderr = tail; } })
+      : new HttpTransport(server.url, pairs("header"));
+    const client = new McpClient(transport, { clientVersion: this.version });
+    this.testing.add(client);
+    try {
+      const info = await client.connect(TEST_TIMEOUT_MS);
+      const tools = info.capabilities?.tools ? await client.listTools(TEST_TIMEOUT_MS) : await client.listTools(TEST_TIMEOUT_MS).catch(() => []);
+      return {
+        ok: true,
+        ...(typeof info.serverInfo?.name === "string" ? { serverName: redact(info.serverInfo.name).slice(0, 100) } : {}),
+        ...(typeof info.serverInfo?.version === "string" ? { serverVersion: redact(info.serverInfo.version).slice(0, 40) } : {}),
+        protocolVersion: info.protocolVersion,
+        tools: tools.slice(0, 500).map((tool) => ({
+          name: redact(String(tool.name)).slice(0, 200),
+          ...(tool.title ? { title: redact(String(tool.title)).slice(0, 120) } : {}),
+          ...(tool.description ? { description: redact(String(tool.description)).slice(0, 300) } : {}),
+        })),
+        ...(stderr ? { stderr: redact(stderr) } : {}),
+        ms: Date.now() - started,
+      };
+    } catch (err) {
+      return { ok: false, tools: [], error: redact(messageOf(err)), ...(stderr ? { stderr: redact(stderr) } : {}), ms: Date.now() - started };
+    } finally {
+      this.testing.delete(client);
+      // Always: stops the process group of a stdio server, or ends the HTTP session.
+      await client.close().catch(() => undefined);
+    }
+  }
+
   // ── Tools for the runner ────────────────────────────────────────────────────
 
   // The MCP tools a turn in this mode is offered, at most MCP_TOOL_LIMIT.
@@ -267,6 +330,7 @@ export class McpServers {
   async close(): Promise<void> {
     this.closed = true;
     clearTimeout(this.publishTimer);
+    await Promise.all([...this.testing].map((client) => client.close().catch(() => undefined)));
     await Promise.all(this.servers.map((s) => this.stop(s.id)));
   }
 

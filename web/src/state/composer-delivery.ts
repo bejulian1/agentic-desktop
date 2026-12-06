@@ -5,6 +5,9 @@ export interface ComposerDelivery {
   images: File[];
   attachments?: Attachment[];
   text: string;
+  // Siter: excerpts from an answer, shown as removable quote cards above the field and sent as
+  // quoted context in front of the message.
+  citations?: string[];
 }
 
 // A thread's field takes deliveries immediately, or when its pane next mounts. Keep every
@@ -18,6 +21,14 @@ export function deliverToComposer(key: string, delivery: ComposerDelivery): void
       images: [...pending.images, ...delivery.images],
       attachments: [...(pending.attachments ?? []), ...(delivery.attachments ?? [])],
       text: [pending.text, delivery.text].filter(Boolean).join("\n\n"),
+      citations: [...(pending.citations ?? []), ...(delivery.citations ?? [])],
     } : delivery,
   });
+}
+
+// Each citation is one quoted block under a short heading, then the message itself.
+export function withCitations(citations: readonly string[], text: string, heading: string): string {
+  const quoted = citations.filter((c) => c.trim()).map((c) => c.split(/\r?\n/).map((line) => `> ${line}`).join("\n"));
+  if (!quoted.length) return text;
+  return `${heading}\n\n${quoted.join("\n\n")}${text ? `\n\n${text}` : ""}`;
 }

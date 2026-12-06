@@ -124,14 +124,18 @@ flow("Arbeidsflate: fargede prosjektikoner, tolinjers Kode-rader, verktøy og br
   await page.locator(".topbar-sidebar-tools").getByTestId("sidebar-menu").waitFor();
   // The message field: one calm box once the thread has started.
   assert.equal(await page.locator(".composer-context").count(), 0, "ingen prosjektlinje over feltet");
-  // v1.4.1, Romslig (T3-stil): a taller field, a paperclip that opens the file picker at once, and
-  // the model and effort beside the permission.
+  // v1.4.1, Romslig (T3-stil): a taller field, a paperclip with the same attach menu as + (project
+  // files and folders, files from the machine, images, commands), and the model and effort beside
+  // the permission.
   const composer = page.locator(".pane-inner.focused form.composer");
   assert.equal(await composer.evaluate((el) => el.classList.contains("composer-large")), true);
   assert.ok((await composer.boundingBox())!.height >= 104, "høyere felt");
-  const chooser = page.waitForEvent("filechooser");
   await composer.getByTestId("attach-files").click();
-  assert.equal((await chooser).isMultiple(), true, "filvelgeren åpnes direkte");
+  const attach = page.getByRole("menu", { name: "Legg ved" });
+  await attach.getByRole("menuitem", { name: /Prosjektfiler og mapper/ }).waitFor();
+  const chooser = page.waitForEvent("filechooser");
+  await attach.getByRole("menuitem", { name: /Last opp filer fra maskinen/ }).click();
+  assert.equal((await chooser).isMultiple(), true, "filvelgeren åpnes fra menyen");
   assert.equal(await composer.getByTestId("effort-button").count(), 0, "innsatsen er i modellvelgeren");
   // The permission sits beside the model in the row and opens the compact Tillatelser popover.
   await composer.getByTestId("permission-button").click();

@@ -39,7 +39,7 @@ import { displayKeys, keysFor } from "../state/shortcuts";
 import { clearFinished, finished, gitInfo, loadGitInfo, markSeen, searchOpen, setSearchOpen } from "../state/home";
 import { modelProvider, ProviderGlyph } from "./ProviderGlyph";
 import { STATE_LABEL, threadState, waitingCount } from "../state/thread-status";
-import { inboxOrder, nextWake, snoozedAt, splitInbox } from "../state/thread-inbox";
+import { inboxOrder, nextWake, snoozedAt, snoozeLabel, splitInbox } from "../state/thread-inbox";
 import { Popover } from "./Popover";
 import { ProjectGlyph } from "./ProjectGlyph";
 import { ChatProjectGlyph } from "./ChatProjectGlyph";
@@ -91,8 +91,6 @@ const THREADS_SHOWN = 10;
 // a snoozed row wakes up by itself and nothing ticks while nothing is snoozed.
 const [snoozeNow, setSnoozeNow] = createSignal(Date.now());
 export const isSnoozed = (thread: Thread, now = snoozeNow()) => snoozedAt(thread, now);
-const snoozeLabel = (at: number) =>
-  t("Utsatt til {time}", { time: new Date(at).toLocaleString(language(), { weekday: "short", hour: "2-digit", minute: "2-digit" }) });
 
 export function afterPick(): void {
   if (narrowSidebar.matches) setSidebarOpen(false);

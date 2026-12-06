@@ -364,6 +364,9 @@ flow("+-menyen: Skråstrekkommandoer med Enter åpner /-menyen, og den blir stå
     await page.keyboard.press("ArrowDown");
     const rows = page.getByRole("menu", { name: "Legg ved" }).getByRole("menuitem");
     await waitFor(async () => (await rows.first().evaluate((el) => el === document.activeElement)), "første rad har fokus");
+    // Skråstrekkommandoer is the last row (after project files, uploads and images).
+    await page.keyboard.press("End");
+    await waitFor(async () => (await rows.last().evaluate((el) => el === document.activeElement)), "siste rad har fokus");
     await page.keyboard.press("Enter");
     await page.getByTestId("composer-menu").getByText("/new", { exact: true }).waitFor();
     await page.waitForTimeout(250);

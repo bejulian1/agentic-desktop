@@ -1,11 +1,11 @@
 // SPEC 17.2: the + menu in the message field. Four rows with icons, the arrow keys, a folder as @
-// context, text files from the disk, and the shared limit of 20 attachments.
+// context (Prosjektfiler og mapper), text files from the disk, and the shared limit of 20 attachments.
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { flow, openProject, send, waitFor } from "./harness.ts";
 
-flow("+-menyen: skråstrekkommandoer, mappe, filer og bilder, med piltaster", async (h) => {
+flow("+-menyen: prosjektfiler og mapper, filer, bilder og skråstrekkommandoer, med piltaster", async (h) => {
   const { page } = h;
   mkdirSync(path.join(h.projectDir, "dokumenter/utkast"), { recursive: true });
   writeFileSync(path.join(h.projectDir, "dokumenter/plan.md"), "# Plan\n");
@@ -19,7 +19,7 @@ flow("+-menyen: skråstrekkommandoer, mappe, filer og bilder, med piltaster", as
   const menu = page.getByRole("menu", { name: "Legg ved" });
   await menu.waitFor();
   const rows = menu.getByRole("menuitem");
-  assert.deepEqual((await rows.allTextContents()).map((t) => t.replace(/[/@]$/, "").trim()), ["Skråstrekkommandoer", "Legg til mappe", "Legg til filer", "Bilder"]);
+  assert.deepEqual((await rows.allTextContents()).map((t) => t.replace(/[/@]$/, "").trim()), ["Prosjektfiler og mapper", "Last opp filer fra maskinen", "Bilder", "Skråstrekkommandoer"]);
   for (let i = 0; i < 4; i++) assert.equal(await rows.nth(i).locator("svg").count(), 1, "ikon på hver rad");
   await waitFor(async () => (await rows.first().evaluate((el) => el === document.activeElement)), "første rad har fokus");
   await page.keyboard.press("ArrowDown");
@@ -29,16 +29,18 @@ flow("+-menyen: skråstrekkommandoer, mappe, filer og bilder, med piltaster", as
   await page.keyboard.press("ArrowDown");
   assert.equal(await rows.nth(0).evaluate((el) => el === document.activeElement), true, "rundt til toppen");
 
-  // Skråstrekkommandoer opens the / menu.
+  // Skråstrekkommandoer (the last row) opens the / menu.
+  await page.keyboard.press("End");
   await page.keyboard.press("Enter");
   await page.getByTestId("composer-menu").getByText("/new", { exact: true }).waitFor();
   await page.keyboard.press("Escape");
   await page.getByLabel("Melding").fill("");
 
-  // Legg til mappe: search, arrow keys and Enter give a chip like @dokumenter/.
+  // Prosjektfiler og mapper › Mapper: search, arrow keys and Enter give a chip like @dokumenter/.
   await plus.click();
-  await menu.getByRole("menuitem", { name: /Legg til mappe/ }).click();
-  const picker = page.getByRole("dialog", { name: "Legg til mappe" });
+  await menu.getByRole("menuitem", { name: /Prosjektfiler og mapper/ }).click();
+  const picker = page.getByRole("dialog", { name: "Prosjektfiler og mapper" });
+  await picker.getByRole("tab", { name: "Mapper" }).click();
   await picker.getByRole("option", { name: "./" }).waitFor();
   await page.keyboard.type("dokumenter");
   await picker.getByRole("option", { name: "dokumenter/utkast/" }).waitFor();
@@ -83,7 +85,7 @@ flow("+-menyen: grensen på 20 gjelder bilder, filer og mapper samlet", async (h
   await page.locator(".toast", { hasText: "maks 20" }).first().waitFor();
   await page.locator(".composer-foot").getByRole("button", { name: "Legg ved" }).click();
   const menu = page.getByRole("menu", { name: "Legg ved" });
-  for (const name of [/^Legg til mappe/, /^Legg til filer/, /^Bilder/]) {
+  for (const name of [/^Prosjektfiler og mapper/, /^Last opp filer fra maskinen/, /^Bilder/]) {
     assert.equal(await menu.getByRole("menuitem", { name }).isDisabled(), true, `${name} er av ved grensen`);
   }
   assert.equal(await menu.getByRole("menuitem", { name: /Skråstrekkommandoer/ }).isDisabled(), false);

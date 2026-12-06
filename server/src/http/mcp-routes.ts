@@ -24,4 +24,6 @@ export function mcpRoutes(route: Route, mcp: McpServers): void {
     return mcp.snapshot();
   });
   route("POST", "/api/mcp/servers/:id/reconnect", ({ params }) => mcp.reconnect(params.id));
+  // Test tilkobling: initialize + tools/list with the form's values, nothing saved.
+  route("POST", "/api/mcp/test", ({ body }) => mcp.test(body));
 }
