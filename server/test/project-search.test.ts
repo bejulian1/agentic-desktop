@@ -1,7 +1,7 @@
 // Kode Studio's project-wide search: GET /api/projects/:id/search. Literal and case-insensitive,
 // bounded, and never in .env*, .git, node_modules, binary or oversized files, or through symlinks.
 import assert from "node:assert/strict";
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import type { ProjectSearchResult } from "../../shared/protocol.ts";
@@ -114,4 +114,62 @@ test("Uten ripgrep gir Node-søket samme treff og de samme unntakene", async (t)
   assert.equal(capped.truncated, true);
   assert.equal(new Set(capped.matches.map((m) => m.path)).size, SEARCH_MAX_FILES);
   await assert.rejects(searchProject(path.join(dir, "mangler"), "stjerne", { dataDir }), /Prosjektmappen mangler/);
+});
+
+
+test("Node-fallback og ripgrep har lik filtrering, BOM/Unicode-kolonner, feil-fallback, avbrytelse og tidsgrense", async (t) => {
+  const dataDir = tempDir(t);
+  const dir = tempDir(t);
+  mkdirSync(path.join(dir, "sub/.ssh"), { recursive: true });
+  mkdirSync(path.join(dir, "sub/.aws"), { recursive: true });
+  mkdirSync(path.join(dir, ".local/share/Trash/files"), { recursive: true });
+  writeFileSync(path.join(dir, "sub/.ssh/id_rsa"), "token123\n");
+  writeFileSync(path.join(dir, "sub/.aws/credentials"), "token123\n");
+  writeFileSync(path.join(dir, "sub/.npmrc"), "token123\n");
+  writeFileSync(path.join(dir, ".local/share/Trash/files/old.txt"), "token123\n");
+  writeFileSync(path.join(dir, ".ignore"), "ignorert.txt\n");
+  writeFileSync(path.join(dir, "ignorert.txt"), "token123\n");
+  // NUL byte past 8 KB marks file as binary in both backends.
+  writeFileSync(path.join(dir, "sen-nul.txt"), Buffer.concat([Buffer.from("token123\n"), Buffer.alloc(12_000, 0x61), Buffer.from([0])]));
+  // BOM on line 1 and Turkish dotted İ (length changes on toLowerCase()).
+  writeFileSync(path.join(dir, "bom-unicode.txt"), Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from("token123\nİİ token123\n", "utf8")]));
+  writeFileSync(path.join(dir, "a.txt"), "token123\n");
+  mkdirSync(path.join(dir, "aa"), { recursive: true });
+  writeFileSync(path.join(dir, "aa/in.txt"), "token123\n");
+
+  const rgResult = await searchProject(dir, "token123", { dataDir });
+  const nodeResult = await searchProject(dir, "token123", { dataDir, ripgrep: "rg-finnes-ikke" });
+  assert.deepEqual(nodeResult, rgResult, "ripgrep og Node-fallback gir samme treff og kolonner");
+  assert.deepEqual(nodeResult.matches.map((m) => [m.path, m.line, m.column]), [
+    ["a.txt", 1, 1],
+    ["aa/in.txt", 1, 1],
+    ["bom-unicode.txt", 1, 1],
+    ["bom-unicode.txt", 2, 4],
+  ]);
+
+  // Failing ripgrep (exit 2) falls back to Node walk instead of returning silent 0 hits.
+  const stubDir = tempDir(t);
+  const badRg = path.join(stubDir, "bad-rg.sh");
+  writeFileSync(badRg, "#!/bin/sh\nexit 2\n");
+  chmodSync(badRg, 0o755);
+  const fallbackOnErr = await searchProject(dir, "token123", { dataDir, ripgrep: badRg });
+  assert.deepEqual(fallbackOnErr, nodeResult);
+
+  // Timeout bounds the request even if a child holds stdout open.
+  const hangRg = path.join(stubDir, "hang-rg.sh");
+  writeFileSync(hangRg, "#!/bin/sh\nsleep 10 &\nwait\n");
+  chmodSync(hangRg, 0o755);
+  const started = Date.now();
+  const timedOut = await searchProject(dir, "token123", { dataDir, ripgrep: hangRg, timeoutMs: 250 });
+  assert.equal(timedOut.truncated, true);
+  assert.ok(Date.now() - started < 2000, `tidsavbrudd returnerte raskt (${Date.now() - started}ms)`);
+
+  // AbortSignal cancels cleanly without hanging.
+  const aborted = new AbortController();
+  aborted.abort();
+  const cancelled = await searchProject(dir, "token123", { dataDir, ripgrep: "rg-finnes-ikke", signal: aborted.signal });
+  assert.deepEqual(cancelled, { matches: [], truncated: false });
+
+  // Non-directory project root gives clean 409 instead of raw ENOTDIR.
+  await assert.rejects(searchProject(path.join(dir, "a.txt"), "token123", { dataDir }), /Prosjektmappen mangler/);
 });

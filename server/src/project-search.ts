@@ -1,9 +1,10 @@
 // Kode Studio's project-wide text search (Ctrl+Shift+F). A literal, case-insensitive search across
 // the project folder, with the same exclusions as the agent's search tool: never .env*, .git,
 // node_modules, keys and logins, binary files, or anything a symlink would reach outside the
-// project. ripgrep does the work when it is installed; a bounded walk in Node takes over otherwise.
+// project. ripgrep does the work when it is installed; a bounded async walk in Node takes over otherwise.
 import { spawn } from "node:child_process";
-import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
+import { lstat, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import ignore, { type Ignore } from "ignore";
 import type { ProjectSearchMatch, ProjectSearchResult } from "../../shared/protocol.ts";
@@ -21,10 +22,15 @@ export const SEARCH_MAX_FILE_BYTES = 1024 * 1024;
 export const SEARCH_TIMEOUT_MS = 5000;
 const PREVIEW_CHARS = 200;
 const FALLBACK_MAX_FILES = 20_000;
+const MAX_IGNORE_BYTES = 256 * 1024;
+const YIELD_EVERY = 32;
 const SKIPPED_DIRS = new Set([".git", "node_modules", ".cache"]);
+const EXTRA_EXCLUDED_PATHS = [".local/share/Trash", ...SENSITIVE_HOME_PATHS];
 const RG_GLOBS = [
-  "--glob", "!.git", "--glob", "!node_modules", "--glob", "!.env*", "--glob", "!.cache", "--glob", "!.local/share/Trash",
-  ...SENSITIVE_HOME_PATHS.flatMap((entry) => ["--glob", `!${entry}`]),
+  "--glob", "!.git", "--glob", "!node_modules", "--glob", "!.env*", "--glob", "!.cache",
+  ...EXTRA_EXCLUDED_PATHS.flatMap((entry) =>
+    entry.includes("/") ? ["--glob", `!${entry}`, "--glob", `!**/${entry}`] : ["--glob", `!${entry}`],
+  ),
 ];
 
 export interface ProjectSearchOptions {
@@ -33,6 +39,7 @@ export interface ProjectSearchOptions {
   // The ripgrep binary. Tests name one that does not exist to exercise the Node fallback.
   ripgrep?: string;
   timeoutMs?: number;
+  signal?: AbortSignal;
 }
 
 // A query is literal text: 2 to 200 characters on one line.
@@ -44,10 +51,15 @@ export function checkSearchQuery(raw: unknown): string {
   return raw;
 }
 
-// Paths the search never shows, whatever ripgrep or .gitignore say.
+// Paths the search never shows, whatever ripgrep or .gitignore say — matched at any depth.
 export function excludedFromSearch(rel: string): boolean {
-  const parts = rel.split(/[\\/]/);
-  return parts.some((part) => SKIPPED_DIRS.has(part) || part.startsWith(".env")) || isProtectedPath(rel.split("/").join(path.sep));
+  const normal = rel.replace(/\\/g, "/");
+  const parts = normal.split("/");
+  if (parts.some((part) => SKIPPED_DIRS.has(part) || part.startsWith(".env"))) return true;
+  if (isProtectedPath(parts.join(path.sep))) return true;
+  return EXTRA_EXCLUDED_PATHS.some((entry) =>
+    normal === entry || normal.startsWith(`${entry}/`) || normal.includes(`/${entry}/`) || normal.endsWith(`/${entry}`),
+  );
 }
 
 function clipPreview(line: string, index: number): string {
@@ -56,6 +68,21 @@ function clipPreview(line: string, index: number): string {
   const start = Math.max(0, Math.min(index - 60, text.length - PREVIEW_CHARS));
   const end = start + PREVIEW_CHARS;
   return `${start > 0 ? "…" : ""}${text.slice(start, end).trim()}${end < text.length ? "…" : ""}`;
+}
+
+// Case-insensitive literal search returning the 0-based UTF-16 offset in the original line, even
+// when lowercasing changes string length (for example Turkish dotted İ → i\u0307).
+function findCaseInsensitiveIndex(line: string, needleLower: string): number {
+  const lower = line.toLowerCase();
+  const found = lower.indexOf(needleLower);
+  if (found === -1) return -1;
+  if (lower.length === line.length) return found;
+  let lowerPos = 0;
+  for (let origPos = 0; origPos < line.length; origPos++) {
+    if (lowerPos >= found) return origPos;
+    lowerPos += line[origPos].toLowerCase().length;
+  }
+  return Math.min(found, line.length);
 }
 
 class Collector {
@@ -111,7 +138,25 @@ class Collector {
   }
 }
 
-function searchWithRipgrep(root: string, query: string, collector: Collector, binary: string, env: Record<string, string>, timeoutMs: number): Promise<"done" | "missing"> {
+function killProcessTree(child: ReturnType<typeof spawn>): void {
+  try { child.stdout?.destroy(); } catch { /* ignore */ }
+  try { child.stderr?.destroy(); } catch { /* ignore */ }
+  if (child.pid && process.platform !== "win32") {
+    try { process.kill(-child.pid, "SIGKILL"); return; } catch { /* fall through */ }
+  }
+  try { child.kill("SIGKILL"); } catch { /* ignore */ }
+}
+
+function searchWithRipgrep(
+  root: string,
+  query: string,
+  collector: Collector,
+  binary: string,
+  env: Record<string, string>,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<"done" | "fallback" | "aborted"> {
+  if (signal?.aborted) return Promise.resolve("aborted");
   return new Promise((resolve) => {
     const args = [
       "--no-config", "--json", "--fixed-strings", "--ignore-case", "--hidden", "--no-require-git", "--sort", "path",
@@ -120,19 +165,45 @@ function searchWithRipgrep(root: string, query: string, collector: Collector, bi
       "-e", query, "--", ".",
     ];
     let settled = false;
-    const finish = (result: "done" | "missing") => {
+    let sawOutput = false;
+    let stoppedEarly = false;
+    let child: ReturnType<typeof spawn>;
+    const finish = (result: "done" | "fallback" | "aborted") => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
       resolve(result);
     };
-    const child = spawn(binary, args, { cwd: root, env: helperEnv(env), stdio: ["ignore", "pipe", "ignore"] });
-    const timer = setTimeout(() => { collector.stop(); child.kill("SIGKILL"); }, timeoutMs);
+    const onAbort = () => {
+      stoppedEarly = true;
+      if (child) killProcessTree(child);
+      finish("aborted");
+    };
+    try {
+      child = spawn(binary, args, {
+        cwd: root,
+        env: helperEnv(env),
+        stdio: ["ignore", "pipe", "ignore"],
+        detached: process.platform !== "win32",
+      });
+    } catch {
+      resolve("fallback");
+      return;
+    }
+    const timer = setTimeout(() => {
+      stoppedEarly = true;
+      collector.stop();
+      killProcessTree(child);
+      finish("done");
+    }, timeoutMs);
+    signal?.addEventListener("abort", onAbort, { once: true });
     let pending = "";
     const consume = (line: string) => {
-      if (!line || collector.done) return;
+      if (!line || collector.done || settled) return;
       let message: { type?: string; data?: { path?: { text?: string }; lines?: { text?: string }; line_number?: number; submatches?: Array<{ start: number }> } };
       try { message = JSON.parse(line); } catch { return; }
+      sawOutput = true;
       if (message.type !== "match") return;
       const data = message.data;
       const file = data?.path?.text;
@@ -140,11 +211,21 @@ function searchWithRipgrep(root: string, query: string, collector: Collector, bi
       const number = data?.line_number;
       if (!file || typeof text !== "string" || typeof number !== "number") return;
       const start = data?.submatches?.[0]?.start ?? 0;
-      const index = Buffer.from(text, "utf8").subarray(0, start).toString("utf8").length;
-      if (!collector.add(file.replace(/^\.\//, ""), number, text, index)) child.kill("SIGKILL");
+      const rawBuf = Buffer.from(text, "utf8");
+      // Match ripgrep's UTF-8 byte offsets while ignoring a leading UTF-8 BOM on line 1.
+      const hasBom = number === 1 && rawBuf.length >= 3 && rawBuf[0] === 0xef && rawBuf[1] === 0xbb && rawBuf[2] === 0xbf;
+      const cleanText = hasBom ? text.slice(1) : text;
+      const adjustedStart = hasBom ? Math.max(0, start - 3) : start;
+      const index = Buffer.from(cleanText, "utf8").subarray(0, adjustedStart).toString("utf8").length;
+      if (!collector.add(file.replace(/^\.\//, ""), number, cleanText, index)) {
+        stoppedEarly = true;
+        killProcessTree(child);
+        finish("done");
+      }
     };
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", (chunk: string) => {
+    child.stdout?.setEncoding("utf8");
+    child.stdout?.on("data", (chunk: string) => {
+      if (settled) return;
       pending += chunk;
       let at = pending.indexOf("\n");
       while (at !== -1) {
@@ -152,63 +233,135 @@ function searchWithRipgrep(root: string, query: string, collector: Collector, bi
         pending = pending.slice(at + 1);
         at = pending.indexOf("\n");
       }
-      if (pending.length > 8 * 1024 * 1024) { collector.stop(); child.kill("SIGKILL"); }
+      if (pending.length > 8 * 1024 * 1024) {
+        stoppedEarly = true;
+        collector.stop();
+        killProcessTree(child);
+        finish("done");
+      }
     });
-    child.once("error", (error) => finish((error as NodeJS.ErrnoException).code === "ENOENT" ? "missing" : "done"));
-    child.once("close", () => { consume(pending); pending = ""; finish("done"); });
+    child.once("error", () => finish(signal?.aborted ? "aborted" : "fallback"));
+    child.once("close", (code) => {
+      consume(pending);
+      pending = "";
+      if (signal?.aborted) { finish("aborted"); return; }
+      // Exit code 0 = matches found, 1 = no matches, >=2 = ripgrep error (bad flag, broken binary, etc.).
+      if (!stoppedEarly && !sawOutput && code !== null && code >= 2) {
+        finish("fallback");
+        return;
+      }
+      finish("done");
+    });
   });
 }
 
-// Without ripgrep: a walk in path order that skips symlinks and honours each folder's .gitignore.
-function searchWithNode(root: string, query: string, collector: Collector, deadline: number): void {
+async function readIgnoreRules(dirAbs: string): Promise<Ignore | null> {
+  let combined = "";
+  for (const name of [".gitignore", ".ignore"]) {
+    const fileAbs = path.join(dirAbs, name);
+    try {
+      const info = await lstat(fileAbs);
+      if (!info.isFile() || info.size > MAX_IGNORE_BYTES) continue;
+      combined += (await readFile(fileAbs, "utf8")) + "\n";
+    } catch { /* No ignore file here. */ }
+  }
+  return combined ? ignore().add(combined) : null;
+}
+
+const yieldLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+// Without ripgrep: an async walk in path order that yields regularly, skips symlinks and honours
+// each folder's .gitignore / .ignore.
+async function searchWithNode(root: string, query: string, collector: Collector, deadline: number, signal?: AbortSignal): Promise<void> {
   const needle = query.toLowerCase();
   type Rules = Array<{ base: string; rules: Ignore }>;
-  const stack: Array<{ rel: string; rules: Rules }> = [{ rel: "", rules: [] }];
-  let visited = 0;
-  while (stack.length && !collector.done) {
-    const { rel: dir, rules: inherited } = stack.pop()!;
+  type Frame = { dir: string; entries: Array<{ name: string; isDir: boolean; isFile: boolean }>; index: number; rules: Rules };
+
+  const openDirFrame = async (dir: string, inherited: Rules): Promise<Frame | null> => {
+    if (signal?.aborted) return null;
+    if (Date.now() > deadline) { collector.stop(); return null; }
     const abs = path.join(root, dir);
-    let rules = inherited;
-    try { rules = [...inherited, { base: dir, rules: ignore().add(readFileSync(path.join(abs, ".gitignore"), "utf8")) }]; } catch { /* No .gitignore here. */ }
-    let entries;
-    try { entries = readdirSync(abs, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)); } catch { continue; }
-    const dirs: string[] = [];
-    for (const entry of entries) {
-      if (collector.done) return;
-      if (entry.isSymbolicLink()) continue;
-      const rel = dir ? `${dir}/${entry.name}` : entry.name;
-      const isDir = entry.isDirectory();
-      if (!isDir && !entry.isFile()) continue;
-      if (excludedFromSearch(rel)) continue;
-      if (rules.some(({ base, rules: r }) => r.ignores(`${path.posix.relative(base, rel)}${isDir ? "/" : ""}`))) continue;
-      if (isDir) { dirs.push(rel); continue; }
-      if (++visited > FALLBACK_MAX_FILES || Date.now() > deadline) { collector.stop(); return; }
-      let data: Buffer;
-      try {
-        if (statSync(path.join(root, rel)).size > SEARCH_MAX_FILE_BYTES) continue;
-        data = readFileSync(path.join(root, rel));
-      } catch { continue; }
-      if (looksBinary(data)) continue;
-      const lines = data.toString("utf8").split("\n");
-      for (let i = 0; i < lines.length; i++) {
-        const index = lines[i].toLowerCase().indexOf(needle);
-        if (index === -1) continue;
-        if (!collector.add(rel, i + 1, lines[i], index)) return;
-      }
+    const localRules = await readIgnoreRules(abs);
+    const rules = localRules ? [...inherited, { base: dir, rules: localRules }] : inherited;
+    let raw;
+    try {
+      raw = await readdir(abs, { withFileTypes: true });
+    } catch {
+      return null;
     }
-    // Reversed onto the stack, so folders are visited in name order.
-    for (const next of dirs.reverse()) stack.push({ rel: next, rules });
+    const entries = raw
+      .filter((entry) => !entry.isSymbolicLink() && (entry.isDirectory() || entry.isFile()))
+      .map((entry) => ({ name: entry.name, isDir: entry.isDirectory(), isFile: entry.isFile() }))
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    return { dir, entries, index: 0, rules };
+  };
+
+  const first = await openDirFrame("", []);
+  if (!first) return;
+  const stack: Frame[] = [first];
+  let visited = 0;
+  let steps = 0;
+
+  while (stack.length && !collector.done) {
+    if (signal?.aborted) return;
+    if (Date.now() > deadline) { collector.stop(); return; }
+    const frame = stack[stack.length - 1];
+    if (frame.index >= frame.entries.length) {
+      stack.pop();
+      continue;
+    }
+    const entry = frame.entries[frame.index++];
+    if (++steps % YIELD_EVERY === 0) {
+      await yieldLoop();
+      if (signal?.aborted) return;
+      if (Date.now() > deadline) { collector.stop(); return; }
+    }
+    const rel = frame.dir ? `${frame.dir}/${entry.name}` : entry.name;
+    if (excludedFromSearch(rel)) continue;
+    if (frame.rules.some(({ base, rules }) => rules.ignores(`${path.posix.relative(base, rel)}${entry.isDir ? "/" : ""}`))) continue;
+
+    if (entry.isDir) {
+      const child = await openDirFrame(rel, frame.rules);
+      if (child) stack.push(child);
+      continue;
+    }
+
+    if (++visited > FALLBACK_MAX_FILES || Date.now() > deadline) { collector.stop(); return; }
+    const fileAbs = path.join(root, rel);
+    let data: Buffer;
+    try {
+      const info = await lstat(fileAbs);
+      if (!info.isFile() || info.size > SEARCH_MAX_FILE_BYTES) continue;
+      data = await readFile(fileAbs);
+    } catch {
+      continue;
+    }
+    if (signal?.aborted) return;
+    if (data.includes(0) || looksBinary(data)) continue;
+    let decoded = data.toString("utf8");
+    if (decoded.startsWith("\uFEFF")) decoded = decoded.slice(1);
+    const lines = decoded.split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      const index = findCaseInsensitiveIndex(lines[i], needle);
+      if (index === -1) continue;
+      if (!collector.add(rel, i + 1, lines[i], index)) return;
+    }
   }
 }
 
 export async function searchProject(root: string, rawQuery: unknown, options: ProjectSearchOptions): Promise<ProjectSearchResult> {
   const query = checkSearchQuery(rawQuery);
   let rootReal: string;
-  try { rootReal = realpathSync(root); } catch { throw new HttpError(409, "Prosjektmappen mangler. Velg mappen på nytt."); }
+  try {
+    rootReal = realpathSync(root);
+    if (!statSync(rootReal).isDirectory()) throw new Error("not-dir");
+  } catch {
+    throw new HttpError(409, "Prosjektmappen mangler. Velg mappen på nytt.");
+  }
   const timeoutMs = options.timeoutMs ?? SEARCH_TIMEOUT_MS;
   const deadline = Date.now() + timeoutMs;
   const collector = new Collector(rootReal, options.dataDir);
-  const used = await searchWithRipgrep(rootReal, query, collector, options.ripgrep ?? "rg", options.env ?? helperEnv(), timeoutMs);
-  if (used === "missing") searchWithNode(rootReal, query, collector, deadline);
+  const used = await searchWithRipgrep(rootReal, query, collector, options.ripgrep ?? "rg", options.env ?? helperEnv(), timeoutMs, options.signal);
+  if (used === "fallback") await searchWithNode(rootReal, query, collector, deadline, options.signal);
   return { matches: collector.matches, truncated: collector.truncated };
 }

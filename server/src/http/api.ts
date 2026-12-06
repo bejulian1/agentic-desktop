@@ -213,6 +213,7 @@ export class Api {
   private deps: ApiDeps;
   private routes: Route[] = [];
   private fileCache = new Map<string, { at: number; files: string[] }>();
+  private activeSearches = new Map<string, AbortController>();
   private artifacts: Artifacts;
   private folderPicker: NativeFolderPicker;
   readonly gitWorkspaces: GitWorkspace;
@@ -241,6 +242,8 @@ export class Api {
   }
 
   async close(): Promise<void> {
+    for (const controller of this.activeSearches.values()) controller.abort();
+    this.activeSearches.clear();
     this.schedules.close();
     this.folderPicker.close();
     await this.gitWorkspaces.close();
@@ -777,7 +780,23 @@ export class Api {
     this.route("GET", "/api/projects/:id/commands", ({ params, query }) => this.commands(this.project(params.id), false, false, query.get("includeReserved") === "1"));
     this.route("GET", "/api/projects/:id/mentions", ({ params, query }) => this.mentions(this.project(params.id), query.get("q") ?? "", query.get("kind")));
     // Kode Studio: literal text search across the project (Ctrl+Shift+F), bounded and without secrets.
-    this.route("GET", "/api/projects/:id/search", ({ params, query }) => searchProject(this.project(params.id).path, query.get("q") ?? "", { dataDir, env: this.deps.env() }));
+    this.route("GET", "/api/projects/:id/search", async ({ params, query, req, res }) => {
+      const project = this.project(params.id);
+      const previous = this.activeSearches.get(project.id);
+      if (previous) previous.abort();
+      const controller = new AbortController();
+      this.activeSearches.set(project.id, controller);
+      const abort = () => { if (!res.writableEnded) controller.abort(); };
+      req.once("aborted", abort);
+      res.once("close", abort);
+      try {
+        return await searchProject(project.path, query.get("q") ?? "", { dataDir, env: this.deps.env(), signal: controller.signal });
+      } finally {
+        req.off("aborted", abort);
+        res.off("close", abort);
+        if (this.activeSearches.get(project.id) === controller) this.activeSearches.delete(project.id);
+      }
+    });
 
     const layoutKey = (id: string) => {
       const acp = id.startsWith(ACP_LAYOUT_PREFIX);

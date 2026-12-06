@@ -280,3 +280,80 @@ flow("Kode Studio: Ctrl+Shift+F søker i alle filer, grupperer per fil, hopper t
     assert.ok(overflow <= 0, `ingen vannrett rulling ved ${width}px (${overflow})`);
   }
 });
+
+
+flow("Kode Studio: regressjonstest for snarvei-isolasjon (terminal/palett/Dvorak), eksterne diskendringer, Quick Open-fokus og verktøylinje-lukking", async (h) => {
+  const { page } = h;
+  mkdirSync(path.join(h.projectDir, "src"), { recursive: true });
+  writeFileSync(path.join(h.projectDir, "src/app.ts"), SOURCE);
+  await openProject(h, "Regresjon");
+  await studio(page);
+  await openInTree(page, "src", "src/app.ts");
+
+  // S6: Clicking outside (status bar) dismisses the floating toolbar.
+  await editorText(page).click();
+  await page.keyboard.press("Control+Home");
+  await page.keyboard.press("Shift+ArrowDown");
+  const actions = page.getByTestId("studio-code-actions");
+  await actions.waitFor();
+  await page.locator(".studio-editor-status").click();
+  await actions.waitFor({ state: "detached" });
+
+  // M1: Dvorak Ctrl+L (key:"l", code:"KeyP") must NOT open Quick Open.
+  await editorText(page).click();
+  const dvorakPrevented = await page.evaluate(() => {
+    const event = new KeyboardEvent("keydown", { key: "l", code: "KeyP", ctrlKey: true, bubbles: true, cancelable: true });
+    document.activeElement?.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  assert.equal(await page.getByTestId("studio-quick-open").count(), 0, "Dvorak Ctrl+L åpner ikke Hurtigåpning");
+  assert.equal(typeof dvorakPrevented, "boolean");
+
+  // M1: Command palette open → Ctrl+P must NOT open Quick Open on top of it.
+  await page.keyboard.press("Control+k");
+  await page.locator(".dialog.palette").waitFor();
+  await page.keyboard.press("Control+p");
+  assert.equal(await page.getByTestId("studio-quick-open").count(), 0, "Hurtigåpning åpnes ikke over kommandopaletten");
+  await page.keyboard.press("Escape");
+  await page.locator(".dialog.palette").waitFor({ state: "detached" });
+
+  // S5: Quick Open empty click keeps Escape working; backdrop click restores focus.
+  const quickBtn = page.getByTestId("studio-quick-open-button");
+  await quickBtn.click();
+  const dialog = page.getByTestId("studio-quick-open");
+  await dialog.waitFor();
+  const qInput = dialog.getByRole("combobox", { name: "Søk etter fil" });
+  await qInput.fill("finnes-ikke-xyz");
+  await dialog.getByText("Ingen filer funnet").waitFor();
+  await dialog.getByText("Ingen filer funnet").click();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  await waitFor(async () => quickBtn.evaluate((el) => el === document.activeElement), "fokus tilbake etter Esc fra tom-tilstand");
+
+  await quickBtn.click();
+  await dialog.waitFor();
+  await page.locator(".studio-quick-open-backdrop").click({ position: { x: 8, y: 8 } });
+  await dialog.waitFor({ state: "detached" });
+  await waitFor(async () => quickBtn.evaluate((el) => el === document.activeElement), "fokus tilbake etter klikk på bakgrunn");
+
+  // M2: External disk edits after agent finishes must NOT show «Agenten endret…» or reopen closed tabs.
+  await send(page, "lag en side");
+  await approveUntil(page, async () => (await page.getByText("Ferdig. ").count()) > 0, "agenten ble ferdig");
+  await tab(page, "index.html").waitFor();
+  await idle(page);
+  const pill = page.getByTestId("studio-agent-diff-pill");
+  if (await pill.count()) await pill.getByRole("button", { name: "Fjern markeringen" }).click();
+  await pill.waitFor({ state: "detached" });
+
+  writeFileSync(path.join(h.projectDir, "index.html"), "<!doctype html>\n<h1>Ekstern endring</h1>\n");
+  await waitFor(async () => (await editorText(page).textContent())?.includes("Ekstern endring") ?? false, "ekstern endring lastet");
+  assert.equal(await pill.count(), 0, "ekstern endring merkes ikke som agentens");
+  assert.equal(await page.locator('[data-testid="studio-editor"] .cm-agent-changed').count(), 0, "ingen grønne agentlinjer på ekstern endring");
+
+  // Close index.html and rewrite externally: tab must stay closed.
+  await page.getByRole("button", { name: "Lukk index.html", exact: true }).click();
+  await tab(page, "index.html").waitFor({ state: "detached" });
+  writeFileSync(path.join(h.projectDir, "index.html"), "<!doctype html>\n<h1>Ekstern endring 2</h1>\n");
+  await page.waitForTimeout(350);
+  assert.equal(await tab(page, "index.html").count(), 0, "lukket fane gjenåpnes ikke ved ekstern endring");
+});

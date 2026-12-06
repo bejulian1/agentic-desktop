@@ -7,18 +7,24 @@ import { IconClose, IconSearch } from "../ui/icons";
 
 const MIN_QUERY = 2;
 
-// The query's hits in one preview line, as plain text and <mark> parts.
+// Window a long preview around the first match so hits far into a line remain visible in the
+// narrow search sidebar, then split into plain text and <mark> parts.
 function highlight(preview: string, query: string) {
   const parts: Array<{ text: string; hit: boolean }> = [];
-  const lower = preview.toLowerCase();
   const needle = query.toLowerCase();
+  let view = preview;
+  if (needle) {
+    const first = view.toLowerCase().indexOf(needle);
+    if (first > 18) view = `…${view.slice(first - 10)}`;
+  }
+  const lower = view.toLowerCase();
   let at = 0;
   for (let found = lower.indexOf(needle); needle && found !== -1; found = lower.indexOf(needle, found + needle.length)) {
-    if (found > at) parts.push({ text: preview.slice(at, found), hit: false });
-    parts.push({ text: preview.slice(found, found + needle.length), hit: true });
+    if (found > at) parts.push({ text: view.slice(at, found), hit: false });
+    parts.push({ text: view.slice(found, found + needle.length), hit: true });
     at = found + needle.length;
   }
-  if (at < preview.length) parts.push({ text: preview.slice(at), hit: false });
+  if (at < view.length) parts.push({ text: view.slice(at), hit: false });
   return parts;
 }
 
@@ -39,14 +45,17 @@ export function ProjectSearch(props: { projectId: string; disabled: boolean; ref
     setFailed("");
     if (value.trim().length < MIN_QUERY || props.disabled) { setResult(null); setBusy(false); return; }
     setBusy(true);
+    let controller: AbortController | undefined;
     const timer = setTimeout(() => {
-      void get<ProjectSearchResult>(`/api/projects/${props.projectId}/search?q=${encodeURIComponent(value)}`).then((found) => {
+      controller = new AbortController();
+      void get<ProjectSearchResult>(`/api/projects/${props.projectId}/search?q=${encodeURIComponent(value)}`, { signal: controller.signal }).then((found) => {
         if (generation === request) setResult({ ...found, query: value });
       }).catch((err) => {
+        if (controller?.signal.aborted) return;
         if (generation === request) { setResult(null); setFailed((err as Error).message); }
       }).finally(() => { if (generation === request) setBusy(false); });
     }, 180);
-    onCleanup(() => clearTimeout(timer));
+    onCleanup(() => { clearTimeout(timer); controller?.abort(); });
   });
   onCleanup(() => { request++; });
 
@@ -79,7 +88,9 @@ export function ProjectSearch(props: { projectId: string; disabled: boolean; ref
     if (busy() && !found) return t("Søker…");
     if (!found?.matches.length) return t("Ingen treff");
     const files = groups().length;
-    const text = plural(files, "{matches} treff i {count} fil", "{matches} treff i {count} filer", { matches: found.matches.length });
+    const matchText = found.matches.length === 1 ? t("1 treff") : t("{count} treff", { count: found.matches.length });
+    const fileText = plural(files, "{count} fil", "{count} filer");
+    const text = t("{matches} i {files}", { matches: matchText, files: fileText });
     return found.truncated ? `${text} · ${t("Viser de første treffene. Snevre inn søket for å se alt.")}` : text;
   };
 
@@ -110,7 +121,7 @@ export function ProjectSearch(props: { projectId: string; disabled: boolean; ref
       <div ref={list} class="studio-search-results" data-testid="studio-search-results" onKeyDown={(event) => move(event, event.target as HTMLElement)}>
         <For each={groups()}>
           {(group) => (
-            <section class="studio-search-group" aria-label={group.path} data-path={group.path}>
+            <div class="studio-search-group" role="group" aria-label={group.path} data-path={group.path}>
               <header title={group.path}>
                 <FileTypeIcon name={group.path} size={14} />
                 <span class="studio-search-name">{group.path.split("/").at(-1)}</span>
@@ -136,7 +147,7 @@ export function ProjectSearch(props: { projectId: string; disabled: boolean; ref
                   </button>
                 )}
               </For>
-            </section>
+            </div>
           )}
         </For>
       </div>

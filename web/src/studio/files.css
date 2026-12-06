@@ -650,8 +650,8 @@
 
 .studio-project-search .studio-file-filter .icon-button {
   flex-shrink: 0;
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
 }
 
 .studio-search-summary {
@@ -838,6 +838,10 @@
   color: var(--text);
 }
 
+.studio-quick-open-list [role="option"][aria-selected="true"] .studio-quick-open-folder {
+  color: var(--text-2);
+}
+
 .studio-quick-open-name {
   flex-shrink: 0;
   max-width: 55%;
@@ -911,7 +915,7 @@
 .studio-agent-diff {
   display: inline-flex;
   align-items: center;
-  gap: 1px;
+  gap: 2px;
   flex-shrink: 1;
   min-width: 0;
   padding: 1px 2px 1px 3px;
@@ -921,8 +925,8 @@
 }
 
 .studio-agent-diff .icon-button {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   flex-shrink: 0;
   border-radius: 50%;
   color: var(--text-3);
@@ -1010,5 +1014,8 @@
   .studio-agent-editing {
     margin: 0 6px;
     padding: 6px;
+    min-width: 24px;
+    min-height: 24px;
+    justify-content: center;
   }
 }

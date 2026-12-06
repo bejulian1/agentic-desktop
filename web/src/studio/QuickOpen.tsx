@@ -30,12 +30,17 @@ export function QuickOpen(props: { projectId: string; recent: () => string[]; on
     setActive(0);
     setFailed("");
     if (!value) { setFound(null); return; }
+    let controller: AbortController | undefined;
     const timer = setTimeout(() => {
-      void get<MentionItem[]>(`/api/projects/${props.projectId}/mentions?kind=file&q=${encodeURIComponent(value)}`).then((rows) => {
+      controller = new AbortController();
+      void get<MentionItem[]>(`/api/projects/${props.projectId}/mentions?kind=file&q=${encodeURIComponent(value)}`, { signal: controller.signal }).then((rows) => {
         if (generation === request) setFound(rows.flatMap((row) => (row.kind === "file" && row.path ? [row.path] : [])));
-      }).catch((err) => { if (generation === request) { setFound([]); setFailed((err as Error).message); } });
+      }).catch((err) => {
+        if (controller?.signal.aborted) return;
+        if (generation === request) { setFound([]); setFailed((err as Error).message); }
+      });
     }, 90);
-    onCleanup(() => clearTimeout(timer));
+    onCleanup(() => { clearTimeout(timer); controller?.abort(); });
   });
 
   createEffect(() => {
@@ -47,7 +52,7 @@ export function QuickOpen(props: { projectId: string; recent: () => string[]; on
   const close = () => {
     request++;
     props.onClose();
-    if (!opened && returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
+    queueMicrotask(() => { if (!opened && returnFocus?.isConnected) returnFocus.focus({ preventScroll: true }); });
   };
   const open = (path: string | undefined) => {
     if (!path) return;
@@ -80,8 +85,29 @@ export function QuickOpen(props: { projectId: string; recent: () => string[]; on
 
   return (
     <Portal>
-      <div class="studio-quick-open-backdrop" onPointerDown={(event) => { if (event.target === event.currentTarget) close(); }}>
-        <div class="studio-quick-open" role="dialog" aria-modal="true" aria-label={t("Åpne fil raskt")} data-testid="studio-quick-open">
+      <div
+        class="studio-quick-open-backdrop"
+        onPointerDown={(event) => {
+          if (event.target === event.currentTarget) {
+            event.preventDefault();
+            close();
+          }
+        }}
+      >
+        <div
+          class="studio-quick-open"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t("Åpne fil raskt")}
+          data-testid="studio-quick-open"
+          onKeyDown={onKeyDown}
+          onPointerDown={(event) => {
+            if (event.target !== input) {
+              event.preventDefault();
+              input?.focus();
+            }
+          }}
+        >
           <label class="studio-quick-open-field">
             <IconSearch size={14} />
             <input
@@ -97,14 +123,20 @@ export function QuickOpen(props: { projectId: string; recent: () => string[]; on
               spellcheck={false}
               value={query()}
               onInput={(event) => setQuery(event.currentTarget.value)}
-              onKeyDown={onKeyDown}
             />
             <kbd>Esc</kbd>
           </label>
           <Show when={!query().trim() && items().length}>
-            <div class="studio-quick-open-heading" aria-hidden="true">{t("Nylig åpnet")}</div>
+            <div id={`${id}-heading`} class="studio-quick-open-heading">{t("Nylig åpnet")}</div>
           </Show>
-          <ul ref={list} id={`${id}-list`} role="listbox" aria-label={t("Filer")} class="studio-quick-open-list">
+          <ul
+            ref={list}
+            id={`${id}-list`}
+            role="listbox"
+            aria-labelledby={!query().trim() && items().length ? `${id}-heading` : undefined}
+            aria-label={query().trim() || !items().length ? t("Filer") : undefined}
+            class="studio-quick-open-list"
+          >
             <For each={items()}>
               {(path, index) => (
                 <li

@@ -36,7 +36,7 @@ const theme = EditorView.theme({
   ".cm-activeLine": { backgroundColor: "var(--hover)" },
   ".cm-activeLineGutter": { color: "var(--text)", backgroundColor: "transparent" },
   "&.cm-focused": { outline: "none" },
-  ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": { backgroundColor: "var(--selection)" },
+  "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground": { backgroundColor: "var(--selection)" },
   ".cm-cursor": { borderLeftColor: "var(--text)" },
   ".cm-matchingBracket": { backgroundColor: "var(--accent-soft)" },
   ".cm-agent-changed": { backgroundColor: "color-mix(in srgb, var(--ok) 11%, transparent)", boxShadow: "inset 2px 0 0 var(--ok)" },
@@ -80,8 +80,12 @@ function describeSelection(view: EditorView, lineWhenEmpty: boolean): StudioCode
     from = line.from;
     to = line.to;
   }
-  const fromLine = doc.lineAt(from).number;
+  let fromLine = doc.lineAt(from).number;
   let toLine = doc.lineAt(to).number;
+  if (to > from && toLine > fromLine && doc.lineAt(from).to === from && from + 1 <= to) {
+    from += 1;
+    fromLine = doc.lineAt(from).number;
+  }
   if (to > from && toLine > fromLine && doc.lineAt(to).from === to) toLine--;
   const length = to - from;
   const text = view.state.sliceDoc(from, Math.min(to, from + MAX_CODE_SELECTION));
@@ -118,6 +122,7 @@ export function createStudioEditor(parent: HTMLElement, options: {
   let replaying = false;
   let session: StudioEditorSession;
   let shown = false;
+  let dismissed = false;
   const selectionKey = {};
   // Selection geometry is read in CodeMirror's measure phase, never in the middle of an update.
   const reportSelection = (view: EditorView, focusedOnly: boolean) => {
@@ -261,8 +266,9 @@ export function createStudioEditor(parent: HTMLElement, options: {
             options.onCursor(line.number, head - line.from + 1);
           }
           if (update.startState.field(agentLines).size && !update.state.field(agentLines).size) options.onAgentLinesCleared?.();
+          if (update.selectionSet || update.docChanged) dismissed = false;
           // A blur alone keeps the toolbar: focus may have moved into it (Alt+Enter).
-          if (update.view.hasFocus ? update.selectionSet || update.docChanged || update.focusChanged || update.geometryChanged : update.selectionSet || update.docChanged) {
+          if (!dismissed && (update.view.hasFocus ? update.selectionSet || update.docChanged || update.focusChanged || update.geometryChanged : update.selectionSet || update.docChanged)) {
             reportSelection(update.view, true);
           }
         }),
@@ -274,7 +280,7 @@ export function createStudioEditor(parent: HTMLElement, options: {
   };
 
   const view = new EditorView({ parent, state: session.state });
-  const scrolled = () => { if (shown) reportSelection(view, false); };
+  const scrolled = () => { if (shown && !dismissed) reportSelection(view, false); };
   view.scrollDOM.addEventListener("scroll", scrolled, { passive: true });
   void languageFor(options.path).then((extension) => {
     if (alive) view.dispatch({ effects: language.reconfigure(extension) });
@@ -325,7 +331,7 @@ export function createStudioEditor(parent: HTMLElement, options: {
       return { count: matches.length, index: matchIdx + 1 };
     },
     selection: () => describeSelection(view, true)!,
-    dismissSelection() { shown = false; },
+    dismissSelection() { dismissed = true; shown = false; },
     goToLine(line, column = 1, focus = false) {
       const { doc } = view.state;
       const target = doc.line(Math.max(1, Math.min(doc.lines, Math.trunc(line) || 1)));
