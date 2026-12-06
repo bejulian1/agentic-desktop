@@ -11,7 +11,7 @@ import { promisify } from "node:util";
 import { sourceText } from "../../shared/i18n.ts";
 import { validPullReference } from "../../shared/linked-pr.ts";
 import type { GitHubCliStatus, GitHubErrorCode, GitHubItem, GitHubProject, GitHubRemote, GitHubStatus, PullWatchStatus, Settings } from "../../shared/protocol.ts";
-import { helperEnv } from "./env.ts";
+import { childEnv, githubCliEnv } from "./env.ts";
 import { cloneGitHub } from "./github-git.ts";
 import type { Secrets } from "./secrets.ts";
 
@@ -27,9 +27,9 @@ const MAX_DIFF = 12_000;
 const MAX_LOG = 256 * 1024;
 const exec = promisify(execFile);
 
-async function gh(command: "status" | "token", env: Record<string, string>) {
+async function gh(command: "status" | "token", env?: Record<string, string>) {
   return exec("gh", ["auth", command, "--hostname", "github.com"], {
-    env: { ...env, NO_COLOR: "1", GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" },
+    env: { ...githubCliEnv(env), NO_COLOR: "1", GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" },
     timeout: command === "status" ? TIMEOUT_MS : 3000,
     maxBuffer: 16 * 1024,
     encoding: "utf8",
@@ -41,7 +41,7 @@ function cliLogin(output: string, activeOnly = false): string | undefined {
   return accounts.find(account => account[2] === "true")?.[1] ?? (activeOnly ? undefined : accounts.find(account => !account[2])?.[1]);
 }
 
-export async function inspectGitHubCli(env = helperEnv()): Promise<GitHubCliStatus> {
+export async function inspectGitHubCli(env?: Record<string, string>): Promise<GitHubCliStatus> {
   try {
     const { stdout, stderr } = await gh("status", env);
     const login = cliLogin(stdout + "\n" + stderr);
@@ -246,8 +246,8 @@ export class GitHub {
   private detected: { at: number; cli: GitHubCliStatus } | null = null;
   private detecting: Promise<void> | null = null;
 
-  constructor(secrets: Secrets, auth: { get: () => Settings["githubAuth"]; set: (method: Settings["githubAuth"]) => void }, base = apiBase(), autoDetect?: boolean, env = helperEnv) {
-    this.env = () => helperEnv(env());
+  constructor(secrets: Secrets, auth: { get: () => Settings["githubAuth"]; set: (method: Settings["githubAuth"]) => void }, base = apiBase(), autoDetect?: boolean, env = () => childEnv({ names: [], values: secrets.values() })) {
+    this.env = env;
     this.secrets = secrets;
     this.selection = auth.get;
     this.select = auth.set;

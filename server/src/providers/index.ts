@@ -13,7 +13,7 @@ export interface ProviderRegistryOptions {
 }
 
 export function apiKeyFor(provider: StoredProvider, secrets: Secrets): string | undefined {
-  return secrets.get(provider.credentialId ?? provider.id) || (provider.apiKeyEnv ? process.env[provider.apiKeyEnv] : undefined);
+  return secrets.providerKey(provider);
 }
 
 export function createProvider(provider: StoredProvider, options: ProviderRegistryOptions): Provider {

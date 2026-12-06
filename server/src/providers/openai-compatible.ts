@@ -118,6 +118,14 @@ export function createOpenAiProvider(options: OpenAiOptions): Provider {
     const content = new StreamingRedactor(apiKey);
     const reasoning = new StreamingRedactor(apiKey);
     let reasoningField: string | undefined;
+    function* flushReasoning(): Generator<StreamPart> {
+      const text = reasoning.flush();
+      if (text) yield { type: "thinking", text, ...(reasoningField ? { field: reasoningField } : {}) };
+    }
+    function* flushContent(): Generator<StreamPart> {
+      const text = content.flush();
+      if (text) yield { type: "text", text };
+    }
     const calls = new Map<number, PendingCall>();
     let lastIndex = -1;
     let finish: string | undefined;
@@ -164,10 +172,16 @@ export function createOpenAiProvider(options: OpenAiOptions): Provider {
       if (!choice) continue;
       const delta = choice.delta ?? choice.message ?? {};
 
+      const answer = typeof delta.content === "string" ? delta.content : "";
+      let hasReasoning = false;
       for (const field of REASONING_FIELDS) {
         const text = delta[field];
         const replay = localKind === "ollama" && field === "reasoning" ? "ollama_reasoning" : !localKind && field === "reasoning_content" ? field : undefined;
         if (typeof text === "string" && text) {
+          // Some gateways multiplex both fields in the same frame. Their prefixes can
+          // continue in the next frame, so only a switch to reasoning alone ends the text.
+          if (!answer) yield* flushContent();
+          hasReasoning = true;
           reasoningField = replay;
           const safe = reasoning.push(text);
           if (safe) yield { type: "thinking", text: safe, ...(replay ? { field: replay } : {}) };
@@ -176,14 +190,17 @@ export function createOpenAiProvider(options: OpenAiOptions): Provider {
       for (const detail of Array.isArray(delta.reasoning_details) ? delta.reasoning_details : []) {
         // OpenRouter sends both `reasoning` and `reasoning_details`; only use the latter on its own.
         if (typeof detail?.text === "string" && detail.text && !delta.reasoning) {
+          if (!answer) yield* flushContent();
+          hasReasoning = true;
           reasoningField = undefined;
           const safe = reasoning.push(detail.text);
           if (safe) yield { type: "thinking", text: safe };
         }
       }
-      if (typeof delta.content === "string" && delta.content) {
-        hasText ||= !!delta.content.trim();
-        const safe = content.push(delta.content);
+      if (answer) {
+        hasText ||= !!answer.trim();
+        const safe = content.push(answer);
+        if (!hasReasoning || safe) yield* flushReasoning();
         if (safe) yield { type: "text", text: safe };
       }
       for (const note of !localKind && Array.isArray(delta.annotations) ? delta.annotations : []) {
@@ -195,6 +212,7 @@ export function createOpenAiProvider(options: OpenAiOptions): Provider {
 
       if (choice.finish_reason) finish = choice.finish_reason;
       const parts = Array.isArray(delta.tool_calls) ? delta.tool_calls : [];
+      if (parts.length || delta.function_call) yield* flushReasoning();
       if (!allowToolCalls) {
         unsolicitedTool ||= parts.length > 0 || !!delta.function_call;
         continue;
@@ -223,10 +241,8 @@ export function createOpenAiProvider(options: OpenAiOptions): Provider {
     }
 
     if (!done && !finish) throw new ProviderError("Strømmen ble brutt før svaret var ferdig", { retryable: true });
-    const tail = reasoning.flush();
-    if (tail) yield { type: "thinking", text: tail, ...(reasoningField ? { field: reasoningField } : {}) };
-    const textTail = content.flush();
-    if (textTail) yield { type: "text", text: textTail };
+    yield* flushReasoning();
+    yield* flushContent();
     if (!allowToolCalls && (unsolicitedTool || mapFinishReason(finish ?? "") === "tool_use")) {
       if (!hasText) throw new ProviderError("Modellen svarte med et verktøykall, men denne turen hadde ingen tilgjengelige verktøy.");
       if (mapFinishReason(finish ?? "") === "tool_use") finish = "stop";

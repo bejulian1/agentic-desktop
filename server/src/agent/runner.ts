@@ -1,4 +1,4 @@
-import { tokens } from "../providers/http.ts";
+import { redactModelValue, tokens } from "../providers/http.ts";
 import { sourceText } from "../../../shared/i18n.ts";
 import { requestUserInputTool, UserInputs } from "./user-input.ts";
 import { recoverSecretRoot, RunSecrets, SecretInputs, SECRET_CANCELLED } from "./secret-input.ts";
@@ -180,6 +180,7 @@ interface ActiveRun {
   abort: AbortController;
   secrets: RunSecrets;
   shuttingDown: boolean;
+  finished?: boolean;
   modDeclined?:boolean;
   heldPrompt?: Block[]; // the first message, kept out of history until UserPromptSubmit hooks have run
   promptBlocked?: boolean; // a UserPromptSubmit hook stopped it: no turn, and no Stop hooks
@@ -1128,13 +1129,42 @@ export class Runner {
       this.releaseRun(active);
       throw error;
     }
-    const execution = this.execute(active).catch(() => {
-      console.error(`Run finalization failed (${active.runId}).`);
-    }).finally(() => {
+    const execution = this.execute(active).catch((error) => this.recoverFinalization(active, error)).finally(() => {
       this.executions.delete(execution);
       this.releaseRun(active);
     });
     this.executions.add(execution);
+  }
+
+  private recoverFinalization(active: ActiveRun, cause: unknown): void {
+    const { threadId, runId } = active;
+    const redactError = (error: unknown) => {
+      const message = active.secrets.redact.text(error instanceof Error ? error.message : String(error));
+      try { return (this.deps.knownSecrets?.() ?? []).reduce((text, key) => redactModelValue(text, key), message); }
+      catch { return "Feil under avslutning av kjøringen."; }
+    };
+    const error = redactError(cause);
+    console.error(`Kunne ikke avslutte kjøring ${runId}:`, error);
+    const attempt = (action: () => void) => {
+      try { action(); }
+      catch (failure) { console.error(`Kunne ikke gjenopprette kjøring ${runId}:`, redactError(failure)); }
+    };
+    // The event may have reached SQLite before publishing it to subscribers failed.
+    let finished = active.finished;
+    if (!finished) attempt(() => {
+      const last = this.store.eventsTail(threadId, 1)[0]?.event;
+      finished = last?.type === "run.finished" && last.runId === runId;
+    });
+    if (!finished) {
+      attempt(() => this.store.finishRun(runId, "error", error));
+      attempt(() => this.log.append(threadId, { type: "run.finished", runId, status: "error", error }));
+    }
+    this.releaseRun(active);
+    attempt(() => this.deps.threadChanged(threadId));
+    attempt(() => {
+      const thread = this.store.thread(threadId);
+      if (thread) this.startNext(thread);
+    });
   }
 
   private releaseRun(active: ActiveRun): void {
@@ -1322,6 +1352,7 @@ export class Runner {
       this.finishTurn(thread, runId, active.turnId);
       this.store.finishRun(runId, status, error);
       this.log.append(threadId, { type: "run.finished", runId, status, ...(error ? { error } : {}) });
+      active.finished = true;
       // Apply the thread's own snooze after its completion event, which wakes existing snoozes.
       const inbox = active.inboxOnFinish;
       if (inbox) this.store.updateThread(threadId, {
@@ -2743,7 +2774,13 @@ export class Runner {
     for (const files of this.pendingSecretCleanup) {
       if (files.cleanup()) this.pendingSecretCleanup.delete(files);
     }
-    if (!this.pendingSecretCleanup.size) rmdirSync(this.secretRoot);
+    if (!this.pendingSecretCleanup.size) {
+      try { rmdirSync(this.secretRoot); }
+      catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code !== "ENOENT" && code !== "ENOTEMPTY") throw error;
+      }
+    }
     if (this.pendingSecretCleanup.size) throw new Error("Kunne ikke slette alle midlertidige filer for private forespørsler.");
   }
 }

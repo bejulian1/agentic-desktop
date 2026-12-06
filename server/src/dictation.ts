@@ -1,4 +1,4 @@
-import { redact } from "./providers/http.ts";
+import { redactModelValue } from "./providers/http.ts";
 import { audioLimit, speechTarget } from '../../shared/dictation.ts';
 import type { Store } from './db.ts';
 import { HttpError } from './errors.ts';
@@ -23,7 +23,7 @@ export async function transcribe(store: Store, secrets: Secrets, body: Record<st
     if (!res.ok) throw new HttpError(502, `Leverandøren avviste opptaket (${res.status}). Kontroller modell, API-nøkkel og støtte for transkripsjon.`);
     const { text } = await res.json();
     if (typeof text !== 'string' || !text.trim()) throw new HttpError(422, 'Fant ingen tale i opptaket.');
-    return { text: redact(text.trim(), key) };
+    return { text: redactModelValue(text.trim(), key) };
   } catch (error) {
     if (error instanceof HttpError) throw error;
     throw new HttpError(502, 'Fikk ikke svar fra taleleverandøren. Kontroller adressen og prøv igjen.');

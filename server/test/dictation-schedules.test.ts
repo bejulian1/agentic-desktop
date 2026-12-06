@@ -34,6 +34,26 @@ test('dictation forwards only to the confirmed endpoint, without redirect or fal
   assert.deepEqual(requests, ['/v1/audio/transcriptions', '/v1/audio/transcriptions']);
 });
 
+test('dictation preserves words that contain a short or placeholder key', async t => {
+  const h = await startHarness(t);
+  let transcript = '';
+  const fake = createServer((req, res) => {
+    req.resume();
+    req.on('end', () => res.end(JSON.stringify({ text: transcript })));
+  });
+  await new Promise<void>(resolve => fake.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise<void>(resolve => fake.close(() => resolve())));
+  const baseUrl = `http://127.0.0.1:${(fake.address() as AddressInfo).port}/v1`;
+  const provider = await h.api('POST', '/api/providers', { name: 'Lokal tale', kind: 'openai-compatible', baseUrl });
+  const choice = { providerId: provider.id, model: 'whisper-test' };
+  await h.api('PATCH', '/api/settings', { dictation: choice });
+  for (const apiKey of ['x', 'none', 'ollama']) {
+    await h.api('PATCH', `/api/providers/${provider.id}`, { apiKey });
+    transcript = `Eksempel: ${apiKey} står i teksten.`;
+    assert.deepEqual(await h.api('POST', '/api/dictation', { ...choice, baseUrl, mime: 'audio/webm', audio: 'YQ==' }), { text: transcript });
+  }
+});
+
 test('local calendar recurrence and one catch-up after multiple missed intervals', t => {
   const monday = +new Date(2026, 10, 16, 8, 30);
   assert.equal(nextTime({ kind: 'weekly', days: [1, 3], time: '08:30' }, monday), +new Date(2026, 10, 18, 8, 30));

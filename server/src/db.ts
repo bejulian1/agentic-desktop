@@ -4,7 +4,7 @@
 import type { Schedule } from '../../shared/schedules.ts';
 import type { HistorySource, ImportedToolNote } from "../../shared/history-import.ts";
 import { historyFrom } from "./agent/fork.ts";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { chmodSync, statSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
@@ -420,6 +420,8 @@ export class Store {
     this.db.exec("CREATE UNIQUE INDEX IF NOT EXISTS threads_import_session ON threads(import_source, import_session) WHERE import_source IS NOT NULL");
     add("providers", "preset_id", "TEXT");
     add("providers", "credential_id", "TEXT");
+    add("providers", "credential_fingerprint", "TEXT");
+    add("providers", "credential_generation", "INTEGER");
   }
 
   close(): void {
@@ -1270,11 +1272,27 @@ export class Store {
     });
   }
 
-  // Allocate only when credentials change or are first observed after startup. Private
-  // replay metadata in durable conversations must never alias a previous account.
-  nextCredentialGeneration(): number {
-    const row = this.q("INSERT INTO meta (key,value) VALUES ('credential_generation',1) ON CONFLICT(key) DO UPDATE SET value=value+1 RETURNING value").get();
-    return Number(row!.value);
+  credentialFingerprintSalt(): Buffer {
+    const query = this.q("SELECT value FROM meta WHERE key = 'credential_fingerprint_salt'");
+    let row = query.get();
+    if (!row) {
+      this.q("INSERT OR IGNORE INTO meta (key, value) VALUES ('credential_fingerprint_salt', ?)").run(randomBytes(32).toString("hex"));
+      row = query.get();
+    }
+    return Buffer.from(String(row!.value), "hex");
+  }
+
+  providerCredentialGeneration(id: string, fingerprint: string): number {
+    const same = this.q("SELECT credential_generation FROM providers WHERE id = ? AND credential_fingerprint = ?").get(id, fingerprint);
+    if (same) return Number(same.credential_generation);
+    // The app holds the data directory lock. Update the counter and its provider together
+    // so that private history can never alias a previous account.
+    return this.transaction(() => {
+      const row = this.q("INSERT INTO meta (key,value) VALUES ('credential_generation',1) ON CONFLICT(key) DO UPDATE SET value=value+1 RETURNING value").get();
+      const generation = Number(row!.value);
+      this.q("UPDATE providers SET credential_fingerprint = ?, credential_generation = ? WHERE id = ?").run(fingerprint, generation, id);
+      return generation;
+    });
   }
 
   historyRevision(threadId: string): number {

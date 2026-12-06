@@ -169,6 +169,8 @@ Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup, co
 - **OpenAI GPT 6.1 Sol** (Codex) — feature development, reviews and fixes from v0.11.0 to v0.29.0, including agent communication and parent chains.
 - **Google Gemini 4 Neon** — coordinated 1.2.0–1.3.1 and 1.6.0 in Google Antigravity and orchestrated 1.6.1 (integration and release verification); finished Kode Studio, built the 1.1.0 diff, browser, notification and sidebar settings, the brighter Ocean theme and colored favicons, and the 17.0 harness with web search. **Google Gemini** also wrote the first data-folder lock, reconnect fix and system-browser action.
 
+Claude Fable 5.2 independently reviewed the credential isolation and thread recovery changes. GPT 6.2 Sol implemented the review fixes and added regression tests.
+
 Crediting AI models describes development assistance only and implies no endorsement by or affiliation with Anthropic, OpenAI or Google. Provider and Git host marks belong to their owners.
 
 ## License

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
+import { MemoryKeyring } from "../src/keyring.ts";
 import { anthropicEvents, openaiChunk, openaiText, openaiToolCall, sse, startFakeLlm, type FakeLlm } from "./fake-llm.ts";
 import { ofType, startHarness, tempDir, until, type Harness } from "./helpers.ts";
 
@@ -136,6 +137,88 @@ test("the next step in a live run uses a rotated key and drops the old account's
   assert.match(JSON.stringify(coordinator.requests[1].body.messages), /thread_models/);
 });
 
+test("OpenAI-compatible reasoning finishes before the answer in events and stored blocks", async t => {
+  const h = await startHarness(t);
+  const upstream = await startFakeLlm(t);
+  const provider = await h.api("POST", "/api/providers", {
+    kind: "openai-compatible", name: "Fixture", baseUrl: upstream.url, apiKey: "synth-key-alpha-1234",
+  });
+  const model = await h.api("POST", "/api/models", { providerId: provider.id, model: "fixture", name: "Fixture", contextWindow: 50_000 });
+  const thread = await h.thread(null, "chat", model.id);
+  upstream.reply(sse(openaiChunk({ reasoning_content: "Notes" }) + openaiText("Answer.")));
+  await h.api("POST", `/api/threads/${thread.id}/messages`, { text: "hello" });
+  const events = await h.finished(thread.id);
+  const deltas = events.filter(event => event.type === "thinking.delta" || event.type === "text.delta");
+  assert.deepEqual(deltas.map(delta => [delta.type, delta.text]), [["thinking.delta", "Notes"], ["text.delta", "Answer."]]);
+  const blocks = h.app.store.messages(thread.id).find(message => message.role === "assistant")!.content;
+  assert.deepEqual(blocks.map(block => block.type), ["thinking", "text"]);
+  assert.ok(blocks[0].type === "thinking" && blocks[0].text === "Notes" && blocks[0].field === "reasoning_content");
+});
+
+for (const kind of ["anthropic", "openai-compatible"] as const) {
+  test(`${kind} private history survives an unchanged server restart and is stripped after external key rotation`, async t => {
+    const keyring = new MemoryKeyring();
+    const options = { dataDir: tempDir(t), keyring };
+    const upstream = await startFakeLlm(t);
+    const apiKey = "synth-key-before-restart";
+    const initial = await startHarness(t, options);
+    const provider = await initial.api("POST", "/api/providers", { kind, name: "Fixture", baseUrl: upstream.url, apiKey });
+    const model = await initial.api("POST", "/api/models", { providerId: provider.id, model: "fixture", name: "Fixture", contextWindow: 50_000 });
+    const thread = await initial.thread(null, "chat", model.id);
+    const url = `/api/threads/${thread.id}/messages`;
+    const firstThought = "prior private reasoning";
+    const signature = "fixture-signed-thinking";
+    const providerMarker = "fixture-provider-history";
+    const privateMarkers = kind === "anthropic" ? [firstThought, signature, providerMarker] : [firstThought, "reasoning_content"];
+    const turn = (thinking: string) => sse(kind === "openai-compatible"
+      ? openaiChunk({ reasoning_content: thinking }) + openaiText("Shared answer.")
+      : anthropicEvents([
+        { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking } },
+        { type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature } },
+        { type: "content_block_stop", index: 0 },
+        { type: "content_block_start", index: 1, content_block: { type: "server_tool_use", id: "fixture-search", name: "web_search", input: { query: providerMarker } } },
+        { type: "content_block_stop", index: 1 },
+        { type: "content_block_start", index: 2, content_block: { type: "text", text: "Shared answer." } },
+        { type: "content_block_stop", index: 2 },
+        { type: "message_stop" },
+      ]));
+    function generation(h: Harness): number {
+      const thinking = h.app.store.messages(thread.id).at(-1)?.content.find(block => block.type === "thinking");
+      assert.ok(thinking?.type === "thinking" && thinking.provenance);
+      return thinking.provenance.credentialGeneration;
+    }
+    upstream.reply(turn(firstThought));
+    await initial.api("POST", url, { text: "First turn" });
+    await initial.finished(thread.id);
+    const originalGeneration = generation(initial);
+    await initial.api("PATCH", `/api/providers/${provider.id}`, { apiKey });
+    await initial.app.close();
+
+    const same = await startHarness(t, options);
+    upstream.reply(turn("unchanged private reasoning"));
+    await same.api("POST", url, { text: "Same account" });
+    await same.finished(thread.id, 2);
+    assert.equal(generation(same), originalGeneration);
+    const replayed = JSON.stringify(upstream.requests[1].body.messages);
+    for (const marker of privateMarkers) assert.ok(replayed.includes(marker), marker);
+    await same.app.close();
+
+    await keyring.store(provider.id, "Fixture", "synth-key-after-restart");
+    const rotated = await startHarness(t, options);
+    upstream.reply(turn("rotated private reasoning"));
+    await rotated.api("POST", url, { text: "Changed account" });
+    await rotated.finished(thread.id, 3);
+    assert.ok(generation(rotated) > originalGeneration);
+    const request = upstream.requests[2];
+    assert.equal(request.headers[kind === "anthropic" ? "x-api-key" : "authorization"],
+      kind === "anthropic" ? "synth-key-after-restart" : "Bearer synth-key-after-restart");
+    const stripped = JSON.stringify(request.body.messages);
+    for (const marker of [...privateMarkers, "unchanged private reasoning"]) assert.ok(!stripped.includes(marker), marker);
+    assert.match(stripped, /Shared answer/);
+    await rotated.app.close();
+  });
+}
+
 for (const kind of ["openai-compatible", "anthropic"] as const) {
   test(`reflected credentials split across ${kind} events are absent from WebSocket and durable history`, async t => {
     const h = await startHarness(t);
@@ -148,7 +231,11 @@ for (const kind of ["openai-compatible", "anthropic"] as const) {
     const socket = await h.socket();
     socket.send({ type: "thread.subscribe", threadId: thread.id, afterSeq: 0 });
     upstream.reply(sse(kind === "anthropic" ? anthropicEvents([
-      ...[head, tail].map((text, index) => ({ type: "content_block_start", index, content_block: { type: "text", text } })).flatMap(block => [block, { type: "content_block_stop", index: block.index }]),
+      { type: "content_block_start", index: 0, content_block: { type: "text", text: head.slice(0, 4) } },
+      { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: head.slice(4) } },
+      { type: "content_block_stop", index: 0 },
+      { type: "content_block_start", index: 1, content_block: { type: "text", text: tail } },
+      { type: "content_block_stop", index: 1 },
       { type: "message_stop" },
     ]) : openaiChunk({ content: head }) + openaiText(tail)));
     await h.api("POST", `/api/threads/${thread.id}/messages`, { text: "hello" });
@@ -157,8 +244,7 @@ for (const kind of ["openai-compatible", "anthropic"] as const) {
     const live = socket.received.flatMap(m => m.type === "thread.event" && m.envelope.event.type === "text.delta" ? [m.envelope.event.text] : []).join("");
     const persisted = ofType(events, "text.delta").map(p => p.text).join("");
     assert.equal(live, persisted);
-    assert.match(live, /\[skjult\]/);
-    assert.ok(!live.includes(apiKey));
-    assert.ok(!JSON.stringify(h.app.store.messages(thread.id)).includes(apiKey));
+    assert.equal(live, "[skjult]");
+    assert.ok(!JSON.stringify(h.app.store.messages(thread.id)).includes(head));
   });
 }

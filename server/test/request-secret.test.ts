@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, readdirSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { MAX_SECRET_FIELD_LENGTH, type Bootstrap } from "../../shared/protocol.ts";
 import { RunRedaction } from "../src/agent/redact.ts";
+import { recoverSecretRoot, RunSecrets } from "../src/agent/secret-input.ts";
 import { hang, httpError, openaiText, openaiToolCall, sse, startFakeLlm } from "./fake-llm.ts";
 import { ofType, rawRequest, startHarness, tempDir, until, type Harness } from "./helpers.ts";
 
@@ -204,7 +205,6 @@ test("a failed run redacts its error and removes the temporary files", async (t)
 });
 
 test("startup reclaims abandoned private input only for its locked data directory", async t => {
-  const { recoverSecretRoot, RunSecrets } = await import("../src/agent/secret-input.ts");
   const dataDir = tempDir(t);
   const abandoned = new RunSecrets(recoverSecretRoot(dataDir));
   const { secret } = abandoned.deliver([{ name: "secret", label: "Test" }], { secret: "synth-abandoned-value" });
@@ -212,17 +212,70 @@ test("startup reclaims abandoned private input only for its locked data director
   assert.equal(statSync(root).mode & 0o777, 0o700);
   await startHarness(t);
   assert.ok(existsSync(secret));
-  await startHarness(t, { dataDir });
+  const recovered = await startHarness(t, { dataDir });
   assert.ok(!existsSync(secret));
+  await recovered.app.close();
 });
 
-test("a persistence failure during run finalization releases the slot and permits shutdown", async t => {
-  const h = await startHarness(t);
-  const thread = await h.thread(null, "chat");
-  const failed = Promise.withResolvers<void>();
-  t.mock.method(h.app.store, "finishRun", () => { failed.resolve(); throw new Error("synthetic storage failure"); });
-  await h.api("POST", `/api/threads/${thread.id}/messages`, { text: "hello" });
-  await failed.promise;
-  await until(() => !h.app.runner.isRunning(thread.id), "release after finalization failure");
+test("private delivery recreates an idle runtime root and rejects an unsafe replacement", async t => {
+  const runtime = tempDir(t);
+  const env = process.env;
+  process.env = { ...env, XDG_RUNTIME_DIR: runtime };
+  t.after(() => { process.env = env; });
+  const dataDir = tempDir(t);
+  const h = await startHarness(t, { dataDir });
+  const root = recoverSecretRoot(dataDir);
+  assert.equal(path.dirname(root), runtime);
+  const fields = [{ name: "secret", label: "Fixture" }];
+  const files = new RunSecrets(root);
+  rmdirSync(root);
+  const { secret } = files.deliver(fields, { secret: value });
+  assert.equal(readFileSync(secret, "utf8"), value);
+  assert.equal(statSync(root).mode & 0o777, 0o700);
+  assert.ok(files.cleanup());
+  chmodSync(root, 0o755);
+  assert.throws(() => files.deliver(fields, { secret: value }), /midlertidige filene/);
+  rmdirSync(root);
+  await h.app.close();
+
+  chmodSync(runtime, 0o755);
+  const fallbackDir = tempDir(t);
+  const fallback = await startHarness(t, { dataDir: fallbackDir });
+  const fallbackRoot = recoverSecretRoot(fallbackDir);
+  assert.equal(path.dirname(fallbackRoot), fallbackDir);
+  writeFileSync(path.join(fallbackRoot, "fixture"), "harmless");
+  await fallback.app.close();
+});
+
+test("a persistence failure during run finalization closes the run, redacts the error and drains the queue", async t => {
+  const { h, llm, thread, base } = await setup(t);
+  llm.reply(sse(openaiToolCall("request_secret", prompt, "secret")));
+  llm.reply(sse(openaiText("First answer")));
+  llm.reply(sse(openaiText("Queued answer")));
+  const consoleError = t.mock.method(console, "error", () => {});
+  const finish = h.app.store.finishRun.bind(h.app.store);
+  let failure = true;
+  t.mock.method(h.app.store, "finishRun", (...args: Parameters<typeof finish>) => {
+    if (failure) {
+      failure = false;
+      throw new Error(`synthetic storage failure: ${value}`);
+    }
+    return finish(...args);
+  });
+  await h.api("POST", `${base}/messages`, { text: "Ask for private input" });
+  const request = await pending(h, thread.id);
+  await h.api("POST", `${base}/messages`, { text: "Queued work" });
+  assert.equal(h.app.store.queuedJobs(thread.id).length, 1);
+  await h.api("POST", `${base}/secret/${request.id}`, { values: { value } });
+  const events = await h.finished(thread.id, 2);
+  const completed = ofType(events, "run.finished");
+  assert.deepEqual(completed.map(event => event.status), ["error", "done"]);
+  assert.equal(completed[0].error, "synthetic storage failure: [skjult]");
+  assert.equal(h.app.store.runWatchStatus(thread.id, completed[0].runId)?.status, "error");
+  assert.deepEqual(h.app.store.activeRuns(), []);
+  assert.deepEqual(h.app.store.queuedJobs(thread.id), []);
+  assert.ok(ofType(events, "text.delta").some(event => event.text === "Queued answer"));
+  assert.match(JSON.stringify(consoleError.mock.calls.map(call => call.arguments)), /synthetic storage failure: \[skjult\]/);
+  assert.ok(!JSON.stringify(consoleError.mock.calls.map(call => call.arguments)).includes(value));
   await h.app.close();
 });

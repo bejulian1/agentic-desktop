@@ -102,12 +102,8 @@ export function createAnthropicProvider(options: AnthropicOptions): Provider {
     const content = new StreamingRedactor(options.apiKey);
     const thinking = new StreamingRedactor(options.apiKey);
     let signature = "";
-    function* flush(blockBoundary = false): Generator<StreamPart> {
-      const thought = thinking.flush(blockBoundary);
-      if (thought) yield { type: "thinking", text: thought };
-      if (signature && !reflectsKey(signature, options.apiKey)) yield { type: "thinking_signature", signature };
-      signature = "";
-      const text = content.flush(blockBoundary);
+    function* flushText(): Generator<StreamPart> {
+      const text = content.flush();
       if (text) yield { type: "text", text };
     }
     const safe = (value: string) => redactModelValue(value, options.apiKey);
@@ -149,6 +145,8 @@ export function createAnthropicProvider(options: AnthropicOptions): Provider {
         }
         case "content_block_start": {
           const block = event.content_block;
+          // Adjacent text blocks can contain different parts of the same credential.
+          if (block.type !== "text") yield* flushText();
           blocks.set(event.index, { type: block.type, id: block.id, name: block.name, input: block.input, json: "", ...(block.type === "web_search_tool_result" ? { raw: clean(block) } : {}) });
           if (block.type === "redacted_thinking" && !reflectsKey(block.data, options.apiKey)) yield { type: "redacted_thinking", data: block.data };
           if (block.type === "text" && block.text) {
@@ -177,10 +175,14 @@ export function createAnthropicProvider(options: AnthropicOptions): Provider {
           break;
         }
         case "content_block_stop": {
-          yield* flush(true);
           const block = blocks.get(event.index);
           blocks.delete(event.index);
-          if (block?.type === "tool_use") {
+          if (block?.type === "thinking") {
+            const thought = thinking.flush();
+            if (thought) yield { type: "thinking", text: thought };
+            if (signature && !reflectsKey(signature, options.apiKey)) yield { type: "thinking_signature", signature };
+            signature = "";
+          } else if (block?.type === "tool_use") {
             const { input, parseError } = parseToolInput(block.json || JSON.stringify(block.input ?? {}));
             if ([block.id, block.name, block.json].some(value => reflectsKey(value, options.apiKey)) || inputReflectsKey(input, options.apiKey)) {
               throw new ProviderError("Leverandøren returnerte API-nøkkelen i et verktøykall. Kallet ble avvist.");
@@ -216,7 +218,7 @@ export function createAnthropicProvider(options: AnthropicOptions): Provider {
       if (finished) break;
     }
     if (!finished) throw new ProviderError("Strømmen ble brutt før svaret var ferdig", { retryable: true });
-    yield* flush();
+    yield* flushText();
     yield { type: "usage", inputTokens, outputTokens, cachedInputTokens };
     yield { type: "stop", reason: mapStopReason(stopReason), detail: stopDetail && safe(stopDetail) };
   }

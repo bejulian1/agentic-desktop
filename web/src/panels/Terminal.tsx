@@ -57,7 +57,9 @@ function View(props: { projectId: string; tab: Tab }) {
 
   const attach = () => {
     const size = fit.proposeDimensions() ?? { cols: 80, rows: 24 };
-    send({ type: "terminal.open", projectId: props.projectId, terminalId, cols: size.cols, rows: size.rows });
+    const cols = Number.isFinite(size.cols) ? Math.max(1, Math.floor(size.cols)) : 80;
+    const rows = Number.isFinite(size.rows) ? Math.max(1, Math.floor(size.rows)) : 24;
+    send({ type: "terminal.open", projectId: props.projectId, terminalId, cols, rows });
   };
 
   onMount(() => {

@@ -1731,11 +1731,11 @@ export type ClientMessage =
   | { type: "thread.unsubscribe"; threadId: string }
   | { type: "project.watch"; projectId: string; directories: string[] }
   | { type: "project.unwatch"; projectId: string }
-  | { type: "terminal.open"; projectId: string; terminalId?: string; cols: number; rows: number }
-  | { type: "terminal.attach"; projectId: string; terminalId: string; cols: number; rows: number }
+  | { type: "terminal.open"; projectId: string; terminalId?: string; cols?: number | null; rows?: number | null }
+  | { type: "terminal.attach"; projectId: string; terminalId: string; cols?: number | null; rows?: number | null }
   | { type: "terminal.detach"; terminalId: string }
   | { type: "terminal.input"; terminalId: string; data: string }
-  | { type: "terminal.resize"; terminalId: string; cols: number; rows: number }
+  | { type: "terminal.resize"; terminalId: string; cols?: number | null; rows?: number | null }
   | { type: "terminal.close"; terminalId: string }
   // Round 10: tabId is the tab in the panel ("" or left out is the first tab; left out on navigate is
   // the tab the panel showed last). browser.open shows a tab, and opens it when it is new.

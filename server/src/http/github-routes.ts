@@ -1,4 +1,3 @@
-import { helperEnv } from "../env.ts";
 import { sourceText } from "../../../shared/i18n.ts";
 import { pullWatchVersion } from "../../../shared/linked-pr.ts";
 // Round 8 (agent G): GitHub, read only, and saving from the mini editor. Kept apart from
@@ -43,7 +42,7 @@ export function githubRoutes(route: Route, deps: ApiDeps, h: { project: (id: str
   };
 
   route("GET", "/api/github", () => github.check());
-  route("GET", "/api/github/cli", () => inspectGitHubCli(helperEnv(deps.env())));
+  route("GET", "/api/github/cli", () => inspectGitHubCli(deps.env()));
   route("GET", "/api/github/projects", () => scopes());
 
   route("PUT", "/api/github/token", ({ body }) => run(() => github.connect(body?.token)));

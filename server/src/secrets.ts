@@ -7,9 +7,10 @@
 // the same. If anything goes wrong the file stays, its keys are still used, and Innstillinger says
 // why. Without a keyring (missing, locked, or the user cancelled the unlock) a new key works until
 // the app closes and is never written in plain text; the app tries the keyring again on request.
+import { createHmac, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
-import type { StoredProvider } from "./db.ts";
+import type { Store, StoredProvider } from "./db.ts";
 import type { KeyringStatus } from "../../shared/protocol.ts";
 import { KeyringError, type Keyring, type KeyringFailure } from "./keyring.ts";
 import { writeAtomic } from "./write-atomic.ts";
@@ -21,9 +22,10 @@ export class Secrets {
   // Keys set or removed while the keyring could not be reached; written to it when it comes back.
   private pending = new Map<string, string | null>();
   private mutations = new Map<string, number>();
-  private observed = new Map<string, { revision: number; credential: string; url?: string; env?: string; value?: string; generation: number }>();
+  private observed = new Map<string, { fingerprint: string; generation: number }>();
   private counter = 0;
-  private nextGeneration: () => number;
+  private fingerprintSalt: Buffer;
+  private store?: Store;
   private file: string;
   private keyring: Keyring;
   private label: (provider: string) => string;
@@ -31,8 +33,9 @@ export class Secrets {
   private state: KeyringStatus;
   onChange: ((status: KeyringStatus) => void) | null = null;
 
-  constructor(dataDir: string, keyring: Keyring, label: (provider: string) => string = (p) => `Agentic Desktop: ${p}`, nextGeneration?: () => number) {
-    this.nextGeneration = nextGeneration ?? (() => ++this.counter);
+  constructor(dataDir: string, keyring: Keyring, label: (provider: string) => string = (p) => `Agentic Desktop: ${p}`, store?: Store) {
+    this.store = store;
+    this.fingerprintSalt = store?.credentialFingerprintSalt() ?? randomBytes(32);
     this.file = path.join(dataDir, LEGACY_FILE);
     this.keyring = keyring;
     this.label = label;
@@ -50,17 +53,20 @@ export class Secrets {
     return this.mutations.get(id) ?? 0;
   }
 
-  // Only the generation leaves this module. Environment values stay in memory.
+  providerKey(provider: StoredProvider): string | undefined {
+    return this.get(provider.credentialId ?? provider.id) || (provider.apiKeyEnv ? process.env[provider.apiKeyEnv] : undefined);
+  }
+
+  // Only a keyed fingerprint reaches SQLite. The generation is stable across restarts.
   providerGeneration(provider: StoredProvider): number {
-    const credential = provider.credentialId ?? provider.id;
-    const revision = this.generation(credential);
-    const env = provider.apiKeyEnv;
-    const value = env ? process.env[env] : undefined;
-    const url = provider.baseUrl;
+    const fingerprint = createHmac("sha256", this.fingerprintSalt)
+      .update(JSON.stringify([this.providerKey(provider) || null, provider.baseUrl ?? null, provider.apiKeyEnv ?? null]))
+      .digest("hex");
+    if (this.store) return this.store.providerCredentialGeneration(provider.id, fingerprint);
     const last = this.observed.get(provider.id);
-    if (last && last.revision === revision && last.credential === credential && last.url === url && last.env === env && last.value === value) return last.generation;
-    const generation = this.nextGeneration();
-    this.observed.set(provider.id, { revision, credential, env, value, url, generation });
+    if (last?.fingerprint === fingerprint) return last.generation;
+    const generation = ++this.counter;
+    this.observed.set(provider.id, { fingerprint, generation });
     return generation;
   }
 

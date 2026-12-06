@@ -444,28 +444,115 @@ test("provider-private history replays only under its original provider and cred
   }
 });
 
-test("bounded HTTP and SSE reads cancel an overflowing upstream", async t => {
-  const { errorFromResponse, getJson, postSse } = await import("../src/providers/http.ts");
+test("Retry-After ignores invalid and elapsed delays and accepts seconds and HTTP dates", async t => {
+  const { errorFromResponse } = await import("../src/providers/http.ts");
+  const future = "Tue, 01 Dec 2026 10:00:00 GMT";
+  const now = t.mock.method(Date, "now", () => Date.parse(future) - 15_000);
+  for (const [header, expected] of [
+    ["0", undefined], ["-5", undefined], ["Mon, 30 Nov 2026 10:00:00 GMT", undefined],
+    ["soon 12", undefined], ["garbage", undefined], ["7", 7000], [future, 15_000],
+    ["Tuesday, 01-Dec-26 10:00:00 GMT", 15_000], ["Tue Dec  1 10:00:00 2026", 15_000],
+  ] as const) {
+    const response = new Response("Vent", { status: 429, headers: { "retry-after": header } });
+    assert.equal((await errorFromResponse(response)).retryAfterMs, expected, header);
+  }
+  now.mock.mockImplementation(() => Date.UTC(2000, 0, 1));
+  assert.equal((await errorFromResponse(new Response("Vent", { status: 429, headers: { "retry-after": "soon 12" } }))).retryAfterMs, undefined);
+});
+
+test("oversized 503 and 429 HTML bodies are cancelled with the HTTP error metadata intact", async t => {
+  const { errorFromResponse } = await import("../src/providers/http.ts");
+  for (const status of [503, 429]) {
+    let cancelled = false;
+    const data = Buffer.from("<html>" + "x".repeat(70 * 1024) + "</html>");
+    const response = new Response(new ReadableStream({
+      pull(controller) { controller.enqueue(data); },
+      cancel() { cancelled = true; },
+    }), { status, headers: { "retry-after": "7", "content-type": "text/html" } });
+    const error = await errorFromResponse(response);
+    assert.equal(error.status, status);
+    assert.equal(error.retryable, true);
+    assert.equal(error.retryAfterMs, 7000);
+    assert.match(error.message, /^HTTP \d+: <html>x/);
+    assert.equal(cancelled, true);
+  }
+  const response = new Response(new ReadableStream({
+    start(controller) { controller.error(new Error("synthetic read failure")); },
+  }), { status: 503, statusText: "Service Unavailable", headers: { "retry-after": "4" } });
+  const error = await errorFromResponse(response);
+  assert.equal(error.message, "HTTP 503: Service Unavailable");
+  assert.equal(error.status, 503);
+  assert.equal(error.retryable, true);
+  assert.equal(error.retryAfterMs, 4000);
+
+  const llm = await startFakeLlm(t);
+  llm.reply((_req, res) => {
+    res.writeHead(503, { "retry-after": "7", "content-type": "text/html" });
+    res.end("<html>" + "x".repeat(70 * 1024) + "</html>");
+  });
+  await assert.rejects(collect(openai(llm)), (err: ProviderError) =>
+    err.status === 503 && err.retryable && err.retryAfterMs === 7000);
+});
+
+test("bounded model and SSE reads cancel an overflowing upstream", async t => {
+  const { getJson, postSse } = await import("../src/providers/http.ts");
   const signal = request().signal;
-  const day = "Tue, 01 Dec 2026 10:00:00 GMT";
-  t.mock.method(Date, "now", () => Date.parse(day) - 15_000);
-  assert.equal((await errorFromResponse(new Response("slow", { status: 429, headers: { "retry-after": day } }))).retryAfterMs, 15_000);
   const fetch = t.mock.method(globalThis, "fetch");
-  for (const kind of ["error", "models", "sse line", "sse event"]) {
+  for (const kind of ["models", "sse line", "sse event"]) {
     let cancelled = false;
     const data = Buffer.from("data: " + "x".repeat(65_536) + (kind === "sse event" ? "\n" : ""));
     const response = new Response(new ReadableStream({
       pull(controller) { controller.enqueue(data); },
       cancel() { cancelled = true; },
-    }), { status: kind === "error" ? 429 : 200 });
+    }));
     fetch.mock.mockImplementation(async () => response);
     await assert.rejects(async () => {
-      if (kind === "error") await errorFromResponse(response);
-      else if (kind === "models") await getJson("http://local.test", {}, signal);
+      if (kind === "models") await getJson("http://local.test", {}, signal);
       else for await (const _ of postSse("http://local.test", { body: {}, headers: {}, signal })) assert.fail("oversized event escaped");
-    }, err => err instanceof ProviderError && /limit/.test(err.message));
+    }, err => err instanceof ProviderError && /grensen/.test(err.message));
     assert.equal(cancelled, true, kind);
   }
+});
+
+test("the SSE decoder ignores a leading BOM split across network chunks", async t => {
+  const llm = await startFakeLlm(t);
+  llm.reply(sse("\uFEFF" + openaiChunk({ content: "Første delta" }, "stop") + OPENAI_DONE, 1));
+  assert.equal(textParts(await collect(openai(llm)), "text"), "Første delta");
+});
+
+test("short provider keys leave streamed text and thinking intact in both adapters", async t => {
+  const llm = await startFakeLlm(t);
+  for (const key of ["x", "none", "ollama"]) {
+    const text = `Words with ${key}, followed by ${key} again.`;
+    llm.reply(sse(openaiChunk({ reasoning_content: text }) + openaiChunk({ content: text }, "stop") + OPENAI_DONE));
+    llm.reply(sse(anthropicEvents([
+      ...(["thinking", "text"] as const).flatMap((type, index) => [
+        { type: "content_block_start", index, content_block: { type, [type]: text } },
+        { type: "content_block_stop", index },
+      ]),
+      { type: "message_stop" },
+    ])));
+    for (const provider of [createOpenAiProvider({ apiKey: key, baseUrl: llm.url }), createAnthropicProvider({ apiKey: key, baseUrl: llm.url })]) {
+      const parts = await collect(provider);
+      assert.equal(textParts(parts, "text"), text);
+      assert.equal(textParts(parts, "thinking"), text);
+    }
+  }
+});
+
+test("OpenAI-compatible output flushes text before reasoning and reasoning before tool calls", async t => {
+  const llm = await startFakeLlm(t);
+  llm.reply(sse(
+    openaiChunk({ content: "Answers" }) +
+    openaiChunk({ reasoning_content: "Notes" }) +
+    openaiChunk({ tool_calls: [{ index: 0, id: "call", function: { name: "read_file", arguments: "{}" } }] }) +
+    openaiChunk({ content: "End." }, "tool_calls") + OPENAI_DONE
+  ));
+  const parts = await collect(createOpenAiProvider({ apiKey: "synth-key-alpha-1234", baseUrl: llm.url }));
+  assert.deepEqual(parts.flatMap(part => part.type === "text" || part.type === "thinking" ? [[part.type, part.text]] : []), [
+    ["text", "Answer"], ["text", "s"], ["thinking", "Note"], ["thinking", "s"], ["text", "End."],
+  ]);
+  assert.equal(parts.at(-2)?.type, "tool_call");
 });
 
 test("escaped credentials in decoded tool input are rejected by both providers", async t => {

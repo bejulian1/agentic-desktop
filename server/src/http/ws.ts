@@ -23,6 +23,7 @@ const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v ===
 const integer = (v: unknown, min = 0) => typeof v === "number" && Number.isSafeInteger(v) && v >= min;
 const id = (v: unknown) => typeof v === "string" && v.length > 0 && v.length <= 256;
 const finite = (v: unknown) => typeof v === "number" && Number.isFinite(v);
+const terminalDimension = (v: unknown) => v == null || (typeof v === "number" && (!Number.isFinite(v) || integer(v, 1)));
 
 function browserInput(v: unknown): boolean {
   if (!object(v) || !integer(v.modifiers)) return false;
@@ -41,9 +42,9 @@ function validMessage(v: Record<string, unknown>): v is Record<string, unknown> 
     case "thread.unsubscribe": return id(v.threadId);
     case "project.watch": return id(v.projectId) && Array.isArray(v.directories) && v.directories.every(d => typeof d === "string");
     case "project.unwatch": return id(v.projectId);
-    case "terminal.open": return id(v.projectId) && (v.terminalId === undefined || id(v.terminalId)) && integer(v.cols, 1) && integer(v.rows, 1);
-    case "terminal.attach": return id(v.projectId) && id(v.terminalId) && integer(v.cols, 1) && integer(v.rows, 1);
-    case "terminal.resize": return id(v.terminalId) && integer(v.cols, 1) && integer(v.rows, 1);
+    case "terminal.open": return id(v.projectId) && (v.terminalId === undefined || id(v.terminalId)) && terminalDimension(v.cols) && terminalDimension(v.rows);
+    case "terminal.attach": return id(v.projectId) && id(v.terminalId) && terminalDimension(v.cols) && terminalDimension(v.rows);
+    case "terminal.resize": return id(v.terminalId) && terminalDimension(v.cols) && terminalDimension(v.rows);
     case "terminal.close": case "terminal.detach": return id(v.terminalId);
     case "terminal.input": return id(v.terminalId) && typeof v.data === "string";
     case "browser.open": return integer(v.width, 1) && integer(v.height, 1) && (v.native === undefined || typeof v.native === "boolean");

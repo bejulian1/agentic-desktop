@@ -1458,9 +1458,9 @@ export class Api {
       const previousCredential = current.credentialId ?? current.id;
       const credentialId = addressChanged ? `${current.id}:${crypto.randomUUID()}` : previousCredential;
       store.updateProvider(params.id, { name, baseUrl, apiKeyEnv, credentialId });
-      secrets.providerGeneration(store.provider(params.id)!);
       const cleanup = addressChanged ? secrets.set(previousCredential, null) : undefined;
       const save = apiKey !== undefined ? secrets.set(credentialId, apiKey || null) : undefined;
+      secrets.providerGeneration(store.provider(params.id)!);
       await Promise.all([cleanup, save]);
       this.settingsChanged();
       return this.providerConfigs().find((p) => p.id === params.id);

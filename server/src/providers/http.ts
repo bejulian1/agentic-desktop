@@ -25,41 +25,34 @@ export function redact(text: string, secret?: string): string {
 // Only a suffix that could still complete the key has to wait for the next delta.
 export class StreamingRedactor {
   private pending = "";
-  private published = 0;
   private readonly secret: string;
   private readonly mask: string;
 
   constructor(secret?: string) {
-    this.secret = secret ?? "";
+    this.secret = secret && secret.length >= 8 ? secret : "";
     this.mask = this.secret && "[skjult]".includes(this.secret) ? "…" : "[skjult]";
   }
 
   push(delta: string): string {
     if (!this.secret) return delta;
     const text = this.pending + delta;
-    let cursor = this.published;
-    let consumed = 0;
+    let cursor = 0;
     let output = "";
     for (let match = text.indexOf(this.secret); match !== -1; match = text.indexOf(this.secret, cursor)) {
       output += text.slice(cursor, match) + this.mask;
       cursor = match + this.secret.length;
-      consumed = cursor;
     }
-    // A block boundary may already have published part of the pending prefix. Keep
-    // matching that prefix without publishing it twice if the next block continues it.
-    const earliest = Math.max(consumed, text.length - this.secret.length + 1);
+    const earliest = Math.max(cursor, text.length - this.secret.length + 1);
     let hold = text.indexOf(this.secret[0], earliest);
     while (hold !== -1 && !this.secret.startsWith(text.slice(hold))) hold = text.indexOf(this.secret[0], hold + 1);
     const end = hold < 0 ? text.length : hold;
     this.pending = text.slice(end);
-    this.published = Math.max(0, cursor - end);
     return output + text.slice(cursor, end);
   }
 
-  flush(blockBoundary = false): string {
-    const text = this.pending.slice(this.published);
-    if (!blockBoundary) this.pending = "";
-    this.published = this.pending.length;
+  flush(): string {
+    const text = this.pending;
+    this.pending = "";
     return text;
   }
 }
@@ -75,7 +68,7 @@ class BoundedBytes {
 
   append(bytes: Uint8Array, limit: number, description: string): void {
     const next = this.size + bytes.length;
-    if (next > limit) throw new ProviderError(`${description} exceeds the ${limit} byte limit.`);
+    if (next > limit) throw new ProviderError(`${description} overskrider grensen på ${limit} byte.`);
     if (next > this.buffer.length) {
       const grown = Buffer.allocUnsafe(Math.min(limit, Math.max(next, 256, this.buffer.length * 2)));
       this.buffer.copy(grown, 0, 0, this.size);
@@ -85,14 +78,14 @@ class BoundedBytes {
     this.size = next;
   }
 
-  take(): string {
-    const text = this.buffer.toString("utf8", 0, this.size);
+  take(decoder?: TextDecoder): string {
+    const text = decoder ? decoder.decode(this.buffer.subarray(0, this.size)) : this.buffer.toString("utf8", 0, this.size);
     this.size = 0;
     return text;
   }
 }
 
-async function readBounded(res: Response, limit: number): Promise<string> {
+async function readBounded(res: Response, limit: number, truncate = false): Promise<string> {
   if (!res.body) return "";
   const reader = res.body.getReader();
   const body = new BoundedBytes();
@@ -100,7 +93,8 @@ async function readBounded(res: Response, limit: number): Promise<string> {
     for (;;) {
       const { value, done } = await reader.read();
       if (done) return body.take();
-      body.append(value, limit, "Provider response");
+      body.append(truncate ? value.subarray(0, limit - body.size) : value, limit, "Svaret fra leverandøren");
+      if (truncate && body.size === limit) return body.take();
     }
   } finally {
     await reader.cancel().catch(() => {});
@@ -153,7 +147,7 @@ export async function errorFromResponse(res: Response, secret?: string): Promise
     await res.body?.cancel().catch(() => {});
     return new ProviderError("Leverandøren videresender forespørselen. Skriv den endelige API-adressen.", { status: res.status });
   }
-  const body = await readBounded(res, 64 * 1024);
+  const body = await readBounded(res, 64 * 1024, true).catch(() => "");
   let message = body;
   try {
     const parsed = JSON.parse(body);
@@ -161,14 +155,45 @@ export async function errorFromResponse(res: Response, secret?: string): Promise
   } catch {
     // Not JSON, keep the raw text.
   }
-  const retryAfter = res.headers.get("retry-after")?.trim();
-  const delay = !retryAfter ? NaN : /^\d+(?:\.\d+)?$/.test(retryAfter) ? Number(retryAfter) * 1000 : Date.parse(retryAfter) - Date.now();
   const detail = redact(String(message || res.statusText), secret);
   return new ProviderError(`HTTP ${res.status}: ${detail.slice(0, 500)}`, {
     status: res.status,
     retryable: res.status === 408 || res.status === 429 || res.status >= 500,
-    retryAfterMs: Number.isFinite(delay) ? Math.max(0, delay) : undefined,
+    retryAfterMs: retryDelay(res.headers.get("retry-after")?.trim()),
   });
+}
+
+const SHORT_DAY = "(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)";
+const LONG_DAY = "(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)";
+const MONTH = "(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)";
+const TIME = "(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]";
+const IMF_FIXDATE = new RegExp(`^${SHORT_DAY}, [0-9]{2} ${MONTH} [0-9]{4} ${TIME} GMT$`);
+const RFC850_DATE = new RegExp(`^${LONG_DAY}, ([0-9]{2})-(${MONTH})-([0-9]{2}) (${TIME}) GMT$`);
+const ASCTIME_DATE = new RegExp(`^${SHORT_DAY} ${MONTH} (?:[0-9]{2}| [0-9]) ${TIME} [0-9]{4}$`);
+
+function retryDelay(value?: string): number | undefined {
+  if (!value) return undefined;
+  let delay: number;
+  if (/^[0-9]+(?:\.[0-9]+)?$/.test(value)) {
+    delay = Number(value) * 1000;
+  } else {
+    const now = Date.now();
+    const obsolete = RFC850_DATE.exec(value);
+    if (obsolete) {
+      const [, day, month, shortYear, time] = obsolete;
+      const cutoff = new Date(now);
+      cutoff.setUTCFullYear(cutoff.getUTCFullYear() + 50);
+      let year = Math.floor(cutoff.getUTCFullYear() / 100) * 100 + Number(shortYear);
+      if (Date.parse(`${day} ${month} ${year} ${time} GMT`) > +cutoff) year -= 100;
+      value = `${day} ${month} ${year} ${time} GMT`;
+    } else if (ASCTIME_DATE.test(value)) {
+      value += " GMT";
+    } else if (!IMF_FIXDATE.test(value)) {
+      return undefined;
+    }
+    delay = Date.parse(value) - now;
+  }
+  return Number.isFinite(delay) && delay > 0 ? delay : undefined;
 }
 
 // POST that yields server-sent events. Fails with a retryable error if the stream stalls.
@@ -197,6 +222,7 @@ export async function* postSse(url: string, options: PostOptions): AsyncGenerato
 
     reader = res.body.getReader();
     const lineBuffer = new BoundedBytes();
+    let firstLineDecoder: TextDecoder | undefined = new TextDecoder("utf-8");
     let eventBytes = 0;
     let skipLF = false;
     let data: string[] = [];
@@ -221,10 +247,11 @@ export async function* postSse(url: string, options: PostOptions): AsyncGenerato
           if (bytes[i] === 10) { start = i + 1; continue; }
         }
         if (!end && bytes[i] !== 10 && bytes[i] !== 13) continue;
-        if (i > start) lineBuffer.append(bytes.subarray(start, i), MAX_EVENT, "Provider SSE line");
+        if (i > start) lineBuffer.append(bytes.subarray(start, i), MAX_EVENT, "En linje i leverandørstrømmen");
         if (end && !chunk.done) break;
         const lineBytes = lineBuffer.size;
-        const line = lineBuffer.take();
+        const line = lineBuffer.take(firstLineDecoder);
+        firstLineDecoder = undefined;
         if (!line) {
           if (data.length) yield { event, data: data.join("\n") };
           data = [];
@@ -232,7 +259,7 @@ export async function* postSse(url: string, options: PostOptions): AsyncGenerato
           eventBytes = 0;
         } else if (!line.startsWith(":")) {
           eventBytes += lineBytes + 1;
-          if (eventBytes > MAX_EVENT) throw new ProviderError("Provider SSE event exceeds the size limit.");
+          if (eventBytes > MAX_EVENT) throw new ProviderError("En hendelse i leverandørstrømmen overskrider størrelsesgrensen.");
           const colon = line.indexOf(":");
           const field = colon === -1 ? line : line.slice(0, colon);
           const value = colon === -1 ? "" : line.slice(colon + 1).replace(/^ /, "");

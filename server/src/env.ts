@@ -2,6 +2,7 @@
 
 const SECRET_NAME =
   /^AD_|^npm_|API_?KEY|ACCESS_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|PRIVATE_?KEY|^OPENAI_|^ANTHROPIC_|^OPENROUTER_|^GROQ_|^AWS_|^GCP_|^AZURE_/i;
+const ESSENTIAL = /^(?:PATH|HOME|USER|SHELL|TERM|LANG|XDG_RUNTIME_DIR|XDG_CONFIG_HOME|XDG_DATA_HOME|DBUS_SESSION_BUS_ADDRESS)$/i;
 
 export interface EnvScrub {
   names: Iterable<string>; // apiKeyEnv names configured on providers
@@ -14,10 +15,16 @@ export function childEnv(scrub: EnvScrub, extra: Record<string, string> = {}): R
   const credentials = [...values].filter(value => value.length >= 8);
   const env: Record<string, string> = {};
   for (const [name, value] of Object.entries(process.env)) {
-    if (value === undefined || SECRET_NAME.test(name) || names.has(name) || values.has(value) || credentials.some(secret => value.includes(secret))) continue;
+    if (value === undefined || SECRET_NAME.test(name) || names.has(name) || values.has(value)) continue;
+    if (!ESSENTIAL.test(name) && credentials.some(secret => value.includes(secret))) continue;
     env[name] = value;
   }
   return { ...env, ...extra };
+}
+
+export function githubCliEnv(source = childEnv({ names: [], values: [] })): Record<string, string> {
+  const network = Object.entries(source).filter(([name]) => /^(?:(?:HTTPS?|NO|ALL)_PROXY|SSL_CERT_(?:FILE|DIR))$/i.test(name));
+  return { ...helperEnv(source), ...Object.fromEntries(network) };
 }
 
 // Noninteractive desktop helpers need paths, locale and the session bus.
