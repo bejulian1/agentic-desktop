@@ -5198,7 +5198,6 @@
   "Bredden på panelet": "Panelens bredd",
   "Bredden på sidefanen": "Sidofältets bredd",
   "Bytt modell": "Byt modell",
-  "Den siste meldingen sendes igjen. Endringer i filene fra den feilede kjøringen blir værende.": "Det senaste meddelandet skickas igen. Ändringar i filerna från den misslyckade körningen ligger kvar.",
   "Dra eller bruk piltastene. Dobbeltklikk eller Enter gir standardbredden.": "Dra eller använd piltangenterna. Dubbelklicka eller tryck Enter för standardbredd.",
   "Endre nøkkel": "Ändra nyckel",
   "Endre nøkkel for {name}": "Ändra nyckel för {name}",
@@ -5246,5 +5245,7 @@
   "for-eksempel-kjor-tester": "till-exempel-kor-tester",
   "https://eksempel.no/sok?q={q}": "https://exempel.se/sok?q={q}",
   "mcp verktøy fra mcp-servere av på grense godkjenning automatisk": "mcp verktyg från mcp-servrar av på gräns godkännande automatiskt",
-  "Åpne Modeller og leverandører": "Öppna Modeller och leverantörer"
+  "Åpne Modeller og leverandører": "Öppna Modeller och leverantörer",
+  "En hendelse i leverandørstrømmen overskrider størrelsesgrensen.": "En händelse i leverantörsströmmen överskrider storleksgränsen.",
+  "Den siste meldingen sendes igjen, og stegene etter den fjernes fra samtalen. Endringer i filene fra den feilede kjøringen blir værende.": "Det senaste meddelandet skickas igen, och stegen efter det tas bort från konversationen. Filändringar från den misslyckade körningen finns kvar."
 }

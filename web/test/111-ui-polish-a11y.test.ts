@@ -83,13 +83,59 @@ flow("modell uten nøkkel er merket i menyen, og feilen tilbyr veien til nøkkel
   await option.click();
 
   await send(page, "hei");
-  const error = page.getByRole("group", { name: "Kjøringen feilet", exact: true });
+  const error = page.getByRole("group", { name: "Kjøringen feilet", exact: true }).last();
   await error.getByText("Mangler API-nøkkel for Anthropic", { exact: true }).waitFor();
   await waitFor(async () => /^Kjøringen feilet: Mangler API-nøkkel for Anthropic/.test(await page.getByTestId("run-error-announcement").textContent() ?? ""), "feilen leses opp én gang");
-  await error.getByRole("button", { name: "Bytt modell", exact: true }).waitFor();
-  await error.getByRole("button", { name: "Åpne Modeller og leverandører", exact: true }).click();
+
+  // A repeated identical failure must still trigger a fresh DOM mutation for screen readers.
+  await page.evaluate(() => {
+    const region = document.querySelector('[data-testid="run-error-announcement"]')!;
+    (window as any).__errorAnnouncements = [];
+    const obs = new MutationObserver(() => {
+      const text = region.textContent?.trim();
+      if (text) (window as any).__errorAnnouncements.push(text);
+    });
+    obs.observe(region, { childList: true, characterData: true, subtree: true });
+  });
+  await error.getByRole("button", { name: "Prøv igjen", exact: true }).click();
+  await waitFor(async () => (await page.evaluate(() => (window as any).__errorAnnouncements.length)) >= 1, "gjentatt lik feil annonseres på nytt");
+
+  // Switching models from the error card keeps "Prøv igjen" available and lets the user recover.
+  await error.getByRole("button", { name: "Bytt modell", exact: true }).click();
+  await page.getByRole("combobox", { name: "Søk etter modeller" }).fill("Demo");
+  await page.getByRole("option", { name: /^Demo-modell/ }).click();
+  const retryAfterSwitch = error.getByRole("button", { name: "Prøv igjen", exact: true });
+  await retryAfterSwitch.waitFor();
+  await retryAfterSwitch.click();
+  await waitFor(async () => (await page.locator('[data-row="text"]').count()) >= 1, "bytt-modell-og-prøv-igjen gir svar");
+
+  // Switching back to the keyless model and failing again lets us jump straight to provider settings.
+  await page.getByTestId("model-button").click();
+  await page.getByRole("combobox", { name: "Søk etter modeller" }).fill("Claude");
+  await page.getByRole("option", { name: /^Claude uten nøkkel/ }).click();
+  await send(page, "hei igjen");
+  const latestError = page.getByRole("group", { name: "Kjøringen feilet", exact: true }).last();
+  await latestError.getByText("Mangler API-nøkkel for Anthropic", { exact: true }).waitFor();
+  await latestError.getByRole("button", { name: "Åpne Modeller og leverandører", exact: true }).click();
   await page.locator(`#provider-card-${provider.id}`).waitFor();
   await waitFor(() => focusedIn(page, `#provider-card-${provider.id}`), "leverandøren får fokus");
+});
+
+flow("standard tillatelsesmodus skifter ikke til full tilgang med ett piltasttrykk", async (h) => {
+  const { page } = h;
+  await page.keyboard.press("Control+Comma");
+  await page.locator(".settings-nav").getByRole("button", { name: "Tillatelser", exact: true }).click();
+  const group = page.getByRole("radiogroup", { name: "Standard tillatelsesmodus", exact: true });
+  const ask = group.getByRole("radio", { name: /^Spør/ });
+  const accept = group.getByRole("radio", { name: /^Godta redigeringer/ });
+  const full = group.getByRole("radio", { name: /^Full tilgang/ });
+  await ask.focus();
+  await page.keyboard.press("ArrowUp");
+  assert.equal(await full.getAttribute("aria-checked"), "false", "ArrowUp fra Spør pakker ikke rundt til Full tilgang");
+  await page.keyboard.press("ArrowDown");
+  assert.ok(await accept.evaluate((el) => el === document.activeElement), "piltast flytter fokus");
+  assert.equal(await accept.getAttribute("aria-checked"), "false", "piltast lagrer ikke før Enter/Space");
+  assert.equal((await h.api("GET", "/api/bootstrap")).settings.defaultPermissionMode, "ask");
 });
 
 flow("toppfeltets knapper overlapper ikke i bred, smal og mobil bredde", async (h) => {
@@ -117,7 +163,7 @@ flow("toppfeltets knapper overlapper ikke i bred, smal og mobil bredde", async (
       await threadItem(page, thread.id).getByText(thread.title, { exact: true }).click();
       await pane(page, thread.id).waitFor();
     }
-    for (const width of [1440, 760, 480]) {
+    for (const width of [1440, 900, 861, 760, 480, 390]) {
       await page.setViewportSize({ width, height: 860 });
       await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
       assert.deepEqual(await overlaps(), { found: [], outside: [], scroll: false }, `${opened ? "tråd" : "start"} ${width}px`);

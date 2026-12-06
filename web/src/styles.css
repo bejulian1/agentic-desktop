@@ -539,7 +539,7 @@ kbd.recording { color: var(--accent-text); border-color: var(--accent); }
 
 .sidebar-resize { position: absolute; top: 0; bottom: 0; right: -3px; width: 6px; z-index: 3; cursor: col-resize; touch-action: none; }
 .sidebar-resize:hover, .panel-resize:hover { background: color-mix(in srgb, var(--accent) 30%, transparent); }
-.sidebar-resize:focus-visible, .panel-resize:focus-visible { outline: none; background: color-mix(in srgb, var(--focus-ring) 60%, transparent); }
+.sidebar-resize:focus-visible, .panel-resize:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; background: color-mix(in srgb, var(--focus-ring) 60%, transparent); }
 
 /* Popovers and menus. These float, so they may have a shadow. */
 

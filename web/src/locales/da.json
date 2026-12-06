@@ -5198,7 +5198,6 @@
   "Bredden på panelet": "Panelets bredde",
   "Bredden på sidefanen": "Sidepanelets bredde",
   "Bytt modell": "Skift model",
-  "Den siste meldingen sendes igjen. Endringer i filene fra den feilede kjøringen blir værende.": "Den seneste besked sendes igen. Ændringer i filerne fra den mislykkede kørsel bliver liggende.",
   "Dra eller bruk piltastene. Dobbeltklikk eller Enter gir standardbredden.": "Træk, eller brug piletasterne. Dobbeltklik eller Enter giver standardbredden.",
   "Endre nøkkel": "Skift nøgle",
   "Endre nøkkel for {name}": "Skift nøgle for {name}",
@@ -5246,5 +5245,7 @@
   "for-eksempel-kjor-tester": "for-eksempel-kor-tests",
   "https://eksempel.no/sok?q={q}": "https://eksempel.dk/sog?q={q}",
   "mcp verktøy fra mcp-servere av på grense godkjenning automatisk": "mcp værktøjer fra mcp-servere fra til grænse godkendelse automatisk",
-  "Åpne Modeller og leverandører": "Åbn Modeller og udbydere"
+  "Åpne Modeller og leverandører": "Åbn Modeller og udbydere",
+  "En hendelse i leverandørstrømmen overskrider størrelsesgrensen.": "En hændelse i udbyderstrømmen overskrider størrelsesgrænsen.",
+  "Den siste meldingen sendes igjen, og stegene etter den fjernes fra samtalen. Endringer i filene fra den feilede kjøringen blir værende.": "Den seneste besked sendes igen, og trinnene efter den fjernes fra samtalen. Filændringer fra den mislykkede kørsel bliver stående."
 }

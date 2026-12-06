@@ -5198,7 +5198,6 @@
   "Bredden på panelet": "Largeur du panneau",
   "Bredden på sidefanen": "Largeur de la barre latérale",
   "Bytt modell": "Changer de modèle",
-  "Den siste meldingen sendes igjen. Endringer i filene fra den feilede kjøringen blir værende.": "Le dernier message est renvoyé. Les modifications de fichiers faites par l’exécution échouée sont conservées.",
   "Dra eller bruk piltastene. Dobbeltklikk eller Enter gir standardbredden.": "Faites glisser ou utilisez les flèches. Un double-clic ou Entrée rétablit la largeur par défaut.",
   "Endre nøkkel": "Modifier la clé",
   "Endre nøkkel for {name}": "Modifier la clé pour {name}",
@@ -5246,5 +5245,7 @@
   "for-eksempel-kjor-tester": "par-exemple-lancer-tests",
   "https://eksempel.no/sok?q={q}": "https://exemple.fr/recherche?q={q}",
   "mcp verktøy fra mcp-servere av på grense godkjenning automatisk": "mcp outils des serveurs mcp désactivé activé limite approbation automatique",
-  "Åpne Modeller og leverandører": "Ouvrir Modèles et fournisseurs"
+  "Åpne Modeller og leverandører": "Ouvrir Modèles et fournisseurs",
+  "En hendelse i leverandørstrømmen overskrider størrelsesgrensen.": "Un événement du flux du fournisseur dépasse la taille maximale.",
+  "Den siste meldingen sendes igjen, og stegene etter den fjernes fra samtalen. Endringer i filene fra den feilede kjøringen blir værende.": "Le dernier message sera renvoyé et les étapes suivantes seront retirées de la conversation. Les modifications de fichiers issues de l’exécution échouée resteront en place."
 }

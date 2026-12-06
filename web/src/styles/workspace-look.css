@@ -37,11 +37,20 @@
 .topbar-right-minimal .icon-button[aria-pressed="true"], .topbar-right-minimal .icon-button[aria-expanded="true"] { background: var(--active); color: var(--text); }
 .topbar-wide-tools { display: contents; }
 
+@media (min-width: 861px) and (max-width: 1020px) {
+  .app.sidebar-open > .topbar .topbar-mid { overflow: hidden; }
+  .app.sidebar-open > .topbar .topbar-mode .mode-label { display: none; }
+  .app.sidebar-open > .topbar .topbar-thread-crumb { display: none; }
+  .app.sidebar-open > .topbar .topbar-mid > .topbar-thread-crumb + .topbar-title { margin-left: 0; }
+  .app.sidebar-open > .topbar .topbar-title { flex: 1 1 0; min-width: 0; overflow: hidden; }
+  .app.sidebar-open > .topbar .topbar-title-button { padding: 0 4px; }
+}
+
 @media (max-width: 860px) {
   .app > .topbar, .app:not(.sidebar-open) > .topbar[data-layout="minimal"] {
     grid-template-columns: max-content minmax(0, 1fr) max-content;
   }
-  .topbar-mid { justify-content: flex-start; align-items: center; }
+  .topbar-mid { justify-content: flex-start; align-items: center; overflow: hidden; }
   .app > .topbar .topbar-mode { display: flex; }
   .topbar-wide-tools, .topbar-nav > .thread-history, .topbar-mid > .topbar-origin { display: none; }
   .topbar-mid > .topbar-crumb { display: flex; }
@@ -63,6 +72,12 @@
   /* The title pulls in by the gap; with the smaller gap it must pull in less, or it covers the slash. */
   .topbar-mid > .topbar-thread-crumb + .topbar-title { margin-left: calc(var(--space-1) * -1 + 2px); }
   .topbar-thread-crumb :is(.project-glyph, .chat-project-glyph, .icon) { display: none; }
+}
+
+@media (max-width: 440px) {
+  /* At phone widths the mode switch and action buttons fill the top bar; hide the redundant crumb
+     and title instead of letting them spill over the right-side controls. */
+  .topbar-mid > .topbar-thread-crumb, .topbar-mid > .topbar-title { display: none; }
 }
 
 /* 4. Kode rows: two lines. Title and age on top, where it runs and the model's mark below, with the

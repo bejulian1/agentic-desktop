@@ -340,17 +340,32 @@ export function Conversation(props: { model: ThreadModel; onThread: (id: string)
     }
     await rewind(key, { latestOnly: true });
   };
-  // The last row, when it is a failed run: its card can send the last message again, and a new
-  // one is announced once here instead of by every error card that scrolls into view.
+  // The last meaningful row, when it is a failed run: trailing model-change rows (from switching
+  // model on the card or during a run) stay transparent so "Prøv igjen" stays available.
   const lastError = createMemo(() => {
-    const last = props.model.chunks().at(-1)?.rows().at(-1);
-    return last?.kind === "notice" && last.status === "error" ? last : null;
+    const chunks = props.model.chunks();
+    for (let c = chunks.length - 1; c >= 0; c--) {
+      const rows = chunks[c].rows();
+      for (let r = rows.length - 1; r >= 0; r--) {
+        const row = rows[r];
+        if (row.kind === "model-change") continue;
+        return row.kind === "notice" && row.status === "error" ? row : null;
+      }
+    }
+    return null;
   });
   const [announcement, setAnnouncement] = createSignal("");
+  createEffect(() => {
+    if (running()) setAnnouncement("");
+  });
   createEffect(on(() => lastError()?.key, (key) => {
     const row = lastError();
     if (!key || !row || row.kind !== "notice") return;
-    setAnnouncement(t("Kjøringen feilet: {error}", { error: lookupMessage(row.error ?? row.failure?.message) || t("Ukjent feil") }));
+    const message = t("Kjøringen feilet: {error}", { error: lookupMessage(row.error ?? row.failure?.message) || t("Ukjent feil") });
+    // Clear first so a repeated identical failure still mutates the live region for screen readers.
+    setAnnouncement("");
+    const frame = requestAnimationFrame(() => setAnnouncement(message));
+    onCleanup(() => cancelAnimationFrame(frame));
   }, { defer: true }));
   const recovery: RunRecoveryValue = {
     latest: (key) => lastError()?.key === key,
@@ -361,7 +376,7 @@ export function Conversation(props: { model: ThreadModel; onThread: (id: string)
       }
       const last = users().at(-1);
       if (!last) return;
-      if (!chat && !await confirmDialog({ title: t("Prøve kjøringen på nytt?"), text: t("Den siste meldingen sendes igjen. Endringer i filene fra den feilede kjøringen blir værende."), confirm: t("Prøv igjen") })) return;
+      if (!chat && !await confirmDialog({ title: t("Prøve kjøringen på nytt?"), text: t("Den siste meldingen sendes igjen, og stegene etter den fjernes fra samtalen. Endringer i filene fra den feilede kjøringen blir værende."), confirm: t("Prøv igjen") })) return;
       if (!root.isConnected || users().at(-1) !== last || rewinding) return;
       await rewind(last.key).catch(report);
     },

@@ -5198,7 +5198,6 @@
   "Bredden på panelet": "Largura do painel",
   "Bredden på sidefanen": "Largura da barra lateral",
   "Bytt modell": "Trocar de modelo",
-  "Den siste meldingen sendes igjen. Endringer i filene fra den feilede kjøringen blir værende.": "A última mensagem é enviada novamente. As alterações nos arquivos feitas pela execução com falha são mantidas.",
   "Dra eller bruk piltastene. Dobbeltklikk eller Enter gir standardbredden.": "Arraste ou use as setas. Clique duplo ou Enter restaura a largura padrão.",
   "Endre nøkkel": "Alterar chave",
   "Endre nøkkel for {name}": "Alterar a chave de {name}",
@@ -5246,5 +5245,7 @@
   "for-eksempel-kjor-tester": "por-exemplo-executar-testes",
   "https://eksempel.no/sok?q={q}": "https://exemplo.com.br/busca?q={q}",
   "mcp verktøy fra mcp-servere av på grense godkjenning automatisk": "mcp ferramentas de servidores mcp desligado ligado limite aprovação automática",
-  "Åpne Modeller og leverandører": "Abrir Modelos e provedores"
+  "Åpne Modeller og leverandører": "Abrir Modelos e provedores",
+  "En hendelse i leverandørstrømmen overskrider størrelsesgrensen.": "Um evento no fluxo do provedor excede o limite de tamanho.",
+  "Den siste meldingen sendes igjen, og stegene etter den fjernes fra samtalen. Endringer i filene fra den feilede kjøringen blir værende.": "A última mensagem será enviada novamente e as etapas posteriores serão removidas da conversa. As alterações de arquivos da execução que falhou permanecerão."
 }

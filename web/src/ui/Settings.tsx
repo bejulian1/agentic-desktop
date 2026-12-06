@@ -94,7 +94,7 @@ function Permissions() {
       {/* Rows with an icon and a check, like the permission menu in the message field. */}
       <Group title={permissionTitle()}>
         <div class="setting setting-block"><div class="setting-text"><span class="muted">{permissionScope()}</span></div></div>
-        <div class="choice-list" role="radiogroup" aria-label={t("Standard tillatelsesmodus")} onKeyDown={(e) => radioKeys(e)}>
+        <div class="choice-list" role="radiogroup" aria-label={t("Standard tillatelsesmodus")} onKeyDown={(e) => radioKeys(e, { wrap: false, select: false })}>
           <For each={PERMISSIONS()}>
             {(mode, index) => (
               <button

@@ -15,6 +15,7 @@ import { mathSwitch, mayHoldMath } from "../markdown/options";
 import { githubReference, userGitHubLink } from "../state/github";
 import { app, modelFor, report, toast } from "../state/app";
 import { openProviderSettings } from "../state/provider-focus";
+import { loadProviderPresets, providerNeedsKey } from "../state/provider-keys";
 import { formatElapsed, useClock } from "../state/clock";
 import { peekPanelActions } from "../state/panel";
 import { revertTurn } from "../state/project-actions";
@@ -1007,8 +1008,8 @@ export const RunRecovery = createContext<RunRecoveryValue>();
 // The kind of failure decides which way out the card shows first.
 export function runErrorKind(text: string | undefined): "key" | "setup" | "transient" | "other" {
   if (!text) return "other";
-  if (/API-nøkkel|api[ _-]?key|\b40[13]\b|unauthori[sz]ed|forbidden|authenticat|permission denied|invalid[ _-]?(x-)?api/i.test(text)) return "key";
-  if (/baseUrl|API-adresse|Fant ikke modellen|model[_ ]not[_ ]found|\b404\b|does not exist/i.test(text)) return "setup";
+  if (/API-nøkkel|api[ _-]?key|\b40[13]\b|unauthori[sz]ed|authenticat|invalid[ _-]?(x-)?api/i.test(text)) return "key";
+  if (/baseUrl|API-adresse|Fant ikke modellen|model[_ ]not[_ ]found|unknown model/i.test(text)) return "setup";
   if (/Fikk ikke kontakt|Strømmen ble brutt|\b(429|5\d\d)\b|timeout|timed out|overloaded|ECONN|rate.?limit/i.test(text)) return "transient";
   return "other";
 }
@@ -1017,18 +1018,18 @@ function NoticeView(props: { row: NoticeRow }) {
   const { row } = props;
   const recovery = useContext(RunRecovery);
   const thread = useContext(RowThread);
+  if (row.status === "error") loadProviderPresets();
   const kind = runErrorKind(row.error ?? row.failure?.message);
+  const isLatest = () => !!recovery?.latest(row.key);
   const provider = () => {
     const model = modelFor(thread()?.modelId);
     return model ? app.providers.find((candidate) => candidate.id === model.providerId) : undefined;
   };
-  // Direct API: a provider that needs a key and has none is the likeliest cause, so say so plainly.
-  const missingKey = () => {
-    const current = provider();
-    return !!current && current.kind !== "mock" && !current.localKind && !current.hasKey && !current.apiKeyEnv;
-  };
-  const showProviders = () => !!provider() && provider()!.kind !== "mock" && (kind === "key" || kind === "setup" || missingKey());
-  const canRetry = () => !!recovery?.latest(row.key) && !thread()?.running;
+  // Direct API: only show provider-specific recovery hints on the latest failed run so old cards
+  // never adopt hints from a model chosen later.
+  const missingKey = () => isLatest() && providerNeedsKey(provider());
+  const showProviders = () => isLatest() && !!provider() && provider()!.kind !== "mock" && (kind === "key" || kind === "setup" || missingKey());
+  const canRetry = () => isLatest() && !thread()?.running;
   let card!: HTMLDivElement;
   const switchModel = () => {
     const button = card.closest(".pane-inner")?.querySelector<HTMLButtonElement>('[data-testid="model-button"]');

@@ -5198,7 +5198,6 @@
   "Bredden på panelet": "Panel width",
   "Bredden på sidefanen": "Sidebar width",
   "Bytt modell": "Switch model",
-  "Den siste meldingen sendes igjen. Endringer i filene fra den feilede kjøringen blir værende.": "The last message is sent again. Changes to files from the failed run stay in place.",
   "Dra eller bruk piltastene. Dobbeltklikk eller Enter gir standardbredden.": "Drag or use the arrow keys. Double-click or Enter restores the default width.",
   "Endre nøkkel": "Change key",
   "Endre nøkkel for {name}": "Change key for {name}",
@@ -5246,5 +5245,7 @@
   "for-eksempel-kjor-tester": "for-example-run-tests",
   "https://eksempel.no/sok?q={q}": "https://example.com/search?q={q}",
   "mcp verktøy fra mcp-servere av på grense godkjenning automatisk": "mcp tools from mcp servers off on limit approval automatic",
-  "Åpne Modeller og leverandører": "Open Models and providers"
+  "Åpne Modeller og leverandører": "Open Models and providers",
+  "En hendelse i leverandørstrømmen overskrider størrelsesgrensen.": "An event in the provider stream exceeds the size limit.",
+  "Den siste meldingen sendes igjen, og stegene etter den fjernes fra samtalen. Endringer i filene fra den feilede kjøringen blir værende.": "The last message will be sent again, and the steps after it will be removed from the conversation. File changes from the failed run will remain."
 }

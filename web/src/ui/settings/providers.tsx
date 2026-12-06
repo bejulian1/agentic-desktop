@@ -97,7 +97,7 @@ function ModelForm(props: { model?: ModelConfig; providerId: string; onDone: () 
   const [checked, setChecked] = createSignal(false);
   const contextProblem = () => {
     const value = parseNumber(contextWindow());
-    return value === null || !Number.isInteger(value) || value < 1 ? t("Skriv kontekstvinduet som et helt tall, for eksempel 200000.") : "";
+    return value === null || !Number.isInteger(value) || value < 1000 ? t("Skriv kontekstvinduet som et helt tall, for eksempel 200000.") : "";
   };
   const priceProblem = (text: string) => text.trim() === "" || parseNumber(text) !== null ? "" : t("Skriv prisen som et tall, for eksempel 3 eller 0,25.");
   const ids = { context: createUniqueId(), input: createUniqueId(), output: createUniqueId() };
@@ -179,10 +179,12 @@ const deleteModel = async (model: ModelConfig) => {
   await del(`/api/models/${model.id}`).catch(report);
 };
 
-// Numbers typed by hand: a comma works as a decimal mark, and anything else is said, not sent as NaN.
+// Numbers typed by hand: a comma works as a decimal mark; reject hex/scientific notation and NaN.
 const parseNumber = (text: string): number | null => {
-  const value = Number(text.trim().replace(",", "."));
-  return text.trim() !== "" && Number.isFinite(value) && value >= 0 ? value : null;
+  const clean = text.trim().replace(",", ".");
+  if (!/^\d+(?:\.\d+)?$/.test(clean)) return null;
+  const value = Number(clean);
+  return Number.isFinite(value) && value >= 0 ? value : null;
 };
 
 // The key for a saved provider, entered again where the problem shows (a fetch that answered 401,
@@ -360,11 +362,15 @@ function ModelFetcher(props: { provider: ProviderConfig; onDone: () => void; onM
       report(err);
     } finally { setSaving(false); }
   };
+  let fetcherBox!: HTMLDivElement;
+  const restoreFetchFocus = (selector: string) => requestAnimationFrame(() => {
+    fetcherBox?.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
+  });
   return (
-    <div class="fetcher" role="group" aria-label={t("Modeller fra leverandøren")}>
-      <Show when={!busy()} fallback={<p class="muted" role="status">{t("Henter modeller fra {name}…", { name: props.provider.name })}</p>}>
+    <div class="fetcher" ref={fetcherBox} role="group" aria-label={t("Modeller fra leverandøren")}>
+      <Show when={!busy()} fallback={<p class="muted" role="status" tabindex={-1}>{t("Henter modeller fra {name}…", { name: props.provider.name })}</p>}>
         <Show when={!error()} fallback={
-          <Show when={!fixingKey()} fallback={<KeyFix provider={current()} onCancel={() => setFixingKey(false)} onSaved={() => { setFixingKey(false); void load(); }} />}>
+          <Show when={!fixingKey()} fallback={<KeyFix provider={current()} onCancel={() => { setFixingKey(false); restoreFetchFocus('[data-testid="fetch-edit-key"], .fetch-error-actions button'); }} onSaved={() => { setFixingKey(false); restoreFetchFocus('[role="status"]'); void load(); }} />}>
             <div class="fetch-error">
               <p class="test-result bad" role="alert">{lookupMessage(error())}</p>
               <div class="fetch-error-actions">
@@ -931,18 +937,23 @@ export function Providers(props: { active?: boolean; welcome?: boolean } = {}) {
         // The key can be added or replaced right here, without leaving the welcome page.
         const [fixing, setFixing] = createSignal(false);
         const current = () => app.providers.find((p) => p.id === provider.id) ?? provider;
+        let keyButton: HTMLButtonElement | undefined;
+        const closeKeyFix = () => {
+          setFixing(false);
+          requestAnimationFrame(() => keyButton?.focus({ preventScroll: true }));
+        };
         return <div class="welcome-saved-provider" id={`provider-card-${provider.id}`} tabindex={-1}>
           <Row label={provider.name}>
             <Show when={presetFor(current())?.keyRequired && !current().hasKey} fallback={ready(app.models.some((model) => model.providerId === provider.id))}>
               <span class="muted">{t("Ingen nøkkel satt")}</span>
             </Show>
             <Show when={!current().localKind}>
-              <button type="button" class="btn btn-small btn-quiet" aria-expanded={fixing()} aria-label={current().hasKey ? t("Endre nøkkel for {name}", { name: provider.name }) : t("Legg til nøkkel for {name}", { name: provider.name })} onClick={() => setFixing(!fixing())}>
+              <button type="button" ref={keyButton} class="btn btn-small btn-quiet" aria-expanded={fixing()} aria-label={current().hasKey ? t("Endre nøkkel for {name}", { name: provider.name }) : t("Legg til nøkkel for {name}", { name: provider.name })} onClick={() => setFixing(!fixing())}>
                 {current().hasKey ? t("Endre nøkkel") : t("Legg til nøkkel")}
               </button>
             </Show>
           </Row>
-          <Show when={fixing()}><div class="welcome-key-fix"><KeyFix provider={current()} onCancel={() => setFixing(false)} onSaved={() => setFixing(false)} /></div></Show>
+          <Show when={fixing()}><div class="welcome-key-fix"><KeyFix provider={current()} onCancel={closeKeyFix} onSaved={closeKeyFix} /></div></Show>
         </div>;
       }}</For>
       <DetectLocalRow detection={detection} />

@@ -5198,7 +5198,6 @@
   "Bredden på panelet": "パネルの幅",
   "Bredden på sidefanen": "サイドバーの幅",
   "Bytt modell": "モデルを切り替え",
-  "Den siste meldingen sendes igjen. Endringer i filene fra den feilede kjøringen blir værende.": "最後のメッセージをもう一度送信します。失敗した実行によるファイルの変更はそのまま残ります。",
   "Dra eller bruk piltastene. Dobbeltklikk eller Enter gir standardbredden.": "ドラッグするか矢印キーを使います。ダブルクリックまたは Enter で既定の幅に戻ります。",
   "Endre nøkkel": "キーを変更",
   "Endre nøkkel for {name}": "{name} のキーを変更",
@@ -5246,5 +5245,7 @@
   "for-eksempel-kjor-tester": "example-run-tests",
   "https://eksempel.no/sok?q={q}": "https://example.jp/search?q={q}",
   "mcp verktøy fra mcp-servere av på grense godkjenning automatisk": "mcp ツール mcp サーバー オフ オン 上限 承認 自動",
-  "Åpne Modeller og leverandører": "モデルとプロバイダーを開く"
+  "Åpne Modeller og leverandører": "モデルとプロバイダーを開く",
+  "En hendelse i leverandørstrømmen overskrider størrelsesgrensen.": "プロバイダーストリームのイベントがサイズ上限を超えています。",
+  "Den siste meldingen sendes igjen, og stegene etter den fjernes fra samtalen. Endringer i filene fra den feilede kjøringen blir værende.": "最後のメッセージを再送信し、それ以降のステップを会話から削除します。失敗した実行によるファイル変更はそのまま残ります。"
 }

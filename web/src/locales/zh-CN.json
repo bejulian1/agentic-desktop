@@ -5198,7 +5198,6 @@
   "Bredden på panelet": "面板宽度",
   "Bredden på sidefanen": "侧栏宽度",
   "Bytt modell": "切换模型",
-  "Den siste meldingen sendes igjen. Endringer i filene fra den feilede kjøringen blir værende.": "将再次发送最后一条消息。失败运行对文件所做的更改会保留。",
   "Dra eller bruk piltastene. Dobbeltklikk eller Enter gir standardbredden.": "拖动或使用方向键。双击或按 Enter 恢复默认宽度。",
   "Endre nøkkel": "更改密钥",
   "Endre nøkkel for {name}": "更改 {name} 的密钥",
@@ -5246,5 +5245,7 @@
   "for-eksempel-kjor-tester": "example-run-tests",
   "https://eksempel.no/sok?q={q}": "https://example.cn/search?q={q}",
   "mcp verktøy fra mcp-servere av på grense godkjenning automatisk": "mcp 工具 mcp 服务器 关闭 开启 上限 审批 自动",
-  "Åpne Modeller og leverandører": "打开模型和提供商"
+  "Åpne Modeller og leverandører": "打开模型和提供商",
+  "En hendelse i leverandørstrømmen overskrider størrelsesgrensen.": "提供商流中的某个事件超出了大小限制。",
+  "Den siste meldingen sendes igjen, og stegene etter den fjernes fra samtalen. Endringer i filene fra den feilede kjøringen blir værende.": "最后一条消息将重新发送，其后的步骤将从对话中移除。失败运行产生的文件更改将保留。"
 }

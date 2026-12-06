@@ -21,8 +21,8 @@
   display: inline-grid; place-items: center; width: 17px; height: 17px; border-radius: 4px;
   background: var(--surface-2); color: var(--text-2); font: 12px/1 var(--font-mono);
 }
-/* @ without a project: still there to explain itself, but quieter. */
-.composer-trigger[data-unavailable] { color: var(--text-4); }
+/* @ without a project: still there to explain itself, while keeping AA contrast on the label. */
+.composer-trigger[data-unavailable] { color: var(--text-3); }
 .composer-trigger[data-unavailable] .trigger-symbol { background: transparent; color: var(--text-3); box-shadow: inset 0 0 0 1px var(--border); }
 /* Narrow panes (Kode Studio's agent column, several panes): the triggers keep only their symbol.
    The word stays for screen readers, so each button keeps its name. */

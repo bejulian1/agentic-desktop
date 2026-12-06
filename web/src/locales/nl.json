@@ -5198,7 +5198,6 @@
   "Bredden på panelet": "Breedte van het paneel",
   "Bredden på sidefanen": "Breedte van de zijbalk",
   "Bytt modell": "Ander model kiezen",
-  "Den siste meldingen sendes igjen. Endringer i filene fra den feilede kjøringen blir værende.": "Het laatste bericht wordt opnieuw verzonden. Wijzigingen in bestanden van de mislukte uitvoering blijven staan.",
   "Dra eller bruk piltastene. Dobbeltklikk eller Enter gir standardbredden.": "Sleep of gebruik de pijltoetsen. Dubbelklik of Enter herstelt de standaardbreedte.",
   "Endre nøkkel": "Sleutel wijzigen",
   "Endre nøkkel for {name}": "Sleutel voor {name} wijzigen",
@@ -5246,5 +5245,7 @@
   "for-eksempel-kjor-tester": "bijvoorbeeld-tests-draaien",
   "https://eksempel.no/sok?q={q}": "https://voorbeeld.nl/zoeken?q={q}",
   "mcp verktøy fra mcp-servere av på grense godkjenning automatisk": "mcp tools van mcp-servers uit aan limiet goedkeuring automatisch",
-  "Åpne Modeller og leverandører": "Modellen en providers openen"
+  "Åpne Modeller og leverandører": "Modellen en providers openen",
+  "En hendelse i leverandørstrømmen overskrider størrelsesgrensen.": "Een gebeurtenis in de providerstream overschrijdt de groottelimiet.",
+  "Den siste meldingen sendes igjen, og stegene etter den fjernes fra samtalen. Endringer i filene fra den feilede kjøringen blir værende.": "Het laatste bericht wordt opnieuw verzonden en de stappen daarna worden uit het gesprek verwijderd. Bestandswijzigingen van de mislukte uitvoering blijven behouden."
 }
