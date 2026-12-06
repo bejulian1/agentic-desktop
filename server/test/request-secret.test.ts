@@ -182,10 +182,10 @@ test("server shutdown removes delivered files and closes a later pending request
   const events = (await h.events(thread.id)).map(({ event }) => event);
   const file = JSON.parse(ofType(events, "tool.finished")[0].result!).file;
   assert.equal(readFileSync(file, "utf8"), value);
+  const cleared = ws.waitFor((message) => message.type === "secret.requests" && message.requests.length === 0);
   await h.app.close();
   assert.equal(existsSync(path.dirname(file)), false);
-  const updates = ws.received.filter((message) => message.type === "secret.requests");
-  assert.deepEqual(updates.at(-1)?.requests, []);
+  await cleared;
 });
 
 test("a failed run redacts its error and removes the temporary files", async (t) => {

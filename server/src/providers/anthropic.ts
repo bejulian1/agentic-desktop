@@ -102,6 +102,12 @@ export function createAnthropicProvider(options: AnthropicOptions): Provider {
     const content = new StreamingRedactor(options.apiKey);
     const thinking = new StreamingRedactor(options.apiKey);
     let signature = "";
+    function* flushThinking(): Generator<StreamPart> {
+      const thought = thinking.flush();
+      if (thought) yield { type: "thinking", text: thought };
+      if (signature && !reflectsKey(signature, options.apiKey)) yield { type: "thinking_signature", signature };
+      signature = "";
+    }
     function* flushText(): Generator<StreamPart> {
       const text = content.flush();
       if (text) yield { type: "text", text };
@@ -178,10 +184,7 @@ export function createAnthropicProvider(options: AnthropicOptions): Provider {
           const block = blocks.get(event.index);
           blocks.delete(event.index);
           if (block?.type === "thinking") {
-            const thought = thinking.flush();
-            if (thought) yield { type: "thinking", text: thought };
-            if (signature && !reflectsKey(signature, options.apiKey)) yield { type: "thinking_signature", signature };
-            signature = "";
+            yield* flushThinking();
           } else if (block?.type === "tool_use") {
             const { input, parseError } = parseToolInput(block.json || JSON.stringify(block.input ?? {}));
             if ([block.id, block.name, block.json].some(value => reflectsKey(value, options.apiKey)) || inputReflectsKey(input, options.apiKey)) {
@@ -218,6 +221,7 @@ export function createAnthropicProvider(options: AnthropicOptions): Provider {
       if (finished) break;
     }
     if (!finished) throw new ProviderError("Strømmen ble brutt før svaret var ferdig", { retryable: true });
+    yield* flushThinking();
     yield* flushText();
     yield { type: "usage", inputTokens, outputTokens, cachedInputTokens };
     yield { type: "stop", reason: mapStopReason(stopReason), detail: stopDetail && safe(stopDetail) };

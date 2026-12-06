@@ -253,3 +253,25 @@ test("generations follow the provider, its shared credential and its environment
   assert.ok(generationOf() > renamedEnv);
   assert.deepEqual(filesWith(dir, "synth-from-env"), []);
 });
+
+test("pending keyring lookup does not advance persisted generation on restart", async t => {
+  const dir = tempDir(t);
+  const ring = new MemoryKeyring();
+  const store1 = new Store(dir);
+  const provider = store1.createProvider({ name: "Fixture", kind: "openai-compatible", baseUrl: "https://example.test" });
+  const secrets1 = new Secrets(dir, ring, undefined, store1);
+  await secrets1.load();
+  await secrets1.set(provider.id, "synth-stable-restart-key");
+  const initial = secrets1.providerGeneration(store1.provider(provider.id)!);
+  assert.ok(initial >= 1);
+  store1.close();
+
+  const store2 = new Store(dir);
+  t.after(() => store2.close());
+  const secrets2 = new Secrets(dir, ring, undefined, store2);
+  // Before keyring.load() answers, generation is a negative sentinel and does not clobber SQLite.
+  const whilePending = secrets2.providerGeneration(store2.provider(provider.id)!);
+  assert.ok(whilePending < 0);
+  await secrets2.load();
+  assert.equal(secrets2.providerGeneration(store2.provider(provider.id)!), initial);
+});

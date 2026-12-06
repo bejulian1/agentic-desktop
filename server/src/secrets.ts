@@ -57,15 +57,17 @@ export class Secrets {
     return this.get(provider.credentialId ?? provider.id) || (provider.apiKeyEnv ? process.env[provider.apiKeyEnv] : undefined);
   }
 
-  // Only a keyed fingerprint reaches SQLite. The generation is stable across restarts.
+  // Only a salted fingerprint reaches SQLite. The generation is stable across restarts, and while
+  // the keyring has not answered yet we stay in memory with negative sentinels so a slow/locked
+  // keyring never overwrites a stored fingerprint with a temporary "no key" state.
   providerGeneration(provider: StoredProvider): number {
     const fingerprint = createHmac("sha256", this.fingerprintSalt)
       .update(JSON.stringify([this.providerKey(provider) || null, provider.baseUrl ?? null, provider.apiKeyEnv ?? null]))
       .digest("hex");
-    if (this.store) return this.store.providerCredentialGeneration(provider.id, fingerprint);
+    if (this.store && this.state.store !== "pending") return this.store.providerCredentialGeneration(provider.id, fingerprint);
     const last = this.observed.get(provider.id);
     if (last?.fingerprint === fingerprint) return last.generation;
-    const generation = ++this.counter;
+    const generation = this.store ? -1_000_000 + (++this.counter) : ++this.counter;
     this.observed.set(provider.id, { fingerprint, generation });
     return generation;
   }
