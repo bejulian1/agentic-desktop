@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
-import type { Project, Thread, ThreadEventEnvelope } from "../../shared/protocol.ts";
+import { FULL_WORKSPACE, type Project, type Thread, type ThreadEventEnvelope } from "../../shared/protocol.ts";
 import { Store } from "../../server/src/db.ts";
 
 export const ROOT = path.resolve(import.meta.dirname, "../..");
@@ -90,6 +90,10 @@ export interface HarnessOptions {
   // grouped by project, so they keep it (Innstillinger → «Grupper tråder etter prosjekt»); a flow
   // about the Inbox passes false.
   groupByProject?: boolean;
+  // The default Arbeidsflate is Rolig: no split-pane, mods or summary buttons in the top bar unless in
+  // use, and no / $ @ buttons in the message field. Most flows were written with those buttons on
+  // screen, so they keep them (the Full preset); a flow about the calm default passes true.
+  calmWorkspace?: boolean;
 }
 
 // The grouped sidebar for a test's server, set in its store before the page loads. The field is
@@ -142,10 +146,15 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
   const webDist = options.env?.AD_WEB_DIST ?? process.env.AD_WEB_DIST ?? path.join(ROOT, "web/dist");
   assert.ok(existsSync(path.join(webDist, "build-info.json")), "Bygg webgrensesnittet og legg build-info.json i AD_WEB_DIST først");
   const dataDir = realpathSync(mkdtempSync(path.join(tmpdir(), "ad-ui-data-")));
-  if (!options.firstRun || options.groupByProject !== false) {
+  if (!options.firstRun || options.groupByProject !== false || !options.calmWorkspace) {
     const store = new Store(dataDir);
-    try { store.updateSettings({ ...(options.firstRun ? {} : { welcomeDone: true }), ...(options.groupByProject === false ? {} : GROUPED_SIDEBAR) }); }
-    finally { store.close(); }
+    try {
+      store.updateSettings({
+        ...(options.firstRun ? {} : { welcomeDone: true }),
+        ...(options.groupByProject === false ? {} : GROUPED_SIDEBAR),
+        ...(options.calmWorkspace ? {} : FULL_WORKSPACE),
+      });
+    } finally { store.close(); }
   }
   const projectDir = realpathSync(mkdtempSync(path.join(tmpdir(), "ad-ui-project-")));
   const home = realpathSync(mkdtempSync(path.join(tmpdir(), "ad-ui-home-")));

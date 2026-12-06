@@ -9,7 +9,7 @@ import { ApiError, del, get, patch, post } from "../lib/api";
 import { on as onSocket, onOpen } from "../lib/socket";
 import type { Attachment, AttachmentRef, BusyMessages, CommandInfo, ContextUsage, MentionItem, QueueSnapshot, ReasoningEffort, Thread } from "../../../shared/protocol";
 import { CHAT_PERSONALITIES, chatPersonalityId, effortSteps, MAX_ATTACHMENTS, MAX_IMAGE_BYTES, MAX_TEXT_UPLOAD_BYTES, PERSONALITIES } from "../../../shared/protocol";
-import { composerLarge, composerSimple } from "../state/workspace-look";
+import { composerLarge, composerSimple, composerTriggers } from "../state/workspace-look";
 import { untitled } from "../state/app";
 import { app, effectiveProjectOrder, scopeOf, codeScope, modelDisplayName, modelFor, modelName, report, setApp, setMode, mode, projectId as selectedProjectId, setProjectId, setSettingsOpen, sortedProjects, setFolderPickerOpen, settingsOpen, toast } from "../state/app";
 import { actions, forkThread } from "../state/actions";
@@ -2209,9 +2209,13 @@ export function Composer(props: {
             ref={textarea}
             rows={1}
             placeholder={locked() ? t("Mappen mangler. Velg mappen på nytt for å skrive her.") : kode() ? "" : enterNewline() ? t("Spør om hva som helst ({shortcut} sender)", { shortcut: displayKeys("Mod+Enter") }) : t("Spør om hva som helst")}
-            aria-placeholder={locked() || !kode() ? undefined : enterNewline()
-              ? t("Spør om hva som helst ({shortcut} sender)", { shortcut: displayKeys("Mod+Enter") })
-              : t("Spør om hva som helst")}
+            aria-placeholder={locked() || !kode() ? undefined : composerTriggers()
+              ? (enterNewline()
+                ? t("Spør om hva som helst ({shortcut} sender)", { shortcut: displayKeys("Mod+Enter") })
+                : t("Spør om hva som helst"))
+              : (enterNewline()
+                ? t("Spør om hva som helst. / for kommandoer, @ for filer, $ for skills. {shortcut} sender.", { shortcut: displayKeys("Mod+Enter") })
+                : t("Spør om hva som helst. @ filer, $ skills, / kommandoer"))}
             aria-label={t("Melding")}
             aria-autocomplete="list"
             aria-describedby={completion() ? `${menuId}-completion-status` : undefined}
@@ -2253,7 +2257,7 @@ export function Composer(props: {
               no boxes around the keys; in a narrow pane it ends in an ellipsis instead of wrapping. */}
           <Show when={kode() && !hasText() && !locked()}>
             <div class="composer-hint" aria-hidden="true" data-testid="composer-hint">
-              <span class="hint-main">{t("Spør om hva som helst")}</span>
+              <span class="hint-main">{composerTriggers() ? t("Spør om hva som helst") : t("Spør om hva som helst. @ filer, $ skills, / kommandoer")}</span>
               <Show when={enterNewline()}>
                 <span class="hint-send">{t("{shortcut} sender", { shortcut: displayKeys("Mod+Enter") })}</span>
               </Show>
@@ -2289,6 +2293,9 @@ export function Composer(props: {
             void addTextFiles(files);
           }}
         />
+        {/* Arbeidsflate → Snarveiknapper i meldingsfeltet. Off in Rolig: typing /, $ or @ and the +
+            menu do the same, so the row is only there for those who want the buttons. */}
+        <Show when={composerTriggers()}>
         <div class="composer-triggers" role="group" aria-label={t("Kommandoer, skills og vedlegg")}>
           <For each={[
             { kind: "command", symbol: "/" as const, label: () => t("Kommandoer"), tip: () => t("Åpne listen over /-kommandoer") },
@@ -2306,6 +2313,7 @@ export function Composer(props: {
             </button>
           }</For>
         </div>
+        </Show>
         <ComposerFavorites
           chosen={comparing() ? comparison.ids() : [modelFor(modelId() ?? app.settings.defaultModelId)?.id ?? ""]}
           disabled={locked()}

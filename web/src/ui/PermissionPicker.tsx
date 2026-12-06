@@ -100,7 +100,7 @@ export function PermissionChoices(props: { project?: Project; cap?: PermissionMo
       <span id={id}>{t("Tillatelser")}</span>
       <button type="button" class="permission-more" aria-expanded={expanded()} aria-controls={`${id}-help`} onClick={() => setExpanded(!expanded())}>{t("Les mer")}</button>
     </div>
-    <div class="permission-segments" ref={(el) => { bar = el; requestAnimationFrame(() => el.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus({ preventScroll: true })); }} role="group" aria-labelledby={id} aria-busy={saving()} onKeyDown={navigate}>
+    <div class="permission-segments" ref={(el) => { bar = el; requestAnimationFrame(() => { if (!el.closest(".permission-popover")?.contains(document.activeElement)) el.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus({ preventScroll: true }); }); }} role="group" aria-labelledby={id} aria-busy={saving()} onKeyDown={navigate}>
       <div class="permission-modes" role="radiogroup" aria-labelledby={id}>
         <For each={MODES}>{(value) => {
           const Icon = ICONS[value];

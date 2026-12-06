@@ -742,12 +742,15 @@ export interface Settings {
   defaultReasoningEffort?: ReasoningEffort; // effort for new Kode threads without a project setting; unset is the model's own
   localActions?: ProjectAction[]; // actions for Denne datamaskinen (Kode without a project), run in the home folder
   uiFont?: UiFont; // the interface font, default "system"
-  // v1.4.0, Innstillinger → Utseende → Arbeidsflate: a calmer, T3-like look. Each part is its own
-  // switch; the preset Enkel (Kode-fokus) turns them all on and Full clears them. Unset is Full.
-  topbarLayout?: TopbarLayout; // full: every button as before; minimal: project / thread, details, panel; default "full"
-  topbarShowPanes?: boolean; // the split-pane buttons in the top bar, default true
+  // v1.4.0, Innstillinger → Utseende → Arbeidsflate: how much chrome the window shows. Each part is
+  // its own switch; the presets Rolig, Enkel (Kode-fokus) and Full set them together. Unset is
+  // Rolig, a calm default with the extra buttons tucked into ⋯, menus and shortcuts.
+  topbarLayout?: TopbarLayout; // full: the standard top bar; minimal: project / thread, details, panel; default "full"
+  topbarShowPanes?: boolean; // the split-pane buttons in the top bar (else in ⋯); default false (Rolig)
+  topbarShowExtras?: boolean; // Tema og mods and Festet sammendrag in the top bar even when idle; default false
   sidebarSimple?: boolean; // no mode switch or Ny tråd/Artifacts/Skills rows; a search row and a compact foot; default false
   composerSimple?: boolean; // Kode: no project/environment bar above the message field in a running thread; default false
+  composerShowTriggers?: boolean; // the / Kommandoer, $ Skills, @ Filer buttons in the message field; default false
   // v1.4.1: Meldingsfelt-stil. standard: the compact field; large: a taller, calmer T3-style field with
   // a paperclip that opens the file picker directly. Unset is standard.
   composerStyle?: ComposerStyle;
@@ -757,16 +760,25 @@ export type TopbarLayout = "full" | "minimal";
 export const TOPBAR_LAYOUTS: TopbarLayout[] = ["full", "minimal"];
 export type ComposerStyle = "standard" | "large";
 export const COMPOSER_STYLES: ComposerStyle[] = ["standard", "large"];
-type WorkspaceKeys = "topbarLayout" | "topbarShowPanes" | "sidebarSimple" | "composerSimple" | "composerStyle";
-// The settings the Arbeidsflate presets set together.
-export const SIMPLE_WORKSPACE: Pick<Settings, WorkspaceKeys> = {
+export const WORKSPACE_KEYS = ["topbarLayout", "topbarShowPanes", "topbarShowExtras", "sidebarSimple", "composerSimple", "composerShowTriggers", "composerStyle"] as const;
+export type WorkspaceKey = (typeof WORKSPACE_KEYS)[number];
+export type WorkspaceSettings = Pick<Settings, WorkspaceKey>;
+// The settings each Arbeidsflate preset sets; every other workspace key is cleared. Rolig is all
+// cleared, which is also what a new install has.
+export const SIMPLE_WORKSPACE: WorkspaceSettings = {
   topbarLayout: "minimal", topbarShowPanes: true, sidebarSimple: true, composerSimple: true, composerStyle: "large",
 };
-export function isSimpleWorkspace(settings: Pick<Settings, WorkspaceKeys>): boolean {
-  return settings.topbarLayout === "minimal" && settings.sidebarSimple === true && settings.composerSimple === true && settings.topbarShowPanes !== false && settings.composerStyle === "large";
+export const FULL_WORKSPACE: WorkspaceSettings = { topbarShowPanes: true, topbarShowExtras: true, composerShowTriggers: true };
+const standardChrome = (s: WorkspaceSettings) => (s.topbarLayout ?? "full") === "full" && !s.sidebarSimple && !s.composerSimple && (s.composerStyle ?? "standard") === "standard";
+export function isCalmWorkspace(s: WorkspaceSettings): boolean {
+  return standardChrome(s) && !s.topbarShowPanes && !s.topbarShowExtras && !s.composerShowTriggers;
 }
-export function isFullWorkspace(settings: Pick<Settings, WorkspaceKeys>): boolean {
-  return (settings.topbarLayout ?? "full") === "full" && !settings.sidebarSimple && !settings.composerSimple && settings.topbarShowPanes !== false && (settings.composerStyle ?? "standard") === "standard";
+export function isSimpleWorkspace(s: WorkspaceSettings): boolean {
+  // The minimal top bar has no extra buttons, so topbarShowExtras does not matter here.
+  return s.topbarLayout === "minimal" && s.sidebarSimple === true && s.composerSimple === true && s.topbarShowPanes === true && s.composerStyle === "large" && !s.composerShowTriggers;
+}
+export function isFullWorkspace(s: WorkspaceSettings): boolean {
+  return standardChrome(s) && s.topbarShowPanes === true && s.topbarShowExtras === true && s.composerShowTriggers === true;
 }
 
 export interface ModelContextModeSettings {

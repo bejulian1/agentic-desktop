@@ -113,6 +113,13 @@ To Gemini 4 Neon-underagenter ble satt på tysk, nederlandsk, fransk og italiens
 
 **Claude Opus 5.5** koordinerte 1.0.0 i Claude Code: fordelte arbeidet på issues, pull requests og oversettelser mellom underagentene, gjennomgikk og flettet resultatene, rettet en testfeil etter flettingen, og sto for versjonsloggen, bygg, utgivelse, overgangen til åpen kildekode og installasjonen.
 
+## Kvalitets- og designløft etter 1.6.2
+
+- **GPT 6.2 Astra og GPT 6.2 Sol (Codex):** Herdet API-nøkkel- og leverandørisolering i serveren (strømmebevisst maskering på tvers av chunks og blokker for både OpenAI-kompatibel og Anthropic, generasjonssporing med HMAC-fingeravtrykk i SQLite, nøkkelring-samtidighet, avgrenset SSE-/JSON-lesing, miljøvariabel-rensing for hjelpeprosesser og WebSocket-/pagineringsvalidering) med tilhørende regresjonstester (PR #42).
+- **Claude Opus 5.5 (Claude Code):** Implementerte UI/UX-polering, tastaturnavigasjon, tilgjengelighet, handlingsrettede feilkort med gjenoppretting, «Ingen nøkkel»-merking og forbedret leverandøroppsett (PR #43), samt den nye rolige og tilpassbare arbeidsflaten (`Rolig` / `Enkel (Kode-fokus)` / `Full`, færre knapper som standard, individuelle brytere under **Innstillinger → Utseende → Arbeidsflate** og oppdaterte 11-språkskataloger).
+- **Claude Fable 5.2 (Claude Code):** Gjennomførte uavhengige kode-, sikkerhets-, UX- og tilgjengelighetsgjennomganger på alle tre PR-ene i flere runder, samt en avsluttende fullstack-revisjon.
+- **Gemini 4 Neon (Google):** Koordinerte arbeidet i Google Antigravity, integrerte og rettet funn fra gjennomgangene, kjørte visuell Playwright-QA på tvers av temaer og skjermbredder, og bygget den stablede PR-rekken.
+
 ## 1.6.1
 
 - **GPT 6.2 Astra (Codex):** Gjorde **Chat & Kode** og **Studio** til de to arbeidsflatene, med bryteren først i topplinjen og fast plassering, Studio som kan åpnes fra begge moduser og beholder utkast, samlet den flate innboksen for Chat og Kode med felles prosjektfilter, ga sidefanen ny skriftskala (13,5 px titler, 12 px prosjekt), lot modellskinnen bare rulle loddrett og ga egendefinerte leverandører egne monogrammer som matcher modellknappen. Commitene har en `Co-authored-by`-linje til Codex.

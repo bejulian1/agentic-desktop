@@ -2,14 +2,15 @@
 // submenu that opens on hover. Every item runs a real action; there are no dead entries.
 import { t } from "../lib/i18n";
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
-import { app, currentProject, mode, panelOpen, pinnedSummary, setSettingsOpen, sidebarOpen, toast } from "../state/app";
-import { actions, focusedThreadId } from "../state/actions";
+import { app, currentProject, mode, panelOpen, setSettingsOpen, sidebarOpen, toast } from "../state/app";
+import { actions, focusedThreadId, summaryButtonShown } from "../state/actions";
 import { closeArtifacts, openArtifacts } from "../state/artifacts";
 import { openPalette, openProfile } from "../state/nav";
 import { displayKeys, keysFor } from "../state/shortcuts";
 import { IconCheck, IconChevron, IconMenu } from "./icons";
 import { enterMode, toggleCodeWorkspace } from "./ModeSwitch";
 import { studioOpen, studioAgentOpen } from "../state/studio";
+import { setModsOpen } from "../state/ui-mods";
 
 type Item =
   | { label: string; run: () => unknown; keys?: string; checked?: () => boolean; disabled?: () => boolean }
@@ -110,7 +111,7 @@ const MENUS: Array<{ id: string; label: string; items: Item[] }> = [
       "sep",
       { get label() { return t("Sidefane"); }, run: actions.toggleSidebar, checked: sidebarOpen, keys: "view.sidebar" },
       { get label() { return t("Sidepanel"); }, run: actions.togglePanel, checked: () => mode() === "code" && (studioOpen() ? studioAgentOpen() : panelOpen()), keys: "view.panel", disabled: () => mode() !== "code" },
-      { get label() { return t("Festet sammendrag"); }, run: actions.toggleSummary, checked: pinnedSummary, keys: "view.summary" },
+      { get label() { return t("Festet sammendrag"); }, run: actions.toggleSummary, checked: summaryButtonShown, keys: "view.summary" },
       "sep",
       { get label() { return t("Filer"); }, run: () => actions.showTab("files"), disabled: () => !code() },
       { get label() { return t("Endringer"); }, run: () => actions.showTab("changes"), disabled: () => !code() },
@@ -126,6 +127,7 @@ const MENUS: Array<{ id: string; label: string; items: Item[] }> = [
       { get label() { return t("Lyst tema"); }, run: () => actions.theme("light"), checked: () => app.settings.theme === "light" },
       { get label() { return t("Mørkt tema"); }, run: () => actions.theme("dark"), checked: () => app.settings.theme === "dark" },
       { get label() { return t("Følg systemet"); }, run: () => actions.theme("system"), checked: () => app.settings.theme === "system" },
+      { get label() { return t("Tema og mods"); }, run: () => setModsOpen(true) },
     ],
   },
   {

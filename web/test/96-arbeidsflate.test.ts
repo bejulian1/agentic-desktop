@@ -1,8 +1,9 @@
 // v1.4.0: a calmer, T3-like workspace. Projects get a colour of their own by default, Kode rows in
 // the sidebar are two lines (title and age; where it runs, a linked PR and the model's mark under
 // the age), the sidebar's search, notifications and ⋯ stand in the top bar, Prosjekt / Tråd stands
-// before the title, and Innstillinger → Utseende → Arbeidsflate switches between Full and Enkel
-// (Kode-fokus), with each part on its own switch. Only the demo model; nothing leaves the machine.
+// before the title, and Innstillinger → Utseende → Arbeidsflate switches between Rolig (the default),
+// Enkel (Kode-fokus) and Full, with each part on its own switch. Only the demo model; nothing leaves
+// the machine.
 import assert from "node:assert/strict";
 import type { Page } from "playwright-core";
 import { defaultProjectColor, PROJECT_COLORS } from "../../shared/protocol.ts";
@@ -12,7 +13,7 @@ const box = async (page: Page, selector: string) => (await page.locator(selector
 const colorOf = (id: string) => PROJECT_COLORS.find((c) => c.id === id)!.value;
 const rgb = (hex: string) => `rgb(${parseInt(hex.slice(1, 3), 16)}, ${parseInt(hex.slice(3, 5), 16)}, ${parseInt(hex.slice(5, 7), 16)})`;
 
-flow("Arbeidsflate: fargede prosjektikoner, tolinjers Kode-rader, verktøy og brødsmule i toppen, og Full/Enkel", async (h) => {
+flow("Arbeidsflate: fargede prosjektikoner, tolinjers Kode-rader, verktøy og brødsmule i toppen, og Rolig/Enkel/Full", async (h) => {
   const { page } = h;
   const project = await openProject(h, "Demo");
 
@@ -77,8 +78,14 @@ flow("Arbeidsflate: fargede prosjektikoner, tolinjers Kode-rader, verktøy og br
   const crumbBox = (await crumb.boundingBox())!;
   const titleBox = (await page.getByTestId("topbar-title").boundingBox())!;
   assert.ok(crumbBox.x + crumbBox.width <= titleBox.x + 2, "prosjektet står før tittelen");
-  // Full keeps the old buttons. v1.4.1: the project is named once, in the crumb, not again at the right.
-  await page.getByTestId("ui-mods-button").waitFor();
+  // Rolig (the default) keeps the extra buttons out of the bar; ⋯ has them. v1.4.1: the project is
+  // named once, in the crumb, not again at the right.
+  for (const gone of ["ui-mods-button", "new-pane", "pinned-summary"]) assert.equal(await page.getByTestId(gone).count(), 0, gone);
+  assert.equal(await page.locator(".pane-inner.focused .composer-triggers").count(), 0, "ingen / $ @-knapper");
+  await page.getByTestId("more-options").click();
+  const more = page.getByRole("menu", { name: "Flere valg" });
+  for (const name of ["Del til høyre", "Del nedover", "Tema og mods"]) await more.getByRole("menuitem", { name }).waitFor();
+  await page.keyboard.press("Escape");
   assert.equal(await page.locator(".topbar-right").getByText("Demo", { exact: true }).count(), 0, "prosjektet står ikke to ganger");
   // The standard field: the + menu, and the effort and permission chips in its row.
   await page.getByRole("button", { name: "Legg ved", exact: true }).waitFor();
@@ -88,7 +95,7 @@ flow("Arbeidsflate: fargede prosjektikoner, tolinjers Kode-rader, verktøy og br
   await page.getByRole("button", { name: "Innstillinger" }).first().click();
   await page.locator(".settings-nav").getByRole("button", { name: "Utseende", exact: true }).click();
   const preset = page.getByRole("region", { name: "Innstillinger" }).getByRole("group", { name: "Arbeidsflate", exact: true });
-  await preset.getByRole("button", { name: "Full", exact: true }).and(page.locator('[aria-pressed="true"]')).waitFor();
+  await preset.getByRole("button", { name: "Rolig", exact: true }).and(page.locator('[aria-pressed="true"]')).waitFor();
   await preset.getByRole("button", { name: "Enkel (Kode-fokus)" }).click();
   await waitFor(async () => {
     const s = (await h.api("GET", "/api/bootstrap")).settings;
@@ -146,7 +153,7 @@ flow("Arbeidsflate: fargede prosjektikoner, tolinjers Kode-rader, verktøy og br
   await page.getByRole("switch", { name: "Knapper for flere ruter", exact: true }).click();
   await waitFor(async () => (await h.api("GET", "/api/bootstrap")).settings.topbarShowPanes === false, "rutene er slått av");
   await page.getByText(/Egendefinert: du har valgt delene under selv/).waitFor();
-  assert.equal(await preset.locator('[aria-pressed="true"]').count(), 0, "verken Full eller Enkel");
+  assert.equal(await preset.locator('[aria-pressed="true"]').count(), 0, "verken Rolig, Enkel eller Full");
   await page.getByRole("switch", { name: "Enkel sidefane", exact: true }).click();
   await waitFor(async () => (await h.api("GET", "/api/bootstrap")).settings.sidebarSimple === false, "vanlig sidefane");
   await page.getByRole("button", { name: "Tilbake til appen" }).click();
@@ -154,7 +161,7 @@ flow("Arbeidsflate: fargede prosjektikoner, tolinjers Kode-rader, verktøy og br
   assert.equal(await page.getByTestId("sidebar-quick").count(), 0);
   await page.locator(".sidebar-nav").waitFor();
 
-  // 7. Full clears every part, and the old top bar is back.
+  // 7. Full shows every button; Rolig clears every part again.
   await page.getByRole("button", { name: "Innstillinger" }).first().click();
   await page.locator(".settings-nav").getByRole("button", { name: "Utseende", exact: true }).click();
   await page.getByRole("switch", { name: "Knapper for flere ruter", exact: true }).click();
@@ -165,18 +172,32 @@ flow("Arbeidsflate: fargede prosjektikoner, tolinjers Kode-rader, verktøy og br
   await preset.getByRole("button", { name: "Full", exact: true }).click();
   await waitFor(async () => {
     const s = (await h.api("GET", "/api/bootstrap")).settings;
-    return !("topbarLayout" in s) && !("sidebarSimple" in s) && !("composerSimple" in s) && !("topbarShowPanes" in s);
-  }, "Full fjerner valgene");
+    return !("topbarLayout" in s) && !("sidebarSimple" in s) && !("composerSimple" in s) && !("composerStyle" in s)
+      && s.topbarShowPanes === true && s.topbarShowExtras === true && s.composerShowTriggers === true;
+  }, "Full er lagret");
+  for (const name of ["Ekstra knapper i topplinjen", "Knapper for flere ruter", "Snarveiknapper i meldingsfeltet"]) assert.equal(await page.getByRole("switch", { name, exact: true }).isChecked(), true, name);
   await page.getByRole("button", { name: "Tilbake til appen" }).click();
   await page.getByTestId("ui-mods-button").waitFor();
+  await page.getByTestId("new-pane").waitFor();
+  await page.getByTestId("pinned-summary").waitFor();
+  await page.locator(".pane-inner.focused").getByTestId("composer-trigger-command").waitFor();
   await page.locator(".composer-context").waitFor();
   assert.equal(await page.getByTestId("topbar-minimal").count(), 0);
+  await page.getByRole("button", { name: "Innstillinger" }).first().click();
+  await page.locator(".settings-nav").getByRole("button", { name: "Utseende", exact: true }).click();
+  await preset.getByRole("button", { name: "Rolig", exact: true }).click();
+  await waitFor(async () => {
+    const s = (await h.api("GET", "/api/bootstrap")).settings;
+    return ["topbarLayout", "topbarShowPanes", "topbarShowExtras", "sidebarSimple", "composerSimple", "composerShowTriggers", "composerStyle"].every((key) => !(key in s));
+  }, "Rolig fjerner valgene");
+  await page.getByRole("button", { name: "Tilbake til appen" }).click();
+  await waitFor(async () => (await page.getByTestId("ui-mods-button").count()) === 0 && (await page.getByTestId("new-pane").count()) === 0, "rolig topplinje igjen");
 
   // 8. A colour the user picks wins, grey too.
   await h.api("PATCH", `/api/projects/${project.id}`, { color: "gray" });
   await waitFor(async () => (await glyph.getAttribute("data-color")) === "chosen", "valgt farge");
   assert.equal(await glyph.evaluate((el) => getComputedStyle(el).color), rgb(colorOf("gray")));
-});
+}, { calmWorkspace: true });
 
 flow("Arbeidsflate i et smalt vindu: sidefanen har knappene i sin egen rad", async (h) => {
   const { page } = h;
