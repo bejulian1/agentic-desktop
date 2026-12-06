@@ -75,6 +75,7 @@ import { readGitHead } from "../git-head.ts";
 import { MOCK_MODEL_ID, MOCK_PROVIDER_ID, type Store, type ThreadPatch } from "../db.ts";
 import { HttpError } from "../errors.ts";
 import { fuzzyScore, listAllFiles, listDir, readFileContent } from "../files.ts";
+import { searchProject } from "../project-search.ts";
 import { listLocalDir, readLocalFile } from "../local-files.ts";
 import { assertOutsideDataDir, guardPath, guardProjectRoot, LOCAL_PANEL, localFolder, localPanelProject, PathError, realDeepest } from "../paths.ts";
 import type { ProjectScripts } from "../project-scripts.ts";
@@ -775,6 +776,8 @@ export class Api {
     this.route("GET", "/api/commands", ({ query }) => this.commands(undefined, query.get("mode") === "chat", query.get("scope") === "project", query.get("includeReserved") === "1"));
     this.route("GET", "/api/projects/:id/commands", ({ params, query }) => this.commands(this.project(params.id), false, false, query.get("includeReserved") === "1"));
     this.route("GET", "/api/projects/:id/mentions", ({ params, query }) => this.mentions(this.project(params.id), query.get("q") ?? "", query.get("kind")));
+    // Kode Studio: literal text search across the project (Ctrl+Shift+F), bounded and without secrets.
+    this.route("GET", "/api/projects/:id/search", ({ params, query }) => searchProject(this.project(params.id).path, query.get("q") ?? "", { dataDir, env: this.deps.env() }));
 
     const layoutKey = (id: string) => {
       const acp = id.startsWith(ACP_LAYOUT_PREFIX);

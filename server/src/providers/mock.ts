@@ -746,6 +746,11 @@ function decide(text: string, done: DoneCall[], tools: string[], system = ""): S
     }
     return { text: done[0].isError ? `Minnet ble ikke lagret: ${done[0].result}` : "Lagret. Jeg får det med meg i nye tråder i dette prosjektet." };
   }
+  // Kode Studio's «Hva gjør dette?»: the cited code comes first as `path:lines` and a fenced block.
+  if (/hva gjør denne koden\?/.test(lower) && !done.length) {
+    const label = /`([^`\n]+:\d+(?:–\d+)?)`\n```/.exec(text)?.[1];
+    return { text: label ? `Demo-forklaring av \`${label}\`: koden du siterte blir sendt med spørsmålet. En ekte modell forklarer den linje for linje.` : "Demo-forklaring: jeg fant ingen sitert kode i meldingen." };
+  }
   if (!hasTools || chat) return { thinking: "Dette besvares med tekst og kodeblokker.", text: CHAT_REPLY };
   if (!tools.includes("write_file")) return plan(done);
   if (lower.startsWith("[melding fra tråden")) return helper(done);
