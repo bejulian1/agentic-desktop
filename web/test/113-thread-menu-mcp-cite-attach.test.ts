@@ -175,11 +175,16 @@ flow("MCP-servere: Test tilkobling før lagring, Importer fra JSON med hemmeligh
   }, "Fake (2) er importert med hemmeligheten i nøkkelringen");
   assert.ok(!JSON.stringify(await h.api("GET", "/api/mcp")).includes(TOKEN));
 
-  // A .mcp.json file from disk fills the same preview.
+  // A .mcp.json file from disk fills the same preview, and 30 servers render smoothly in O(N).
   await page.getByTestId("mcp-import-open").click();
-  await page.getByTestId("mcp-import-file").setInputFiles({ name: ".mcp.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ mcpServers: { Fil: { command: "npx", args: ["-y", "pakke"] } } })) });
-  await page.getByTestId("mcp-import-row").getByText("npx -y pakke").waitFor();
+  const thirty: Record<string, { command: string; args: string[] }> = {};
+  for (let i = 0; i < 30; i++) thirty[`srv-${i}`] = { command: "npx", args: ["-y", `pkg-${i}`] };
+  const t0 = Date.now();
+  await page.getByTestId("mcp-import-file").setInputFiles({ name: ".mcp.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ mcpServers: thirty })) });
+  await waitFor(async () => (await page.getByTestId("mcp-import-row").count()) === 30, "tretti servere i forhåndsvisningen");
+  assert.ok(Date.now() - t0 < 5_000, `30-server forhåndsvisning var for treg (${Date.now() - t0} ms)`);
   await page.getByTestId("mcp-import").getByRole("button", { name: "Lukk" }).click();
+  await waitFor(async () => await page.getByTestId("mcp-import-open").evaluate((el) => el === document.activeElement), "fokus tilbake på Importer fra JSON");
 });
 
 flow("Siter: utdrag blir sitatkort over feltet, kan fjernes enkeltvis, følger utkastet og sendes som sitat", async (h) => {

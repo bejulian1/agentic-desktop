@@ -474,7 +474,14 @@ function ProjectPathPicker(props: { projectId: string; onPick: (item: MentionIte
   const [loading, setLoading] = createSignal(true);
   const listId = createUniqueId();
   let search: HTMLInputElement | undefined;
+  let listBox: HTMLDivElement | undefined;
   let request = 0;
+  const optionId = (index: number) => `${listId}-opt-${index}`;
+  createEffect(() => {
+    const idx = selected();
+    if (!items().length) return;
+    requestAnimationFrame(() => listBox?.querySelector<HTMLElement>(`#${CSS.escape(optionId(idx))}`)?.scrollIntoView({ block: "nearest" }));
+  });
   createEffect(() => {
     const q = query().trim();
     const kind = filter() === "all" ? "path" : filter();
@@ -506,10 +513,12 @@ function ProjectPathPicker(props: { projectId: string; onPick: (item: MentionIte
     } else if (e.key === "Backspace" && !query()) props.onBack();
   };
   const tabKeys = (e: KeyboardEvent) => {
-    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
     e.preventDefault();
     const at = PATH_FILTERS.findIndex((f) => f.id === filter());
-    const next = PATH_FILTERS[(at + (e.key === "ArrowRight" ? 1 : -1) + PATH_FILTERS.length) % PATH_FILTERS.length].id;
+    const next = e.key === "Home" ? PATH_FILTERS[0].id
+      : e.key === "End" ? PATH_FILTERS[PATH_FILTERS.length - 1].id
+      : PATH_FILTERS[(at + (e.key === "ArrowRight" ? 1 : -1) + PATH_FILTERS.length) % PATH_FILTERS.length].id;
     setFilter(next);
     (e.currentTarget as HTMLElement).querySelector<HTMLButtonElement>(`[data-filter="${next}"]`)?.focus();
   };
@@ -529,12 +538,12 @@ function ProjectPathPicker(props: { projectId: string; onPick: (item: MentionIte
       </div>
       <label class="picker-search">
         <IconSearch size={14} />
-        <input class="search-input" placeholder={t("Søk i filer og mapper")} aria-label={t("Søk i filer og mapper")} aria-controls={listId} ref={(el) => { search = el; requestAnimationFrame(() => el.focus()); }} onInput={(e) => setQuery(e.currentTarget.value)} onKeyDown={onKey} />
+        <input class="search-input" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-activedescendant={items().length ? optionId(selected()) : undefined} placeholder={t("Søk i filer og mapper")} aria-label={t("Søk i filer og mapper")} aria-controls={listId} ref={(el) => { search = el; requestAnimationFrame(() => el.focus()); }} onInput={(e) => setQuery(e.currentTarget.value)} onKeyDown={onKey} />
       </label>
-      <div class="menu-list" role="listbox" id={listId} aria-label={filter() === "dir" ? t("Mapper") : filter() === "file" ? t("Filer") : t("Filer og mapper")} aria-busy={loading()}>
+      <div class="menu-list" ref={listBox} role="listbox" id={listId} aria-label={filter() === "dir" ? t("Mapper") : filter() === "file" ? t("Filer") : t("Filer og mapper")} aria-busy={loading()}>
         <For each={items()} fallback={<div class="menu-empty">{empty()}</div>}>
           {(item, index) => (
-            <button type="button" role="option" class="menu-item" classList={{ selected: index() === selected() }} aria-selected={index() === selected()} data-kind={item.kind}
+            <button type="button" role="option" id={optionId(index())} tabindex="-1" class="menu-item" classList={{ selected: index() === selected() }} aria-selected={index() === selected()} data-kind={item.kind}
               title={item.kind === "dir" ? t("Legg ved en oversikt over {folder}", { folder: item.label }) : t("Legg ved {file}", { file: item.label })}
               onClick={() => props.onPick(item)}>
               {item.kind === "dir" ? <IconFolder size={14} /> : <IconFile size={14} />}<span class="menu-name">{item.label}</span>
@@ -1883,7 +1892,7 @@ export function Composer(props: {
       setHelpQuery(null);
       return;
     }
-    if (event.key === "Backspace" && !textarea.value) {
+    if (event.key === "Backspace" && !event.repeat && !textarea.value) {
       if (skill()) setSkill(null);
       else if (chips().length) setChips(chips().slice(0, -1));
       else if (citations().length) setCitations(citations().slice(0, -1));
@@ -2404,6 +2413,7 @@ export function Composer(props: {
           <Popover
             open={attachOpen()}
             onClose={closeAttach}
+            returnFocus
             trigger={
               <button
                 type="button"
@@ -2528,7 +2538,7 @@ export function Composer(props: {
           <Show when={running()}>
             <button type="button" class="send-button stop" title={t("Stopp kjøringen")} aria-label={t("Stopp")} onClick={stop}><IconStop size={14} /></button>
           </Show>
-          <Show when={!running() || hasText()}>
+          <Show when={!running() || hasText() || citations().length > 0}>
             <button type="submit" class="send-button" title={t("Send meldingen ({shortcut})", { shortcut: displayKeys(sendKeys()) })} data-keys={displayKeys(sendKeys())} aria-label={t("Send")} disabled={locked() || startingComparison() || (!hasText() && !skill() && !citations().length)}><IconSend /></button>
           </Show>
         </div>

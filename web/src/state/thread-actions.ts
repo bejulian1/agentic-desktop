@@ -178,7 +178,7 @@ export async function threadBranch(thread: Thread, cached?: GitInfo): Promise<st
   if (thread.worktreeBranch) return thread.worktreeBranch;
   if (!thread.projectId || !app.projects[thread.projectId]) return null;
   const info = cached ?? await get<GitInfo>(`/api/projects/${thread.projectId}/git`).catch(() => undefined);
-  return info?.branch ?? null;
+  return info && !info.detached ? info.branch : null;
 }
 
 export async function copyThreadPath(thread: Thread): Promise<void> {

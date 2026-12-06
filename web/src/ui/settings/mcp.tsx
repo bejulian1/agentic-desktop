@@ -88,6 +88,11 @@ export function McpPage() {
     return t("En tur får høyst {limit} MCP-verktøy. Chat får {chat}, og resten er utelatt. Slå av verktøy du ikke trenger, så får modellen dem som gjenstår.", values);
   };
   const [importing, setImporting] = createSignal(false);
+  let importButton: HTMLButtonElement | undefined;
+  const closeImport = () => {
+    setImporting(false);
+    requestAnimationFrame(() => importButton?.focus({ preventScroll: true }));
+  };
   return (
     <Page title={t("MCP-servere")} intro={t("Koble modellen til verktøy fra MCP-servere, for eksempel GitHub eller en nettleser med Playwright. Verktøyene brukes gjennom de vanlige godkjenningene.")}>
       <Show when={capped()}>
@@ -104,10 +109,10 @@ export function McpPage() {
           </div>
         </Row>
         <Row label={t("Importer fra JSON")} text={t("Lim inn en .mcp.json eller mcpServers fra et annet program, eller velg filen. Du ser serverne før noe lagres.")}>
-          <button type="button" class="btn btn-small" aria-expanded={importing()} data-testid="mcp-import-open" onClick={() => setImporting(!importing())}>{t("Importer fra JSON")}</button>
+          <button type="button" ref={importButton} class="btn btn-small" aria-expanded={importing()} data-testid="mcp-import-open" onClick={() => setImporting(!importing())}>{t("Importer fra JSON")}</button>
         </Row>
         <Show when={importing()}>
-          <div class="setting setting-block"><ImportPanel onDone={() => setImporting(false)} /></div>
+          <div class="setting setting-block"><ImportPanel onDone={closeImport} /></div>
         </Show>
         {/* Keyed: choosing another preset while the form is open makes a new form with its values. */}
         <Show when={draft()?.id === null ? draft() : undefined} keyed>
@@ -419,17 +424,26 @@ function ImportPanel(props: { onDone: () => void }) {
     if (file.size > 512 * 1024) return setError(t("Filen er for stor. Maks 512 kB."));
     read(await file.text());
   };
-  // Names already in use, by saved servers and by the rows above: a duplicate gets « (2)».
-  const finalName = (row: ImportRow): string => {
+  // Compute every final name once in O(N), against saved servers and earlier checked rows.
+  const finalNames = createMemo(() => {
     const taken = new Set(mcpState().servers.map((s) => s.name.toLocaleLowerCase()));
-    for (const other of rows()) {
-      if (other.key === row.key) break;
-      if (other.include) taken.add(finalName(other).toLocaleLowerCase());
+    const resolved = new Map<number, string>();
+    for (const row of rows()) {
+      const trimmed = row.name.trim().slice(0, 60) || "server";
+      let name = trimmed;
+      if (taken.has(name.toLocaleLowerCase())) {
+        for (let n = 2; ; n++) {
+          const suffix = ` (${n})`;
+          const candidate = `${trimmed.slice(0, Math.max(1, 60 - suffix.length))}${suffix}`;
+          if (!taken.has(candidate.toLocaleLowerCase())) { name = candidate; break; }
+        }
+      }
+      resolved.set(row.key, name);
+      if (row.include && !row.candidate.error) taken.add(name.toLocaleLowerCase());
     }
-    const base = row.name.trim().slice(0, 56) || "server";
-    if (!taken.has(base.toLocaleLowerCase())) return base;
-    for (let n = 2; ; n++) if (!taken.has(`${base} (${n})`.toLocaleLowerCase())) return `${base} (${n})`;
-  };
+    return resolved;
+  });
+  const finalName = (row: ImportRow): string => finalNames().get(row.key) ?? (row.name.trim().slice(0, 60) || "server");
   const chosen = createMemo(() => rows().filter((row) => row.include && !row.candidate.error));
   const update = (key: number, patch: Partial<ImportRow>) => setRows(rows().map((row) => (row.key === key ? { ...row, ...patch } : row)));
   const run = async () => {
@@ -483,7 +497,7 @@ function ImportPanel(props: { onDone: () => void }) {
                       <li>
                         <code>{pair().name}</code>
                         <span class="muted">{pair().secret ? (pair().value ? t("skjult verdi") : t("uten verdi, skriv den inn etterpå")) : pair().value}</span>
-                        <label class="mcp-secret"><input type="checkbox" checked={pair().secret} onChange={(e) => update(row().key, { pairs: row().pairs.map((p, k) => (k === i ? { ...p, secret: e.currentTarget.checked } : p)) })} /> {t("Hemmelig")}</label>
+                        <label class="mcp-secret"><input type="checkbox" aria-label={pair().name ? `${t("Hemmelig")}: ${pair().name}` : t("Hemmelig")} checked={pair().secret} onChange={(e) => update(row().key, { pairs: row().pairs.map((p, k) => (k === i ? { ...p, secret: e.currentTarget.checked } : p)) })} /> {t("Hemmelig")}</label>
                       </li>
                     )}</Index>
                   </ul>

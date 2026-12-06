@@ -252,9 +252,14 @@ export class McpServers {
     // A fresh id for anything new, so nothing can collide with or read another server's secrets.
     const id = current?.id ?? (serverId as string | undefined) ?? `test-${randomUUID()}`;
     const { server, secrets } = this.validate(input, current, id);
+    const sameEndpoint = (() => {
+      if (!current || current.transport !== server.transport) return false;
+      if (server.transport === "stdio") return current.command === server.command;
+      try { return new URL(current.url).origin === new URL(server.url).origin; } catch { return false; }
+    })();
     const value = (kind: "env" | "header", name: string) => {
       const key = secretId(id, kind, name);
-      return secrets[key] ?? (current || serverId ? this.deps.secrets.get(key) : undefined) ?? "";
+      return secrets[key] ?? (sameEndpoint ? this.deps.secrets.get(key) : undefined) ?? "";
     };
     const pairs = (kind: "env" | "header") => Object.fromEntries((kind === "env" ? server.env : server.headers).map((p) => [p.name, p.secret ? value(kind, p.name) : (p.value ?? "")]));
     const redact = redactor([...server.env.filter((p) => p.secret).map((p) => value("env", p.name)), ...server.headers.filter((p) => p.secret).map((p) => value("header", p.name))]);
@@ -271,13 +276,13 @@ export class McpServers {
       const tools = info.capabilities?.tools ? await client.listTools(TEST_TIMEOUT_MS) : await client.listTools(TEST_TIMEOUT_MS).catch(() => []);
       return {
         ok: true,
-        ...(typeof info.serverInfo?.name === "string" ? { serverName: redact(info.serverInfo.name.slice(0, 100)) } : {}),
-        ...(typeof info.serverInfo?.version === "string" ? { serverVersion: redact(info.serverInfo.version.slice(0, 40)) } : {}),
+        ...(typeof info.serverInfo?.name === "string" ? { serverName: redact(info.serverInfo.name).slice(0, 100) } : {}),
+        ...(typeof info.serverInfo?.version === "string" ? { serverVersion: redact(info.serverInfo.version).slice(0, 40) } : {}),
         protocolVersion: info.protocolVersion,
         tools: tools.slice(0, 500).map((tool) => ({
-          name: redact(String(tool.name).slice(0, 200)),
-          ...(tool.title ? { title: redact(String(tool.title).slice(0, 120)) } : {}),
-          ...(tool.description ? { description: redact(String(tool.description).slice(0, 300)) } : {}),
+          name: redact(String(tool.name)).slice(0, 200),
+          ...(tool.title ? { title: redact(String(tool.title)).slice(0, 120) } : {}),
+          ...(tool.description ? { description: redact(String(tool.description)).slice(0, 300) } : {}),
         })),
         ...(stderr ? { stderr: redact(stderr) } : {}),
         ms: Date.now() - started,

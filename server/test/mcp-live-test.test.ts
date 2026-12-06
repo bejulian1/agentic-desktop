@@ -95,6 +95,12 @@ test("MCP-test: redigert server bruker lagret hemmelighet når feltet er tomt, u
   const stored = (await h.api<McpState>("GET", "/api/mcp")).servers.find((s) => s.id === server.id)!;
   assert.equal(stored.enabled, false, "the saved server is untouched");
   assert.equal(stored.status, "disabled");
+  // Changing the command/endpoint must NOT reuse the stored secret without re-entering it.
+  const changed = await h.api<McpTestResult>("POST", "/api/mcp/test", {
+    serverId: server.id, name: "Fake", transport: "stdio", command: "/bin/true", args: [], env: [{ name: "FAKE_TOKEN", secret: true }],
+  });
+  assert.equal(changed.ok, false);
+  assert.match(changed.error ?? "", /FAKE_TOKEN/);
 });
 
 test("MCP-test over HTTP: initialize og tools/list med hemmelig Authorization, sesjonen avsluttes", async (t) => {
