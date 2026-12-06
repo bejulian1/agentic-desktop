@@ -119,6 +119,7 @@ export const [panelOpen, setPanelOpenSignal] = createSignal(initial.panelOpen &&
 export const [panelWidth, setPanelWidthSignal] = createSignal(initial.panelWidth);
 export const [collapsed, setCollapsedSignal] = createSignal<string[]>(initial.collapsed);
 export const [pinnedSummary, setPinnedSummarySignal] = createSignal(initial.pinnedSummary);
+export const [pinnedSummaryExplicit, setPinnedSummaryExplicit] = createSignal(false);
 export const [projectSort, setProjectSortSignal] = createSignal<ProjectSort>(initial.projectSort);
 export const [projectGroup, setProjectGroupSignal] = createSignal<ProjectGroup>(initial.projectGroup);
 export const [showPinned, setShowPinnedSignal] = createSignal(initial.showPinned);
@@ -210,6 +211,7 @@ export function setPanelWidth(next: number): void {
 }
 
 export function setPinnedSummary(next: boolean): void {
+  setPinnedSummaryExplicit(next);
   setPinnedSummarySignal(next);
   savePrefs();
 }
@@ -441,7 +443,7 @@ export function wireServerEvents(): void {
   on("project.usage", ({ projectId: id, usage }) => setApp("projectUsage", id, usage));
   on("playtest.state", ({ state }) => setApp("playtest", state.projectId, state));
   on("settings.changed", ({ settings, providers, models }) => {
-    setApp("settings", settings);
+    setApp("settings", reconcile(settings));
     setApp("providers", reconcile(providers, { key: "id" }));
     setApp("models", reconcile(models, { key: "id" }));
     setTheme(settings.theme);

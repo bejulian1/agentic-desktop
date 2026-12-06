@@ -5256,5 +5256,7 @@
   "toppfelt standard enkel t3-stil prosjekt tråd brødsmule tråddetaljer sidepanel": "barra superior predeterminado sencillo estilo t3 proyecto hilo ruta de navegación detalles del hilo panel lateral",
   "topplinje toppfelt tema og mods palett festet sammendrag nål ikoner ekstra": "barra superior tema y mods paleta resumen fijado chincheta iconos extra",
   "ruter del til høyre del nedover delt visning instanser topplinje": "paneles dividir a la derecha dividir hacia abajo vista dividida instancias barra superior",
-  "meldingsfelt kommandoer skills filer skråstrek dollar krøllalfa / $ @ knapper composer": "campo de mensaje comandos skills archivos barra dólar arroba / $ @ botones composer"
+  "meldingsfelt kommandoer skills filer skråstrek dollar krøllalfa / $ @ knapper composer": "campo de mensaje comandos skills archivos barra dólar arroba / $ @ botones composer",
+  "Spør om hva som helst. @ filer, $ skills, / kommandoer": "Pregunta lo que quieras. @ archivos, $ skills, / comandos",
+  "Spør om hva som helst. / for kommandoer, @ for filer, $ for skills. {shortcut} sender.": "Pregunta lo que quieras. / para comandos, @ para archivos, $ para skills. {shortcut} envía."
 }

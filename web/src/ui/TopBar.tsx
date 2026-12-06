@@ -6,8 +6,8 @@ import {studioOpen} from "../state/studio";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import type { ReasoningEffort } from "../../../shared/protocol";
 import { formatCost, formatTokens } from "../lib/format";
-import { app, currentProject, mode, modelFor, modelName, panelOpen, pinnedSummary, railEnabled, renameThread, report, scope, setPanelOpen, setPinnedSummary, setSidebarOpen, settingsOpen, sidebarOpen, untitled } from "../state/app";
-import { actions, focusedThread, focusedThreadId, forkThread } from "../state/actions";
+import { app, currentProject, mode, modelFor, modelName, panelOpen, railEnabled, renameThread, report, scope, setPanelOpen, setPinnedSummary, setSidebarOpen, settingsOpen, sidebarOpen, untitled } from "../state/app";
+import { actions, focusedThread, focusedThreadId, forkThread, summaryButtonShown } from "../state/actions";
 import { chatProjectPageId, githubRoom, openPalette, profileOpen } from "../state/nav";
 import { openThread } from "../state/navigate";
 import { peekModel } from "../state/thread-model";
@@ -158,7 +158,7 @@ function ThreadTitle() {
                 <dt>{t("Meldinger")}</dt><dd>{model()?.hasOlder() ? t("minst {count}", { count: messages() }) : messages()}</dd>
                 <dt>{t("Tokens")}</dt><dd>{usage() ? `${formatTokens(usage()!.inputTokens + usage()!.outputTokens)}${usage()!.costUsd !== null ? ` · ${formatCost(usage()!.costUsd!)}` : ""}` : "0"}</dd>
                 <dt>{t("Festet sammendrag")}</dt>
-                <dd><label class="title-card-switch"><input type="checkbox" class="switch" checked={pinnedSummary()} onChange={(e) => setPinnedSummary(e.currentTarget.checked)} aria-label={t("Festet sammendrag")} />{pinnedSummary() ? t("På") : t("Av")}</label></dd>
+                <dd><label class="title-card-switch"><input type="checkbox" class="switch" checked={summaryButtonShown()} onChange={(e) => setPinnedSummary(e.currentTarget.checked)} aria-label={t("Festet sammendrag")} />{summaryButtonShown() ? t("På") : t("Av")}</label></dd>
               </dl>
               <div class="title-card-actions">
                 <button type="button" class="btn btn-small" onClick={() => run(() => setPinned(itemThread(), !itemThread().pinned))}><IconPin size={13} />{itemThread().pinned ? t("Løsne") : t("Fest")}</button>
@@ -191,7 +191,7 @@ const grid = () => {
 // while they are in use, a visual mod on the thread or a goal to summarise. Topplinje → Ekstra
 // knapper shows them always. Both are also in ⋯, Meny, the title card and Innstillinger.
 const modsShown = () => topbarExtras() || (!away() && !!effectiveUiMod(focusedThread()?.id ?? null, mode()));
-const summaryShown = () => mode() === "code" && !away() && pinnedSummary() && (topbarExtras() || !!focusedThread()?.goal);
+const summaryShown = () => mode() === "code" && !away() && summaryButtonShown();
 // The split-pane buttons stand in the top bar when chosen and there is room; otherwise they are in ⋯.
 const panesInBar = () => topbarPanes() && !narrow() && !studioOpen();
 
@@ -256,7 +256,7 @@ function MoreMenu() {
         { label: t("Eksporter til Markdown"), icon: IconDownload, title: t("Lagrer samtalen som en .md-fil"), run: () => paneTools.get(paneId)?.exportMarkdown() },
       );
     }
-    if (thread?.mode === "code") out.push({ label: t("Festet sammendrag"), icon: IconPin, toggle: pinnedSummary(), keys: "view.summary", title: t("Mål, plan og resultater øverst til høyre i Kode"), run: () => setPinnedSummary(!pinnedSummary()) });
+    if (thread?.mode === "code") out.push({ label: t("Festet sammendrag"), icon: IconPin, toggle: summaryButtonShown(), keys: "view.summary", title: t("Mål, plan og resultater øverst til høyre i Kode"), run: actions.toggleSummary });
     if (g && paneId && thread && !untitled(thread)) {
       out.push({
         label: t("Løsriv ruten til eget vindu"),

@@ -89,6 +89,7 @@ flow("Rolig arbeidsflate: færre knapper som standard, men / $ @ og ⋯ når alt
   assert.ok(right.includes("thread-details-button") && right.includes("more-options"), right.join());
   assert.ok(right.length <= 6, `høyst seks knapper i Kode (${right.join()})`);
   assert.equal(await page.locator(".composer-triggers").count(), 0, "ingen snarveirad i Kode");
+  assert.match((await focusedPane(page).getByTestId("composer-hint").textContent()) ?? "", /@ filer, \$ skills, \/ kommandoer/);
   await page.keyboard.press("Escape");
   await focusedPane(page).getByRole("textbox").first().click();
   await page.keyboard.type("@");
@@ -143,19 +144,28 @@ flow("Rolig arbeidsflate: færre knapper som standard, men / $ @ og ⋯ når alt
   }, "Rolig fjerner alle valg");
   await backToApp(page);
   await waitFor(async () => (await page.getByTestId("topbar-minimal").count()) === 0 && (await page.getByTestId("new-pane").count()) === 0 && (await page.getByTestId("ui-mods-button").count()) === 0, "rolig igjen");
+  // Toggling Festet sammendrag from ⋯ shows and hides the pin right away in Rolig even without a goal.
+  await page.getByTestId("more-options").click();
+  await page.getByRole("menu", { name: "Flere valg" }).getByRole("menuitemcheckbox", { name: /Festet sammendrag/ }).click();
+  await page.getByTestId("pinned-summary").waitFor();
+  await page.getByTestId("more-options").click();
+  await page.getByRole("menu", { name: "Flere valg" }).getByRole("menuitemcheckbox", { name: /Festet sammendrag/ }).click();
+  await waitFor(async () => (await page.getByTestId("pinned-summary").count()) === 0, "nålen skjules igjen");
 }, { calmWorkspace: true, viewport: { width: 1440, height: 900 } });
 
 flow("Rolig og Full: topplinjen overlapper ikke fra 1440 til 390 px", async (h) => {
   const { page } = h;
   const project = await h.createProject("Verksted med et ganske langt navn");
   const thread = await h.createThread(project.id);
-  await threadItem(page, thread.id).getByText(thread.title, { exact: true }).click();
+  await h.api("PATCH", `/api/threads/${thread.id}`, { title: "En ganske lang samtaletittel som må korte seg ned pent i smale vinduer" });
+  await threadItem(page, thread.id).waitFor();
+  await threadItem(page, thread.id).click();
   await pane(page, thread.id).waitFor();
   for (const look of ["calm", "full"] as const) {
     if (look === "full") await h.api("PATCH", "/api/settings", { topbarShowPanes: true, topbarShowExtras: true, composerShowTriggers: true });
     await page.setViewportSize({ width: 1440, height: 860 });
     if (look === "full") await page.getByTestId("ui-mods-button").waitFor();
-    for (const width of [1440, 1180, 1024, 860, 760, 600, 480, 390]) {
+    for (const width of [1440, 1180, 1080, 1024, 860, 760, 600, 480, 390]) {
       await page.setViewportSize({ width, height: 860 });
       await settled(page);
       assert.deepEqual(await overlaps(page), { found: [], outside: [], scroll: false }, `${look} ${width}px`);

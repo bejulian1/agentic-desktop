@@ -3,7 +3,8 @@ import { studioOpen, studioAgentOpen, setStudioAgentOpen } from "./studio";
 // What the menu bar, the shortcuts and the commands do. One place, so they cannot drift apart.
 import type { Thread } from "../../../shared/protocol";
 import { post } from "../lib/api";
-import { app, scopeOf, currentProject, mode, pinnedSummary, report, saveSettings, scope, setFolderPickerOpen, setMode, setPinnedSummary, settingsOpen, setSettingsOpen, setSidebarOpen, sidebarOpen, toast, renameThread } from "./app";
+import { app, scopeOf, currentProject, mode, pinnedSummary, pinnedSummaryExplicit, report, saveSettings, scope, setFolderPickerOpen, setMode, setPinnedSummary, settingsOpen, setSettingsOpen, setSidebarOpen, sidebarOpen, toast, renameThread } from "./app";
+import { topbarExtras } from "./workspace-look";
 import { gridFor } from "./grid";
 import { canGoBack, canGoForward, goHistory, projectIdFromVisit } from "./history";
 import { newThreadIn, openChatProject, openThread } from "./navigate";
@@ -19,6 +20,10 @@ import { cycleThread } from "./thread-cycle";
 import { toggleThreadDetails } from "./thread-details";
 import { openSkills, skillsOpen } from "./skills-workspace";
 import { terminalDrawerAvailable, toggleTerminalDrawer } from "./terminal-drawer";
+
+export function summaryButtonShown(): boolean {
+  return pinnedSummary() && (topbarExtras() || !!focusedThread()?.goal || pinnedSummaryExplicit());
+}
 
 export function focusedThreadId(): string | null {
   if (mode() === "chat" && chatProjectPageId()) return null;
@@ -65,7 +70,7 @@ export const actions = {
     if (studioOpen()) return setStudioAgentOpen(!studioAgentOpen());
     togglePanel();
   },
-  toggleSummary: () => setPinnedSummary(!pinnedSummary()),
+  toggleSummary: () => setPinnedSummary(!summaryButtonShown()),
   toggleTerminalDrawer,
   toggleMode: () => setMode(mode() === "chat" ? "code" : "chat"),
   showTab: (tab: PanelTab) => {

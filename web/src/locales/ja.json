@@ -5256,5 +5256,7 @@
   "toppfelt standard enkel t3-stil prosjekt tråd brødsmule tråddetaljer sidepanel": "トップバー 既定 シンプル t3 スタイル プロジェクト スレッド パンくず スレッドの詳細 サイドパネル",
   "topplinje toppfelt tema og mods palett festet sammendrag nål ikoner ekstra": "トップバー テーマと UI 改造設定 パレット ピン留めした要約 ピン アイコン 追加",
   "ruter del til høyre del nedover delt visning instanser topplinje": "ペイン 右に分割 下に分割 分割表示 インスタンス トップバー",
-  "meldingsfelt kommandoer skills filer skråstrek dollar krøllalfa / $ @ knapper composer": "メッセージ欄 コマンド skills ファイル スラッシュ ドル アットマーク / $ @ ボタン composer"
+  "meldingsfelt kommandoer skills filer skråstrek dollar krøllalfa / $ @ knapper composer": "メッセージ欄 コマンド skills ファイル スラッシュ ドル アットマーク / $ @ ボタン composer",
+  "Spør om hva som helst. @ filer, $ skills, / kommandoer": "何でも質問してください。@ ファイル、$ スキル、/ コマンド",
+  "Spør om hva som helst. / for kommandoer, @ for filer, $ for skills. {shortcut} sender.": "何でも質問してください。コマンドは /、ファイルは @、スキルは $。{shortcut} で送信します。"
 }

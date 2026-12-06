@@ -5256,5 +5256,7 @@
   "toppfelt standard enkel t3-stil prosjekt tråd brødsmule tråddetaljer sidepanel": "top bar default simple t3 style project thread breadcrumb thread details side panel",
   "topplinje toppfelt tema og mods palett festet sammendrag nål ikoner ekstra": "top bar extras theme and mods palette pinned summary pin icons extra",
   "ruter del til høyre del nedover delt visning instanser topplinje": "panes split right split down split view instances top bar",
-  "meldingsfelt kommandoer skills filer skråstrek dollar krøllalfa / $ @ knapper composer": "composer commands skills files slash dollar at sign / $ @ buttons message field"
+  "meldingsfelt kommandoer skills filer skråstrek dollar krøllalfa / $ @ knapper composer": "composer commands skills files slash dollar at sign / $ @ buttons message field",
+  "Spør om hva som helst. @ filer, $ skills, / kommandoer": "Ask anything. @ files, $ skills, / commands",
+  "Spør om hva som helst. / for kommandoer, @ for filer, $ for skills. {shortcut} sender.": "Ask anything. / for commands, @ for files, $ for skills. {shortcut} to send."
 }

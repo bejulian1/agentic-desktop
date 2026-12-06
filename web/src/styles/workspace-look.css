@@ -15,7 +15,7 @@
 
 /* 2. Prosjekt / Tråd: the project quiet, the slash quieter, the title bright. */
 .topbar-thread-crumb {
-  display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; max-width: 40%;
+  display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; max-width: 40%; overflow: hidden;
   transform: translateY(-4px); color: var(--text-3); font-size: var(--text-md); white-space: nowrap;
 }
 .topbar-thread-crumb .crumb-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -37,7 +37,7 @@
 .topbar-right-minimal .icon-button[aria-pressed="true"], .topbar-right-minimal .icon-button[aria-expanded="true"] { background: var(--active); color: var(--text); }
 .topbar-wide-tools { display: contents; }
 
-@media (min-width: 861px) and (max-width: 1020px) {
+@media (min-width: 861px) and (max-width: 1120px) {
   .app.sidebar-open > .topbar .topbar-mid { overflow-x: clip; overflow-y: visible; padding-inline: 3px; margin-inline: -3px; }
   .app.sidebar-open > .topbar .topbar-mode .mode-label { display: none; }
   .app.sidebar-open > .topbar .topbar-thread-crumb { display: none; }
