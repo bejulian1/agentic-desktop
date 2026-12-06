@@ -11,7 +11,7 @@ import { promisify } from "node:util";
 import { sourceText } from "../../shared/i18n.ts";
 import { validPullReference } from "../../shared/linked-pr.ts";
 import type { GitHubCliStatus, GitHubErrorCode, GitHubItem, GitHubProject, GitHubRemote, GitHubStatus, PullWatchStatus, Settings } from "../../shared/protocol.ts";
-import { childEnv } from "./env.ts";
+import { childEnv, githubCliEnv } from "./env.ts";
 import { cloneGitHub } from "./github-git.ts";
 import type { Secrets } from "./secrets.ts";
 
@@ -27,10 +27,9 @@ const MAX_DIFF = 12_000;
 const MAX_LOG = 256 * 1024;
 const exec = promisify(execFile);
 
-async function gh(command: "status" | "token") {
-  const env = childEnv({ names: ["GH_DEBUG", "GH_HOST", "GH_FORCE_TTY"], values: [] });
+async function gh(command: "status" | "token", env?: Record<string, string>) {
   return exec("gh", ["auth", command, "--hostname", "github.com"], {
-    env: { ...env, NO_COLOR: "1", GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" },
+    env: { ...githubCliEnv(env), NO_COLOR: "1", GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" },
     timeout: command === "status" ? TIMEOUT_MS : 3000,
     maxBuffer: 16 * 1024,
     encoding: "utf8",
@@ -42,9 +41,9 @@ function cliLogin(output: string, activeOnly = false): string | undefined {
   return accounts.find(account => account[2] === "true")?.[1] ?? (activeOnly ? undefined : accounts.find(account => !account[2])?.[1]);
 }
 
-export async function inspectGitHubCli(): Promise<GitHubCliStatus> {
+export async function inspectGitHubCli(env?: Record<string, string>): Promise<GitHubCliStatus> {
   try {
-    const { stdout, stderr } = await gh("status");
+    const { stdout, stderr } = await gh("status", env);
     const login = cliLogin(stdout + "\n" + stderr);
     return login ? { state: "signed-in", login } : { state: "unavailable" };
   } catch (err) {
@@ -242,11 +241,13 @@ export class GitHub {
   private account: GitHubStatus | null = null;
   // Never chosen (githubAuth undefined, no token): a signed-in gh is used without asking, so pull
   // requests and issues show up by themselves. Disconnecting saves null and ends this.
+  private env: () => Record<string, string>;
   private autoDetect: boolean;
   private detected: { at: number; cli: GitHubCliStatus } | null = null;
   private detecting: Promise<void> | null = null;
 
-  constructor(secrets: Secrets, auth: { get: () => Settings["githubAuth"]; set: (method: Settings["githubAuth"]) => void }, base = apiBase(), autoDetect?: boolean) {
+  constructor(secrets: Secrets, auth: { get: () => Settings["githubAuth"]; set: (method: Settings["githubAuth"]) => void }, base = apiBase(), autoDetect?: boolean, env = () => childEnv({ names: [], values: secrets.values() })) {
+    this.env = env;
     this.secrets = secrets;
     this.selection = auth.get;
     this.select = auth.set;
@@ -274,7 +275,7 @@ export class GitHub {
     if (this.detected && (this.detected.cli.state === "signed-in" || Date.now() - this.detected.at < CACHE_MS)) return;
     this.detecting ??= (async () => {
       const revision = this.revision;
-      const cli = await inspectGitHubCli();
+      const cli = await inspectGitHubCli(this.env());
       if (revision !== this.revision || !this.undecided()) return;
       this.detected = { at: Date.now(), cli };
       if (cli.state === "signed-in") this.account = this.cliAccount(cli);
@@ -289,7 +290,7 @@ export class GitHub {
     if (method !== "gh") return;
     const revision = this.revision;
     try {
-      const { stdout } = await gh("token");
+      const { stdout } = await gh("token", this.env());
       const token = stdout.trim();
       if (revision === this.revision && plausibleToken(token)) return token;
     } catch {
@@ -309,9 +310,15 @@ export class GitHub {
     await this.detectCli();
     if (this.method() === "gh") {
       const revision = this.revision;
-      const cli = await inspectGitHubCli();
+      const cli = await inspectGitHubCli(this.env());
       if (revision === this.revision) {
-        this.account = this.cliAccount(cli);
+        const account = this.cliAccount(cli);
+        if (this.account && (this.account.login !== account.login || this.account.connected !== account.connected)) {
+          this.revision++;
+          this.cache.clear();
+          this.cacheIdentity = "";
+        }
+        this.account = account;
         // Found by itself and signed out since: back to not chosen, and looked for again later.
         if (this.undecided()) this.detected = { at: Date.now(), cli };
       }
@@ -357,7 +364,7 @@ export class GitHub {
 
   useCli(): Promise<GitHubStatus> {
     return this.change(async () => {
-      const status = await inspectGitHubCli();
+      const status = await inspectGitHubCli(this.env());
       if (status.state === "missing") throw new GitHubError("not-connected", sourceText("GitHub CLI er ikke installert."), 409);
       await this.secrets.set(GITHUB_SECRET, null);
       this.changeAccount("gh", this.cliAccount(status));
@@ -487,6 +494,7 @@ export class GitHub {
   private useCredential(token: string): string {
     const identity = credentialIdentity(token);
     if (this.cacheIdentity !== identity) {
+      if (this.cacheIdentity) this.revision++;
       this.cacheIdentity = identity;
       this.cache.clear();
       // Credentials can also change outside the app, for example with gh auth switch.

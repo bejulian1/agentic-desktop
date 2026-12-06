@@ -127,6 +127,7 @@ async function startAppWithClaim(
   // The label is what Passord og nøkler (Seahorse) shows for the item.
   const secrets = new Secrets(config.dataDir, options.keyring ?? defaultKeyring(), (id) =>
     id === GITHUB_SECRET ? "Agentic Desktop: GitHub-token" : id.startsWith("mcp:") ? `Agentic Desktop: MCP-hemmelighet (${id.split(":").slice(2).join(" ")})` : `Agentic Desktop: API-nøkkel for ${store.provider(id.split(":")[0])?.name ?? id}`,
+    store,
   );
   onFail(() => secrets.idle());
   // Normally a tenth of a second. A locked keyring asks for the password; the start does not wait
@@ -136,7 +137,7 @@ async function startAppWithClaim(
   const security = new Security(config.dataDir);
   const configDirs = new ConfigDirs(options.configDir ?? defaultGlobalConfigDir(), config.dataDir);
 
-  const knownSecrets = () => [security.token, ...secrets.values(), ...store.providers().flatMap(p => apiKeyFor(p, secrets) ?? [])];
+  const knownSecrets = () => [security.token, ...secrets.values(), ...store.providers().flatMap(p => p.apiKeyEnv && process.env[p.apiKeyEnv] ? [process.env[p.apiKeyEnv]!] : [])];
   const scrub = () => ({
     names: store.providers().flatMap((p) => (p.apiKeyEnv ? [p.apiKeyEnv] : [])),
     values: knownSecrets(),
@@ -161,8 +162,8 @@ async function startAppWithClaim(
       store.updateSettings({ githubAuth });
       api.settingsChangedFromKeyring();
     },
-  });
-  const threadInbox = new ThreadInbox(store, threadChanged, ({ repo, number }) => github.pullWatch(repo, number));
+  }, undefined, undefined, env);
+  const threadInbox = new ThreadInbox(store, threadChanged, ({ repo, number }) => github.pullWatch(repo, number), () => github.agentCredentialRevision + secrets.generation(GITHUB_SECRET));
   onFail(() => threadInbox.close());
   // Servers the app's own commands, terminals and Playtest start, for the right panel (servers.ts).
   const servers = new Servers({
@@ -324,6 +325,10 @@ async function startAppWithClaim(
     retryBaseMs: options.retryBaseMs ?? 1000,
     env,
     provider: modelProvider,
+    credentialGeneration: (id) => {
+      const provider = store.provider(id);
+      return provider ? secrets.providerGeneration(provider) : undefined;
+    },
     listModels: (providerId, signal) => {
       const provider = store.provider(providerId);
       if (!provider) return Promise.reject(new Error("Fant ikke leverandøren"));

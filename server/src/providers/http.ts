@@ -2,6 +2,7 @@
 import { repairJson } from "../agent/args.ts";
 import { ProviderError, type Block, type Message } from "./types.ts";
 
+const MAX_EVENT = 4 * 1024 * 1024;
 const STALL_TIMEOUT_MS = 120_000;
 
 export interface SseMessage {
@@ -18,11 +19,108 @@ export interface PostOptions {
 }
 
 export function redact(text: string, secret?: string): string {
-  return secret ? text.split(secret).join("[skjult]") : text;
+  return secret ? text.split(secret).join("[skjult]".includes(secret) ? "…" : "[skjult]") : text;
+}
+
+// Only a suffix that could still complete the key has to wait for the next delta.
+export class StreamingRedactor {
+  private pending = "";
+  private readonly secret: string;
+  private readonly mask: string;
+
+  constructor(secret?: string) {
+    this.secret = secret && secret.length >= 8 ? secret : "";
+    this.mask = this.secret && "[skjult]".includes(this.secret) ? "…" : "[skjult]";
+  }
+
+  push(delta: string): string {
+    if (!this.secret) return delta;
+    const text = this.pending + delta;
+    let cursor = 0;
+    let output = "";
+    for (let match = text.indexOf(this.secret); match !== -1; match = text.indexOf(this.secret, cursor)) {
+      output += text.slice(cursor, match) + this.mask;
+      cursor = match + this.secret.length;
+    }
+    const earliest = Math.max(cursor, text.length - this.secret.length + 1);
+    let hold = text.indexOf(this.secret[0], earliest);
+    while (hold !== -1 && !this.secret.startsWith(text.slice(hold))) hold = text.indexOf(this.secret[0], hold + 1);
+    const end = hold < 0 ? text.length : hold;
+    this.pending = text.slice(end);
+    return output + text.slice(cursor, end);
+  }
+
+  flush(): string {
+    const text = this.pending;
+    this.pending = "";
+    return text;
+  }
+}
+
+export function tokens(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Math.floor(value))) : 0;
+}
+
+// Coalesce tiny network chunks so the limit bounds allocated memory as well as payload bytes.
+class BoundedBytes {
+  private buffer = Buffer.alloc(0);
+  size = 0;
+
+  append(bytes: Uint8Array, limit: number, description: string): void {
+    const next = this.size + bytes.length;
+    if (next > limit) throw new ProviderError(`${description} overskrider grensen på ${limit} byte.`);
+    if (next > this.buffer.length) {
+      const grown = Buffer.allocUnsafe(Math.min(limit, Math.max(next, 256, this.buffer.length * 2)));
+      this.buffer.copy(grown, 0, 0, this.size);
+      this.buffer = grown;
+    }
+    this.buffer.set(bytes, this.size);
+    this.size = next;
+  }
+
+  take(decoder?: TextDecoder): string {
+    const text = decoder ? decoder.decode(this.buffer.subarray(0, this.size)) : this.buffer.toString("utf8", 0, this.size);
+    this.size = 0;
+    return text;
+  }
+}
+
+async function readBounded(res: Response, limit: number, truncate = false): Promise<string> {
+  if (!res.body) return "";
+  const reader = res.body.getReader();
+  const body = new BoundedBytes();
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return body.take();
+      body.append(truncate ? value.subarray(0, limit - body.size) : value, limit, "Svaret fra leverandøren");
+      if (truncate && body.size === limit) return body.take();
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
 }
 
 export function reflectsKey(text: string | undefined, key?: string): boolean {
   return !!(key && text && (text === key || (key.length >= 8 && text.includes(key))));
+}
+
+// Check decoded argument strings as well as their JSON representation. Escaped
+// quotes and backslashes in a credential need not appear literally on the wire.
+export function inputReflectsKey(input: unknown, key?: string): boolean {
+  if (!key) return false;
+  const pending = [input];
+  while (pending.length) {
+    const value = pending.pop();
+    if (typeof value === "string" && reflectsKey(value, key)) return true;
+    if (value && typeof value === "object") {
+      for (const [name, child] of Object.entries(value)) {
+        if (reflectsKey(name, key)) return true;
+        pending.push(child);
+      }
+    }
+  }
+  return false;
 }
 
 export function redactModelValue(text: string, key?: string): string {
@@ -49,7 +147,7 @@ export async function errorFromResponse(res: Response, secret?: string): Promise
     await res.body?.cancel().catch(() => {});
     return new ProviderError("Leverandøren videresender forespørselen. Skriv den endelige API-adressen.", { status: res.status });
   }
-  const body = await res.text().catch(() => "");
+  const body = await readBounded(res, 64 * 1024, true).catch(() => "");
   let message = body;
   try {
     const parsed = JSON.parse(body);
@@ -57,13 +155,45 @@ export async function errorFromResponse(res: Response, secret?: string): Promise
   } catch {
     // Not JSON, keep the raw text.
   }
-  const retryAfter = Number(res.headers.get("retry-after"));
   const detail = redact(String(message || res.statusText), secret);
   return new ProviderError(`HTTP ${res.status}: ${detail.slice(0, 500)}`, {
     status: res.status,
     retryable: res.status === 408 || res.status === 429 || res.status >= 500,
-    retryAfterMs: Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : undefined,
+    retryAfterMs: retryDelay(res.headers.get("retry-after")?.trim()),
   });
+}
+
+const SHORT_DAY = "(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)";
+const LONG_DAY = "(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)";
+const MONTH = "(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)";
+const TIME = "(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]";
+const IMF_FIXDATE = new RegExp(`^${SHORT_DAY}, [0-9]{2} ${MONTH} [0-9]{4} ${TIME} GMT$`);
+const RFC850_DATE = new RegExp(`^${LONG_DAY}, ([0-9]{2})-(${MONTH})-([0-9]{2}) (${TIME}) GMT$`);
+const ASCTIME_DATE = new RegExp(`^${SHORT_DAY} ${MONTH} (?:[0-9]{2}| [0-9]) ${TIME} [0-9]{4}$`);
+
+function retryDelay(value?: string): number | undefined {
+  if (!value) return undefined;
+  let delay: number;
+  if (/^[0-9]+(?:\.[0-9]+)?$/.test(value)) {
+    delay = Number(value) * 1000;
+  } else {
+    const now = Date.now();
+    const obsolete = RFC850_DATE.exec(value);
+    if (obsolete) {
+      const [, day, month, shortYear, time] = obsolete;
+      const cutoff = new Date(now);
+      cutoff.setUTCFullYear(cutoff.getUTCFullYear() + 50);
+      let year = Math.floor(cutoff.getUTCFullYear() / 100) * 100 + Number(shortYear);
+      if (Date.parse(`${day} ${month} ${year} ${time} GMT`) > +cutoff) year -= 100;
+      value = `${day} ${month} ${year} ${time} GMT`;
+    } else if (ASCTIME_DATE.test(value)) {
+      value += " GMT";
+    } else if (!IMF_FIXDATE.test(value)) {
+      return undefined;
+    }
+    delay = Date.parse(value) - now;
+  }
+  return Number.isFinite(delay) && delay > 0 ? delay : undefined;
 }
 
 // POST that yields server-sent events. Fails with a retryable error if the stream stalls.
@@ -72,7 +202,7 @@ export async function* postSse(url: string, options: PostOptions): AsyncGenerato
   const stallMs = options.stallMs ?? STALL_TIMEOUT_MS;
   let timer = setTimeout(() => stall.abort(), stallMs);
   const signal = AbortSignal.any([options.signal, stall.signal]);
-  let reader: ReadableStreamDefaultReader<string> | undefined;
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   try {
     let res: Response;
     try {
@@ -90,12 +220,15 @@ export async function* postSse(url: string, options: PostOptions): AsyncGenerato
     if (!res.ok) throw await errorFromResponse(res, options.secret);
     if (!res.body) throw new ProviderError("Svaret manglet innhold");
 
-    reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
-    let buffer = "";
+    reader = res.body.getReader();
+    const lineBuffer = new BoundedBytes();
+    let firstLineDecoder: TextDecoder | undefined = new TextDecoder("utf-8");
+    let eventBytes = 0;
+    let skipLF = false;
     let data: string[] = [];
     let event: string | undefined;
     for (;;) {
-      let chunk: ReadableStreamReadResult<string>;
+      let chunk: ReadableStreamReadResult<Uint8Array>;
       try {
         chunk = await reader.read();
       } catch (err) {
@@ -105,45 +238,46 @@ export async function* postSse(url: string, options: PostOptions): AsyncGenerato
       }
       clearTimeout(timer);
       timer = setTimeout(() => stall.abort(), stallMs);
-      if (chunk.done) {
-        if (data.length) yield { event, data: data.join("\n") };
-        return;
-      }
-      buffer += chunk.value;
+      const bytes = chunk.value ?? new Uint8Array();
       let start = 0;
-      for (;;) {
-        const lineEnd = indexOfLineEnd(buffer, start);
-        if (lineEnd === -1) break;
-        const line = buffer.slice(start, lineEnd);
-        // A trailing CR may be the first half of CRLF split across chunks.
-        if (buffer[lineEnd] === "\r" && lineEnd + 1 === buffer.length) break;
-        start = lineEnd + (buffer[lineEnd] === "\r" && buffer[lineEnd + 1] === "\n" ? 2 : 1);
-        if (line === "") {
+      for (let i = 0; i <= bytes.length; i++) {
+        const end = i === bytes.length;
+        if (!end && skipLF) {
+          skipLF = false;
+          if (bytes[i] === 10) { start = i + 1; continue; }
+        }
+        if (!end && bytes[i] !== 10 && bytes[i] !== 13) continue;
+        if (i > start) lineBuffer.append(bytes.subarray(start, i), MAX_EVENT, "En linje i leverandørstrømmen");
+        if (end && !chunk.done) break;
+        const lineBytes = lineBuffer.size;
+        const line = lineBuffer.take(firstLineDecoder);
+        firstLineDecoder = undefined;
+        if (!line) {
           if (data.length) yield { event, data: data.join("\n") };
           data = [];
           event = undefined;
+          eventBytes = 0;
         } else if (!line.startsWith(":")) {
+          eventBytes += lineBytes + 1;
+          if (eventBytes > MAX_EVENT) throw new ProviderError("En hendelse i leverandørstrømmen overskrider størrelsesgrensen.");
           const colon = line.indexOf(":");
           const field = colon === -1 ? line : line.slice(0, colon);
           const value = colon === -1 ? "" : line.slice(colon + 1).replace(/^ /, "");
           if (field === "data") data.push(value);
           else if (field === "event") event = value;
         }
+        skipLF = bytes[i] === 13;
+        start = i + 1;
       }
-      buffer = buffer.slice(start);
+      if (chunk.done) {
+        if (data.length) yield { event, data: data.join("\n") };
+        return;
+      }
     }
   } finally {
     clearTimeout(timer);
     await reader?.cancel().catch(() => {});
   }
-}
-
-function indexOfLineEnd(text: string, from: number): number {
-  for (let i = from; i < text.length; i++) {
-    const code = text.charCodeAt(i);
-    if (code === 10 || code === 13) return i;
-  }
-  return -1;
 }
 
 function connectionMessage(err: unknown): string {
@@ -160,8 +294,9 @@ export async function getJson(url: string, headers: Record<string, string>, sign
   }
   if (!res.ok) throw await errorFromResponse(res, secret);
   try {
-    return await res.json();
-  } catch {
+    return JSON.parse(await readBounded(res, 16 * 1024 * 1024));
+  } catch (error) {
+    if (error instanceof ProviderError) throw error;
     throw new ProviderError(signal.aborted ? "Serveren brukte for lang tid på å svare." : "Leverandøren sendte ikke en gyldig JSON-modelliste.");
   }
 }

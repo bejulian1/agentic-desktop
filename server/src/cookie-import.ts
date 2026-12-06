@@ -1,3 +1,4 @@
+import { helperEnv } from "./env.ts";
 // Round 12 (SPEC 26.4): cookies from Chrome, Chromium or Firefox on this machine, so the user is
 // signed in to their sites in the app's own Browser panel.
 //
@@ -346,9 +347,9 @@ function decryptValue(row: Row, keys: { v10: Buffer; v11: Buffer[] }, hashPrefix
 
 // The keyring's password for Chrome or Chromium, through secret-tool. Undefined when it is not
 // there or has no password for the browser.
-function keyringPassword(tool: string, browser: CookieBrowserKind): Promise<string | undefined> {
+function keyringPassword(tool: string, browser: CookieBrowserKind, env: Record<string, string>): Promise<string | undefined> {
   return new Promise((resolve) => {
-    execFile(tool, ["lookup", "application", browser === "chromium" ? "chromium" : "chrome"], { timeout: KEYRING_TIMEOUT_MS, encoding: "utf8", maxBuffer: 64 * 1024 }, (err, stdout) => {
+    execFile(tool, ["lookup", "application", browser === "chromium" ? "chromium" : "chrome"], { env: helperEnv(env), timeout: KEYRING_TIMEOUT_MS, encoding: "utf8", maxBuffer: 64 * 1024 }, (err, stdout) => {
       const password = typeof stdout === "string" ? stdout.replace(/\r?\n$/, "") : "";
       resolve(err || !password ? undefined : password);
     });
@@ -368,7 +369,7 @@ function toBrowserCookie(row: Row, value: string): BrowserCookie | null {
   return { ...base, url: `${row.secure ? "https" : "http"}://${host}${dir}` };
 }
 
-export async function readCookies(home: string, configHome: string, body: { browser?: unknown; profile?: unknown; sites?: unknown }): Promise<{ cookies: ReadCookie[]; label: string; skipped: number; keyringMissing: boolean }> {
+export async function readCookies(home: string, configHome: string, body: { browser?: unknown; profile?: unknown; sites?: unknown }, env = helperEnv()): Promise<{ cookies: ReadCookie[]; label: string; skipped: number; keyringMissing: boolean }> {
   if (!Array.isArray(body.sites) || !body.sites.length) throw new HttpError(400, "Velg minst ett nettsted");
   if (body.sites.length > MAX_SITES || !body.sites.every((s) => typeof s === "string" && s.length > 0 && s.length <= 253)) throw new HttpError(400, "Ugyldige nettsteder");
   const wanted = new Set((body.sites as string[]).map((s) => s.toLowerCase()));
@@ -381,7 +382,7 @@ export async function readCookies(home: string, configHome: string, body: { brow
   let keyringMissing = false;
   if (chosen.browser !== "firefox" && picked.some(isV11)) {
     const tool = findSecretTool();
-    const password = tool ? await keyringPassword(tool, chosen.browser) : undefined;
+    const password = tool ? await keyringPassword(tool, chosen.browser, env) : undefined;
     if (password !== undefined) keys.v11.push(chromeKey(password));
     else keyringMissing = true;
     // Chrome uses an empty password for v11 when the keyring had none to give it.

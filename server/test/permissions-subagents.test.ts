@@ -262,3 +262,31 @@ test("a custom OpenAI-compatible provider takes its first model ID right after i
   assert.equal(added[0].providerId, provider.id);
   assert.ok(added[0].contextWindow > 0);
 });
+
+test("credential rotation replaces cached discovery and discards a late model list", async t => {
+  const h = await startHarness(t);
+  const llm = await startFakeLlm(t);
+  const { model } = await addProvider(h, llm);
+  const lookup = async () => JSON.parse((await h.app.runner.collab.models("", 0, 20_000, { modelId: model.id, available: true })).text).currentProvider;
+  const rotate = (apiKey: string) => h.api("PATCH", `/api/providers/${model.providerId}`, { apiKey });
+  llm.reply((_req, res) => { res.end(JSON.stringify({ data: [{ id: "first-account" }] })); });
+  assert.match(JSON.stringify(await lookup()), /first-account/);
+  await rotate("synth-second-account");
+  const received = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  llm.reply(async (_req, res) => {
+    received.resolve();
+    await release.promise;
+    res.end(JSON.stringify({ data: [{ id: "obsolete-account" }] }));
+  });
+  const stale = lookup();
+  try {
+    await received.promise;
+    await rotate("synth-third-account");
+  } finally { release.resolve(); }
+  assert.ok((await stale).note);
+  llm.reply((_req, res) => { res.end(JSON.stringify({ data: [{ id: "current-account" }] })); });
+  assert.match(JSON.stringify(await lookup()), /current-account/);
+  assert.match(JSON.stringify(await lookup()), /current-account/);
+  assert.equal(llm.requests.length, 3);
+});

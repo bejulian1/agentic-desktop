@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { Store } from "../src/db.ts";
 import { defaultKeyring, MemoryKeyring } from "../src/keyring.ts";
 import { Secrets } from "../src/secrets.ts";
 import { startHarness, tempDir } from "./helpers.ts";
@@ -170,4 +171,107 @@ test("30.1: under node --test velges aldri den ekte nøkkelringen av seg selv", 
   assert.equal(defaultKeyring({ NODE_TEST_CONTEXT: "child-v8" }).kind, "memory");
   assert.equal(defaultKeyring({ AD_KEYRING: "none" }).kind, "none");
   assert.equal(defaultKeyring({}).kind, "secret-service");
+});
+
+test("a deferred keyring snapshot cannot undo newer changes or deletions", async t => {
+  const ring = new MemoryKeyring();
+  await ring.store("a", "a", "synth-old-a");
+  await ring.store("b", "b", "synth-old-b");
+  const secrets = new Secrets(tempDir(t), ring);
+  await secrets.load();
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const load = ring.load.bind(ring);
+  ring.load = async () => {
+    const snapshot = await load();
+    started.resolve();
+    await release.promise;
+    return snapshot;
+  };
+  const sync = secrets.load();
+  await started.promise;
+  const writes = [secrets.set("a", "synth-new-a"), secrets.set("b", null)];
+  release.resolve();
+  await sync;
+  assert.equal(secrets.get("a"), "synth-new-a");
+  assert.equal(secrets.get("b"), undefined);
+  await Promise.all(writes);
+  assert.deepEqual(await load(), { a: "synth-new-a" });
+});
+
+test("failed deletion readback keeps the tombstone for another sync", async t => {
+  const ring = new MemoryKeyring();
+  await ring.store("a", "a", "synth-old-a");
+  const secrets = new Secrets(tempDir(t), ring);
+  await secrets.load();
+  ring.failure = "locked";
+  await secrets.set("a", null);
+  ring.failure = null;
+  const clear = ring.clear.bind(ring);
+  ring.clear = async () => {};
+  assert.equal((await secrets.load()).store, "session");
+  assert.equal(secrets.get("a"), undefined);
+  ring.clear = clear;
+  assert.equal((await secrets.load()).store, "keyring");
+  assert.deepEqual(await ring.load(), {});
+});
+
+test("generations follow the provider, its shared credential and its environment", async t => {
+  const dir = tempDir(t);
+  const store = new Store(dir);
+  t.after(() => store.close());
+  const secrets = new Secrets(dir, new MemoryKeyring(), undefined, store);
+  const provider = store.createProvider({ name: "Fixture", kind: "openai-compatible", apiKeyEnv: "AD_GENERATION_FIXTURE" });
+  const sibling = store.createProvider({ name: "Sibling", kind: "openai-compatible" });
+  const originalEnv = process.env;
+  process.env = { ...originalEnv };
+  delete process.env.AD_GENERATION_FIXTURE;
+  t.after(() => { process.env = originalEnv; });
+  store.updateProvider(provider.id, { credentialId: "shared" });
+  store.updateProvider(sibling.id, { credentialId: "shared" });
+  const generationOf = (id = provider.id) => secrets.providerGeneration(store.provider(id)!);
+  const before = generationOf();
+  const siblingBefore = generationOf(sibling.id);
+  store.updateProvider(provider.id, { name: "renamed" });
+  assert.equal(generationOf(), before);
+  await secrets.set("shared", "synth-first-credential");
+  const after = generationOf();
+  assert.ok(after > before);
+  assert.ok(generationOf(sibling.id) > siblingBefore);
+  assert.deepEqual(filesWith(dir, "synth-first-credential"), []);
+  await secrets.set("shared", null);
+  const removed = generationOf();
+  assert.ok(removed > after);
+  process.env.AD_GENERATION_FIXTURE = "synth-from-env";
+  const fromEnv = generationOf();
+  assert.ok(fromEnv > removed);
+  process.env.AD_GENERATION_OTHER = process.env.AD_GENERATION_FIXTURE;
+  store.updateProvider(provider.id, { apiKeyEnv: "AD_GENERATION_OTHER" });
+  const renamedEnv = generationOf();
+  assert.ok(renamedEnv > fromEnv);
+  store.updateProvider(provider.id, { baseUrl: "https://example.test" });
+  assert.ok(generationOf() > renamedEnv);
+  assert.deepEqual(filesWith(dir, "synth-from-env"), []);
+});
+
+test("pending keyring lookup does not advance persisted generation on restart", async t => {
+  const dir = tempDir(t);
+  const ring = new MemoryKeyring();
+  const store1 = new Store(dir);
+  const provider = store1.createProvider({ name: "Fixture", kind: "openai-compatible", baseUrl: "https://example.test" });
+  const secrets1 = new Secrets(dir, ring, undefined, store1);
+  await secrets1.load();
+  await secrets1.set(provider.id, "synth-stable-restart-key");
+  const initial = secrets1.providerGeneration(store1.provider(provider.id)!);
+  assert.ok(initial >= 1);
+  store1.close();
+
+  const store2 = new Store(dir);
+  t.after(() => store2.close());
+  const secrets2 = new Secrets(dir, ring, undefined, store2);
+  // Before keyring.load() answers, generation is a negative sentinel and does not clobber SQLite.
+  const whilePending = secrets2.providerGeneration(store2.provider(provider.id)!);
+  assert.ok(whilePending < 0);
+  await secrets2.load();
+  assert.equal(secrets2.providerGeneration(store2.provider(provider.id)!), initial);
 });

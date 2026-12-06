@@ -66,7 +66,7 @@ export class Terminals {
     return { terminalId: terminal.id, ...drawer, exited: terminal.exited };
   }
 
-  attachDrawer(client: TerminalClient, options: { projectId: string; terminalId: string; cols: number; rows: number }): void {
+  attachDrawer(client: TerminalClient, options: { projectId: string; terminalId: string; cols?: number | null; rows?: number | null }): void {
     const terminal = this.terminals.get(options.terminalId);
     if (!terminal?.drawer || terminal.projectId !== options.projectId || terminal.closing) {
       client.send({ type: "terminal.closed", terminalId: options.terminalId });
@@ -88,7 +88,7 @@ export class Terminals {
   }
 
   // Attaches to an existing terminal, or starts a new shell in the project folder.
-  open(client: TerminalClient, project: Project, options: { terminalId?: string; cols: number; rows: number }): void {
+  open(client: TerminalClient, project: Project, options: { terminalId?: string; cols?: number | null; rows?: number | null }): void {
     const existing = options.terminalId ? this.terminals.get(options.terminalId) : undefined;
     const terminal = existing?.projectId === project.id && !existing.drawer
       ? existing
@@ -96,7 +96,7 @@ export class Terminals {
     this.attach(client, terminal, options.cols, options.rows);
   }
 
-  private attach(client: TerminalClient, terminal: Terminal, cols: number, rows: number): void {
+  private attach(client: TerminalClient, terminal: Terminal, cols: number | null | undefined, rows: number | null | undefined): void {
     this.flush(terminal);
     terminal.clients.add(client);
     if (!terminal.exited) terminal.pty.resize(clamp(cols, 2, 500), clamp(rows, 1, 300));
@@ -139,7 +139,7 @@ export class Terminals {
     return this.terminals.get(terminalId)?.exited ?? true;
   }
 
-  private spawn(project: Project, options: { title: string; file: string; args: string[]; cols: number; rows: number; extraEnv?: Record<string, string>; drawer?: Terminal["drawer"] }): Terminal {
+  private spawn(project: Project, options: { title: string; file: string; args: string[]; cols?: number | null; rows?: number | null; extraEnv?: Record<string, string>; drawer?: Terminal["drawer"] }): Terminal {
     if (this.terminals.size >= MAX_TERMINALS) throw new Error("For mange åpne terminaler");
     const child = pty.spawn(options.file, options.args, {
       name: "xterm-256color",
@@ -215,7 +215,7 @@ export class Terminals {
     if (terminal && !terminal.exited) terminal.pty.write(data);
   }
 
-  resize(terminalId: string, cols: number, rows: number): void {
+  resize(terminalId: string, cols: number | null | undefined, rows: number | null | undefined): void {
     const terminal = this.terminals.get(terminalId);
     if (terminal && !terminal.exited) terminal.pty.resize(clamp(cols, 2, 500), clamp(rows, 1, 300));
   }
@@ -277,7 +277,7 @@ function signalGroup(pid: number, signal: NodeJS.Signals): void {
   }
 }
 
-function clamp(value: number, min: number, max: number): number {
+function clamp(value: number | null | undefined, min: number, max: number): number {
   return Math.min(Math.max(Math.floor(Number(value)) || min, min), max);
 }
 

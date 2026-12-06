@@ -2,7 +2,7 @@ import type {UiModsState} from "./ui-mods.ts";
 import type { HookEvent, HookOutcome, HooksState } from "./hooks.ts";
 import type { McpState } from "./mcp.ts";
 import type { UserAnswer, UserInputCloseReason, UserQuestion } from "./user-input.ts";
-import type { AcpPlanEntry, AcpSessionState, AcpToolDetail, ApprovalPreview, DriverFailure } from "./acp-session.ts";
+import type { AcpPlanEntry, AcpToolDetail, ApprovalPreview, DriverFailure } from "./acp-session.ts";
 import type { CustomGitHostConfig, DetectedGitHost, LinkedPr } from "./git-hosts.ts";
 export type * from "./acp-session.ts";
 export type * from "./repo-groups.ts";
@@ -1731,11 +1731,11 @@ export type ClientMessage =
   | { type: "thread.unsubscribe"; threadId: string }
   | { type: "project.watch"; projectId: string; directories: string[] }
   | { type: "project.unwatch"; projectId: string }
-  | { type: "terminal.open"; projectId: string; terminalId?: string; cols: number; rows: number }
-  | { type: "terminal.attach"; projectId: string; terminalId: string; cols: number; rows: number }
+  | { type: "terminal.open"; projectId: string; terminalId?: string; cols?: number | null; rows?: number | null }
+  | { type: "terminal.attach"; projectId: string; terminalId: string; cols?: number | null; rows?: number | null }
   | { type: "terminal.detach"; terminalId: string }
   | { type: "terminal.input"; terminalId: string; data: string }
-  | { type: "terminal.resize"; terminalId: string; cols: number; rows: number }
+  | { type: "terminal.resize"; terminalId: string; cols?: number | null; rows?: number | null }
   | { type: "terminal.close"; terminalId: string }
   // Round 10: tabId is the tab in the panel ("" or left out is the first tab; left out on navigate is
   // the tab the panel showed last). browser.open shows a tab, and opens it when it is new.
@@ -1757,10 +1757,7 @@ export type BrowserInput =
   | { kind: "key"; action: "down" | "up" | "char"; key: string; code: string; text?: string; modifiers: number };
 
 export type ServerMessage =
-  | { type: "acp.session"; state: AcpSessionState }
-  | { type: "acp.session.closed"; threadId: string }
   | { type: "checkpoint.created"; checkpoint: TurnCheckpoint }
-  | { type: "drivers.changed"; drivers: DriverAvailability[] }
   | {type:"ui-mods.changed";state:UiModsState}
   | { type: "secret.requests"; requests: SecretRequest[] }
   | { type: "pr-watch.changed"; watches: PrWatch[]; activity?: PrWatchActivity }

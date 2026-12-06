@@ -10,7 +10,7 @@ import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import type { TurnCheckpoint } from "../../../shared/protocol.ts";
 import type { Store } from "../db.ts";
-import { childEnv } from "../env.ts";
+import { helperEnv } from "../env.ts";
 import { isInside } from "../paths.ts";
 
 const PREFIX = "refs/agentic/checkpoints/";
@@ -26,10 +26,9 @@ class GitError extends Error {
   }
 }
 
-function gitEnv(index?: string): NodeJS.ProcessEnv {
-  const env = Object.fromEntries(Object.entries(childEnv({ names: [], values: [] })).filter(([key]) => !/^GIT_/i.test(key)));
+function gitEnv(source = helperEnv()): NodeJS.ProcessEnv {
   return {
-    ...env,
+    ...helperEnv(source),
     LC_ALL: "C",
     GIT_OPTIONAL_LOCKS: "0",
     GIT_NO_REPLACE_OBJECTS: "1",
@@ -38,7 +37,6 @@ function gitEnv(index?: string): NodeJS.ProcessEnv {
     GIT_COMMITTER_NAME: "Agentic Desktop",
     GIT_AUTHOR_EMAIL: "checkpoints@agentic.invalid",
     GIT_COMMITTER_EMAIL: "checkpoints@agentic.invalid",
-    ...(index && { GIT_INDEX_FILE: index }),
   };
 }
 
@@ -79,16 +77,16 @@ interface Workspace {
   metadataPaths: string[];
 }
 
-export async function repository(projectPath: string): Promise<Workspace | null> {
+export async function repository(projectPath: string, env = gitEnv()): Promise<Workspace | null> {
   try {
     const folder = await realpath(projectPath);
-    const top = utf8.decode(await git(folder, ["rev-parse", "--show-toplevel"])).replace(/\n$/, "");
+    const top = utf8.decode(await git(folder, ["rev-parse", "--show-toplevel"], env)).replace(/\n$/, "");
     const root = await realpath(top);
     const scope = path.relative(root, folder).split(path.sep).join("/");
     if (scope) safePath(scope);
     const gitDirs = await Promise.all([
-      git(root, ["rev-parse", "--absolute-git-dir"]),
-      git(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"]),
+      git(root, ["rev-parse", "--absolute-git-dir"], env),
+      git(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"], env),
     ].map(async (result) => realpath(utf8.decode(await result).replace(/\n$/, ""))));
     const metadataPaths = [...new Set(gitDirs)]
       .filter((dir) => isInside(root, dir))
@@ -102,9 +100,9 @@ export async function repository(projectPath: string): Promise<Workspace | null>
   }
 }
 
-async function withIndex<T>(run: (env: NodeJS.ProcessEnv) => Promise<T>): Promise<T> {
+async function withIndex<T>(base: NodeJS.ProcessEnv, run: (env: NodeJS.ProcessEnv) => Promise<T>): Promise<T> {
   const temp = await mkdtemp(path.join(tmpdir(), "agentic-index-"));
-  try { return await run(gitEnv(path.join(temp, "index"))); }
+  try { return await run({ ...base, GIT_INDEX_FILE: path.join(temp, "index") }); }
   finally { await rm(temp, { recursive: true, force: true }); }
 }
 
@@ -162,7 +160,7 @@ async function snapshot(workspace: Workspace, env: NodeJS.ProcessEnv, remembered
       if (error instanceof GitError && error.code === 1) return null;
       throw error;
     }),
-    git(root, ["ls-files", "--stage", "-z", ...scopeArgs]),
+    git(root, ["ls-files", "--stage", "-z", ...scopeArgs], { ...env, GIT_INDEX_FILE: undefined }),
   ]);
   const committed = head
     ? treeEntries(await git(root, ["ls-tree", "-rz", head.toString().trim(), "--", scopePathspec], env), false, excluded)
@@ -225,14 +223,15 @@ function workingStat(root: string, file: string, protectNested = false) {
 }
 
 export async function captureCheckpoint(
-  projectPath: string, threadId: string, turnId: string, summary?: string, phase: "before" | "after" = "before",
+  projectPath: string, threadId: string, turnId: string, summary?: string, phase: "before" | "after" = "before", source?: Record<string, string>,
 ): Promise<TurnCheckpoint | null> {
   const ref = `${PREFIX}${threadId}/${turnId}${phase === "after" ? "-after" : ""}`;
   if (!REF.test(ref)) throw new Error("Invalid Git checkpoint ID");
-  const workspace = await repository(projectPath);
+  const base = gitEnv(source);
+  const workspace = await repository(projectPath, base);
   if (!workspace) return null;
   const { root, key } = workspace;
-  return withIndex(async (env) => {
+  return withIndex(base, async (env) => {
     const { tree, entries } = await snapshot(workspace, env);
     const commit = (await git(root, ["commit-tree", tree, "-m", `Agentic Desktop checkpoint (${phase})`, "-m", key], env)).toString().trim();
     await git(root, ["update-ref", "--no-deref", ref, commit, "0".repeat(commit.length)], env);
@@ -246,12 +245,13 @@ export function listCheckpoints(db: Store, threadId: string): TurnCheckpoint[] {
 
 export interface CheckpointRewind { ok: true; restoredFiles: string[]; removedFiles: string[] }
 
-export async function rewindToCheckpoint(projectPath: string, ref: string): Promise<CheckpointRewind> {
+export async function rewindToCheckpoint(projectPath: string, ref: string, source?: Record<string, string>): Promise<CheckpointRewind> {
   if (!REF.test(ref)) throw new Error("Invalid Git checkpoint ref");
-  const workspace = await repository(projectPath);
+  const base = gitEnv(source);
+  const workspace = await repository(projectPath, base);
   if (!workspace) throw new Error("Could not find the Git checkpoint repository");
   const { root, scope, key, metadataPaths } = workspace;
-  return withIndex(async (env) => {
+  return withIndex(base, async (env) => {
     const commit = (await git(root, ["show-ref", "--hash", "--verify", ref], env)).toString().trim();
     const metadata = (await git(root, ["show", "-s", "--format=%b", commit], env)).toString().trim();
     if (metadata !== key) throw new Error("Checkpoint belongs to a different working directory");
@@ -351,13 +351,14 @@ function removeEmptyDirectories(directory: string, undo: Array<() => void>): voi
   undo.push(() => mkdirSync(directory, { mode }));
 }
 
-export async function pruneThreadCheckpoints(projectPath: string, threadId: string): Promise<void> {
+export async function pruneThreadCheckpoints(projectPath: string, threadId: string, source?: Record<string, string>): Promise<void> {
   if (!/^[A-Za-z0-9_-]+$/.test(threadId)) throw new Error("Invalid Git checkpoint thread ID");
-  const workspace = await repository(projectPath);
+  const base = gitEnv(source);
+  const workspace = await repository(projectPath, base);
   if (!workspace) return;
   const { root } = workspace;
   const prefix = `${PREFIX}${threadId}/`;
-  const refs = (await git(root, ["for-each-ref", "--format=%(refname)", prefix])).toString()
+  const refs = (await git(root, ["for-each-ref", "--format=%(refname)", prefix], base)).toString()
     .split("\n").filter((ref) => ref.startsWith(prefix) && REF.test(ref));
-  if (refs.length) await git(root, ["update-ref", "--stdin"], undefined, refs.map((ref) => `option no-deref\ndelete ${ref}\n`).join(""));
+  if (refs.length) await git(root, ["update-ref", "--stdin"], base, refs.map((ref) => `option no-deref\ndelete ${ref}\n`).join(""));
 }

@@ -11,7 +11,7 @@ import { hang, httpError, openaiChunk, openaiText, sse, startFakeLlm, type FakeL
 import { ofType, startHarness, tempDir, textOf, until, type Harness } from "./helpers.ts";
 
 async function fakeModel(h: Harness, llm: FakeLlm, name: string): Promise<string> {
-  const provider = await h.api("POST", "/api/providers", { kind: "openai-compatible", name, baseUrl: `${llm.url}/v1`, apiKey: "test-key" });
+  const provider = await h.api("POST", "/api/providers", { kind: "openai-compatible", name, baseUrl: `${llm.url}/v1`, apiKey: "synth-provider-" + encodeURIComponent(name) });
   return (await h.api("POST", "/api/models", { providerId: provider.id, name, model: name.toLowerCase(), contextWindow: 100_000 })).id;
 }
 
@@ -171,7 +171,7 @@ test("a 429 the app will not wait for falls back once to the project's fallback 
   const retry = ofType(events, "run.retrying").at(-1)!;
   assert.equal(retry.maxAttempts, 1);
   assert.match(retry.reason, /Primær feilet \(HTTP 429: rate limited[\s\S]*\)\. Bytter til reservemodell: Reserve\./);
-  assert.ok(!retry.reason.includes("test-key"));
+  assert.ok(!retry.reason.includes("synth-provider-"));
   assert.equal(h.app.store.thread(thread.id)!.modelId, primaryId, "the thread keeps its own model");
   assert.deepEqual(await runModelIds(h, thread.id), [reserveId], "the run records the model that answered");
 
@@ -292,4 +292,23 @@ test("a fallback model that is the thread's own model is not tried again", async
   assert.equal(primary.requests.length, 1);
   assert.equal(reserve.requests.length, 0);
   assert.equal(ofType(events, "model.changed").length, 0);
+});
+
+
+test("fallback retains ordinary history while excluding the primary account's private reasoning", async t => {
+  const { h, primary, reserve, primaryId, reserveId } = await pair(t);
+  await h.api("PATCH", "/api/settings", { fallbackModelId: reserveId });
+  const thread = await h.thread(null, "chat", primaryId);
+  primary.reply(sse(openaiChunk({ reasoning_content: "private-primary-state" }) + openaiText("visible history")));
+  await send(h, thread.id, "first turn");
+  await h.finished(thread.id);
+  primary.reply(httpError(429, {}, { "retry-after": "600" }));
+  reserve.reply(sse(openaiText("reserve")));
+  await send(h, thread.id, "second turn");
+  await h.finished(thread.id, 2);
+  assert.notEqual(primary.requests[0].headers.authorization, reserve.requests[0].headers.authorization);
+  assert.match(JSON.stringify(primary.requests[1].body.messages), /private-primary-state/);
+  const replay = JSON.stringify(reserve.requests[0].body.messages);
+  assert.match(replay, /visible history/);
+  assert.doesNotMatch(replay, /private-primary-state/);
 });

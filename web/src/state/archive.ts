@@ -19,7 +19,7 @@ export function openArchive(scope: ArchiveScope = null): void {
 
 async function send(target: ArchiveTarget, archived: boolean): Promise<{ ids: string[]; running: number }> {
   return post<{ ids: string[]; running: number }>("/api/threads/archive", {
-    ...target, archived, ...("projectId" in target && { workspaceKind: "api" }),
+    ...target, archived,
   });
 }
 

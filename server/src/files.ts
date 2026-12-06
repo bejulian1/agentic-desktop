@@ -1,3 +1,4 @@
+import { helperEnv } from "./env.ts";
 // Listing and reading project files, for the file panel, @ mentions and the agent tools.
 import { spawn } from "node:child_process";
 import { readFileSync, readdirSync, statSync } from "node:fs";
@@ -80,10 +81,10 @@ export function readFileContent(root: string, input: string, dataDir: string, ma
 
 // Every file ripgrep would search, which honours .gitignore, also in a folder that is not a git
 // repository. Used for @ mentions.
-export function listAllFiles(root: string): Promise<string[]> {
+export function listAllFiles(root: string, env = helperEnv()): Promise<string[]> {
   return new Promise((resolve) => {
     const child = spawn("rg", ["--no-config", "--files", "--hidden", "--no-require-git", "--glob", "!.git", "--glob", "!node_modules", "--glob", "!.env*"], {
-      cwd: root,
+      cwd: root, env: helperEnv(env),
       stdio: ["ignore", "pipe", "ignore"],
     });
     const chunks: Buffer[] = [];

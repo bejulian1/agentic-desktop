@@ -42,6 +42,44 @@ test("a real PTY in the project folder, with replay after the page reloads", asy
   assert.ok(output(second, opened.terminalId).includes("30 100"), "resize on attach reached the PTY");
 });
 
+test("a hidden terminal reconnect accepts missing and non-finite dimensions on both surfaces", async t => {
+  const h = await startHarness(t);
+  const project = await h.project();
+  const first = await h.socket();
+  first.send({ type: "terminal.open", projectId: project.id });
+  const { terminalId } = await first.waitFor<Opened>(m => m.type === "terminal.opened");
+  first.send({ type: "terminal.input", terminalId, data: "echo HIDDEN-$((4+3))\n" });
+  await saw(first, terminalId, "HIDDEN-7");
+  first.close();
+
+  const second = await h.socket();
+  second.send({ type: "terminal.open", projectId: project.id, terminalId, cols: null, rows: null });
+  const reopened = await second.waitFor<Opened>(m => m.type === "terminal.opened");
+  assert.equal(reopened.terminalId, terminalId);
+  assert.match(reopened.replay, /HIDDEN-7/);
+  second.send({ type: "terminal.resize", terminalId, cols: 100, rows: 30 });
+  second.send({ type: "terminal.input", terminalId, data: "stty size\n" });
+  await saw(second, terminalId, "30 100");
+  // JSON numbers can overflow to Infinity on parsing, even though stringify emits null.
+  second.ws.send(`{"type":"terminal.resize","terminalId":${JSON.stringify(terminalId)},"cols":1e999,"rows":null}`);
+  second.send({ type: "terminal.input", terminalId, data: "stty size\n" });
+  await saw(second, terminalId, "1 500");
+
+  const drawer = await h.api("POST", `/api/projects/${project.id}/terminal-drawer`);
+  second.send({ type: "terminal.attach", projectId: project.id, terminalId: drawer.terminalId, cols: null, rows: null });
+  await second.waitFor<Opened>(m => m.type === "terminal.opened" && m.terminalId === drawer.terminalId && m.surface === "drawer");
+  second.send({ type: "terminal.resize", terminalId: drawer.terminalId });
+  second.send({ type: "terminal.input", terminalId: drawer.terminalId, data: "stty size\n" });
+  await saw(second, drawer.terminalId, "1 2");
+  second.send({ type: "terminal.detach", terminalId: drawer.terminalId });
+  second.send({ type: "terminal.attach", projectId: project.id, terminalId: drawer.terminalId, cols: 90, rows: 25 });
+  second.send({ type: "terminal.input", terminalId: drawer.terminalId, data: "stty size\n" });
+  await saw(second, drawer.terminalId, "25 90");
+  second.send({ type: "terminal.close", terminalId });
+  await second.waitFor(m => m.type === "terminal.exit" && m.terminalId === terminalId);
+  assert.ok(second.received.every(m => m.type !== "error"));
+});
+
 test("several tabs, and two windows on one terminal", async (t) => {
   const h = await startHarness(t);
   const project = await h.project();

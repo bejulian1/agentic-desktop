@@ -58,6 +58,7 @@ export interface OrganizeThreadInput {
 }
 
 export interface CollabHost {
+  credentialGeneration?: (id: string) => number | undefined;
   sendFromThread(threadId: string, text: string, from: ThreadRef, chainId: string): void;
   chainOf(threadId: string): string;
   runningAgentThreads(projectId: string): number;
@@ -277,12 +278,14 @@ export class Collab implements CollabTools {
     const provider = this.store.provider(providerId);
     if (!provider || provider.kind === "mock" || !this.host.listProviderModels) return { error: "Leverandøren har ingen modelliste. Du kan likevel oppgi en modell-ID til thread_create." };
     // A new address or key is another list.
-    const key = JSON.stringify([provider.baseUrl ?? "", provider.credentialId ?? provider.id, provider.apiKeyEnv ?? ""]);
+    const generation = this.host.credentialGeneration?.(providerId);
+    const key = JSON.stringify([generation, provider.baseUrl ?? "", provider.credentialId ?? provider.id, provider.apiKeyEnv ?? ""]);
     const cached = this.listed.get(providerId);
     if (cached && cached.key === key && Date.now() - cached.at < LIST_CACHE_MS) return { models: cached.models };
     try {
       const timeout = AbortSignal.timeout(LIST_TIMEOUT_MS);
       const models = await this.host.listProviderModels(providerId, signal ? AbortSignal.any([signal, timeout]) : timeout);
+      if (generation !== this.host.credentialGeneration?.(providerId)) throw new Error("Provider changed");
       this.listed.set(providerId, { key, at: Date.now(), models });
       return { models };
     } catch {
@@ -356,8 +359,10 @@ export class Collab implements CollabTools {
     const model = this.store.model(input.model);
     if (!model) return fail("Den valgte modellen er ikke lenger tilgjengelig.");
     const assigned = this.store.answerModel(model);
+    const generation = this.host.credentialGeneration?.(model.providerId);
     const start = (worktreePath?: string | null, worktreeBranch?: string | null): ToolResult => {
       signal.throwIfAborted();
+      if (generation !== this.host.credentialGeneration?.(model.providerId)) throw new Error("Modellen eller leverandøren er endret. Velg modell på nytt.");
       const parent = this.store.thread(thread.id);
       const latest = this.store.project(project.id);
       if (!parent || parent.archived || parent.planMode || parent.projectId !== project.id || !latest || latest.path !== project.path ||

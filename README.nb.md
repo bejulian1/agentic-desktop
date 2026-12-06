@@ -162,6 +162,8 @@ Bidrag er velkomne. Les [CONTRIBUTING.md](CONTRIBUTING.md) for oppsett, konvensj
 - **OpenAI GPT 6.1 Sol** (Codex) – videreutvikling, gjennomgang og feilretting fra v0.11.0 til v0.29.0, blant annet agentkommunikasjon og foreldrekjeder.
 - **Google Gemini 4 Neon** – koordinerte 1.2.0–1.3.1 og 1.6.0 i Google Antigravity og orkestrerte 1.6.1 (integrasjon og kontroll før utgivelse); fullførte Kode Studio, bygde innstillingene for differ, nettleser, varsler og sidefane i 1.1.0, det lysere Ocean-temaet og fargede favicons, og harness 17.0 med nettsøk. **Google Gemini** skrev også første versjon av datamappelåsen, gjenkoblingsrettelsen og valget for standardnettleseren.
 
+Claude Fable 5.2 gjennomgikk endringene for nøkkelisolering og gjenoppretting av tråder uavhengig. GPT 6.2 Sol rettet funnene og la til regresjonstester.
+
 Krediteringen beskriver AI-assistanse og innebærer ingen offisiell støtte fra eller tilknytning til Anthropic, OpenAI eller Google. Leverandør- og Git-merkene tilhører sine eiere.
 
 ## Lisens

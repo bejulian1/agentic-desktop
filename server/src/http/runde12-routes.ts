@@ -46,7 +46,7 @@ export function runde12Routes(route: Route, deps: ApiDeps, h: { thread: (id: str
   route("POST", "/api/browser/cookie-sites", ({ body }) => listCookieSites(home(), configHome(), body ?? {}));
   route("POST", "/api/browser/cookie-import", async ({ body }): Promise<CookieImportResult> => {
     const cookies = jar();
-    const read = await readCookies(home(), configHome(), body ?? {});
+    const read = await readCookies(home(), configHome(), body ?? {}, deps.env());
     if (!read.cookies.length) {
       throw new HttpError(422, read.keyringMissing ? "Fant ikke nøkkelen i nøkkelringen, så informasjonskapslene kunne ikke leses" : "Fant ingen informasjonskapsler å importere for nettstedene du valgte");
     }

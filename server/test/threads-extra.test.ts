@@ -10,7 +10,7 @@ import { ofType, startHarness, textOf } from "./helpers.ts";
 async function setup(t: TestContext) {
   const h = await startHarness(t);
   const llm = await startFakeLlm(t);
-  const provider = await h.api("POST", "/api/providers", { kind: "openai-compatible", name: "Fake", baseUrl: `${llm.url}/v1`, apiKey: "k" });
+  const provider = await h.api("POST", "/api/providers", { kind: "openai-compatible", name: "Fake", baseUrl: `${llm.url}/v1`, apiKey: "synth-fixture-account" });
   const model = await h.api("POST", "/api/models", { providerId: provider.id, name: "Fake", model: "fake", contextWindow: 100_000 });
   const project = await h.project(undefined, { permissionMode: "full" });
   return { h, llm, project, modelId: model.id as string };

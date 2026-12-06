@@ -37,6 +37,9 @@ export async function apiWithHeaders<T = any>(method: string, url: string, body?
   try {
     parsed = text ? JSON.parse(text) : undefined;
   } catch {
+    if (res.ok && /(?:\/|\+)json(?:\s*;|$)/i.test(res.headers.get("content-type") ?? "")) {
+      throw new ApiError(res.status, "Ugyldig JSON");
+    }
     parsed = undefined;
   }
   if (!res.ok) {

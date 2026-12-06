@@ -390,7 +390,7 @@ export class Api {
   private async cachedFiles(project: Project): Promise<string[]> {
     const cached = this.fileCache.get(project.id);
     if (cached && Date.now() - cached.at < FILE_CACHE_MS) return cached.files;
-    const files = await listAllFiles(project.path);
+    const files = await listAllFiles(project.path, this.deps.env());
     this.fileCache.set(project.id, { at: Date.now(), files });
     return files;
   }
@@ -1067,10 +1067,12 @@ export class Api {
     // Sent as the stored JSON text, without parsing each event (db.ts, eventsJson).
     this.route("GET", "/api/threads/:id/events", ({ res, params, query }) => {
       this.thread(params.id);
-      const limit = Math.min(Number(query.get("limit") ?? 5000) || 5000, MAX_EVENTS);
+      const limit = Number(query.get("limit") ?? 5000);
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_EVENTS) throw new HttpError(400, "Ugyldig verdi.");
       const tail = Number(query.get("tail"));
+      if (query.has("tail") && (!Number.isSafeInteger(tail) || tail < 1 || tail > MAX_EVENTS)) throw new HttpError(400, "Ugyldig verdi.");
       const rows = tail > 0
-        ? store.eventsTailJson(params.id, Math.min(tail, MAX_EVENTS))
+        ? store.eventsTailJson(params.id, tail)
         : store.eventsJson(params.id, Number(query.get("after") ?? 0) || 0, limit);
       res.setHeader("x-thread-history-revision", String(store.historyRevision(params.id)));
       jsonText(res, `[${rows.join(",")}]`);
@@ -1458,6 +1460,7 @@ export class Api {
       store.updateProvider(params.id, { name, baseUrl, apiKeyEnv, credentialId });
       const cleanup = addressChanged ? secrets.set(previousCredential, null) : undefined;
       const save = apiKey !== undefined ? secrets.set(credentialId, apiKey || null) : undefined;
+      secrets.providerGeneration(store.provider(params.id)!);
       await Promise.all([cleanup, save]);
       this.settingsChanged();
       return this.providerConfigs().find((p) => p.id === params.id);

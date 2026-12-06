@@ -1,6 +1,5 @@
-import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { createHash, randomUUID } from "node:crypto";
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { MAX_SECRET_FIELD_LENGTH, type SecretFieldSpec, type SecretRequest } from "../../../shared/protocol.ts";
 import { secretSetupUrl } from "../../../shared/secret-url.ts";
@@ -56,10 +55,49 @@ function secretRequest(threadId: string, input: unknown): SecretRequest {
   };
 }
 
+function privateDirectory(dir: string): boolean {
+  const stat = lstatSync(dir, { throwIfNoEntry: false });
+  return !!stat?.isDirectory() && (stat.mode & 0o777) === 0o700 && (!process.getuid || stat.uid === process.getuid());
+}
+
+function ensureSecretRoot(root: string): void {
+  try { mkdirSync(root, { mode: 0o700 }); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+  if (!privateDirectory(root)) throw new Error("Utrygg mappe for private forespørsler.");
+}
+
+// Only the process holding the canonical data directory's lock may reclaim its run directories.
+export function recoverSecretRoot(dataDir: string): string {
+  const canonical = realpathSync(dataDir);
+  const runtime = process.env.XDG_RUNTIME_DIR;
+  let root = path.join(canonical, ".private-inputs");
+  if (runtime && path.isAbsolute(runtime)) {
+    try {
+      if (privateDirectory(runtime)) {
+        const scope = createHash("sha256").update(canonical).digest("hex");
+        const candidate = path.join(runtime, `agentic-desktop-private-${scope}`);
+        ensureSecretRoot(candidate);
+        root = candidate;
+      }
+    } catch {
+      // A runtime directory can disappear or be unavailable in a sandbox.
+    }
+  }
+  ensureSecretRoot(root);
+  for (const entry of readdirSync(root)) {
+    if (/^run-[a-zA-Z0-9]{6}$/.test(entry)) rmSync(path.join(root, entry), { recursive: true, force: true });
+  }
+  return root;
+}
+
 // One private directory per run, created only when a user actually submits values.
 export class RunSecrets {
   readonly redact = new RunRedaction();
   private dir?: string;
+
+  private root: string;
+
+  constructor(root: string) { this.root = root; }
 
   get directory(): string | undefined {
     return this.dir;
@@ -68,7 +106,9 @@ export class RunSecrets {
   deliver(fields: SecretFieldSpec[], values: Record<string, string>): Record<string, string> {
     const created: Array<[string, string]> = [];
     try {
-      this.dir ??= mkdtempSync(path.resolve(tmpdir(), "agentic-desktop-secret-")); // mkdtemp creates mode 0700
+      ensureSecretRoot(this.root);
+      if (this.dir && !privateDirectory(this.dir)) this.dir = undefined;
+      this.dir ??= mkdtempSync(path.join(this.root, "run-")); // mkdtemp creates mode 0700
       for (const field of fields) {
         const file = path.join(this.dir, randomUUID());
         created.push([field.name, file]);

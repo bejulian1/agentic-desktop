@@ -136,3 +136,29 @@ test("en database uten history_revision oppgraderes uten å miste tråder eller 
     upgraded.close();
   }
 });
+
+test("event pagination rejects invalid bounds and websocket replay resets at overflow", async t => {
+  const h = await startHarness(t);
+  const thread = await h.thread(null, "chat");
+  for (const limit of ["-1", "0", "1.5", "NaN", "20001"]) {
+    assert.equal((await h.raw("GET", `/api/threads/${thread.id}/events?limit=${limit}`)).status, 400);
+  }
+  const socket = await h.socket();
+  for (const invalid of [
+    { type: "thread.subscribe", threadId: thread.id, afterSeq: -1 },
+    { type: "terminal.input", terminalId: "t", data: {} },
+    { type: "browser.input", projectId: "local", event: { kind: "mouse", action: "up", x: [] } },
+    { type: "project.watch", projectId: "p", directories: [2] },
+  ]) {
+    socket.received.length = 0;
+    socket.send(invalid);
+    await socket.waitFor(m => m.type === "error" && m.message === "Ugyldig melding");
+  }
+  // Populate a contiguous backlog in a single SQLite transaction.
+  using db = new DatabaseSync(path.join(h.app.config.dataDir, "agentic-desktop.db"));
+  db.prepare(`WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n < 20001)
+    INSERT INTO events(thread_id,seq,at,event) SELECT ?, n, 1, '{"type":"notice","text":"ok"}' FROM seq`).run(thread.id);
+  socket.send({ type: "thread.subscribe", threadId: thread.id, afterSeq: 0 });
+  const first = await socket.waitFor(m => m.type === "thread.reset" || m.type === "thread.event");
+  assert.equal(first.type, "thread.reset");
+});

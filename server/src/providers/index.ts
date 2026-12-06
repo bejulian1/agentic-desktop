@@ -13,18 +13,19 @@ export interface ProviderRegistryOptions {
 }
 
 export function apiKeyFor(provider: StoredProvider, secrets: Secrets): string | undefined {
-  return secrets.get(provider.credentialId ?? provider.id) || (provider.apiKeyEnv ? process.env[provider.apiKeyEnv] : undefined);
+  return secrets.providerKey(provider);
 }
 
 export function createProvider(provider: StoredProvider, options: ProviderRegistryOptions): Provider {
   const apiKey = apiKeyFor(provider, options.secrets);
+  const provenance = { providerId: provider.id, credentialGeneration: options.secrets.providerGeneration(provider) };
   switch (provider.kind) {
     case "mock":
       return createMockProvider({ delayMs: options.mockDelayMs });
     case "anthropic":
-      return createAnthropicProvider({ baseUrl: provider.baseUrl, apiKey, stallMs: options.stallMs });
+      return createAnthropicProvider({ provenance, baseUrl: provider.baseUrl, apiKey, stallMs: options.stallMs });
     case "openai-compatible":
       if (!provider.baseUrl) throw new ProviderError("Leverandøren mangler baseUrl");
-      return createOpenAiProvider({ baseUrl: provider.baseUrl, apiKey, localKind: localKindFor(provider), authHeader: providerPreset(provider.presetId)?.authHeader, stallMs: options.stallMs });
+      return createOpenAiProvider({ provenance, baseUrl: provider.baseUrl, apiKey, localKind: localKindFor(provider), authHeader: providerPreset(provider.presetId)?.authHeader, stallMs: options.stallMs });
   }
 }

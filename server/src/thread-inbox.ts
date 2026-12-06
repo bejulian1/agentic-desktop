@@ -6,6 +6,7 @@ import { HttpError } from "./errors.ts";
 
 const HOUR = 3_600_000;
 const SWEEP_EVERY = 5 * 60_000;
+const MISSING_PULL_TTL = 30 * 60_000;
 const WAKE_EVENTS = new Set(["user.message", "user.queued", "run.finished", "approval.requested", "question.requested"]);
 const PARENT_WAKE_EVENTS = new Set(["run.finished", "approval.requested", "question.requested"]);
 
@@ -37,13 +38,17 @@ export class ThreadInbox {
   private checkingPulls = false;
   private closed = false;
   private retryPullsAt = 0;
-  private deadPulls = new Set<string>();
+  private deadPulls = new Map<string, number>();
+  private generation: () => number;
+  private lastGeneration?: number;
 
   constructor(
     store: Store,
     changed: (id: string) => void,
     readPull: (pull: LinkedPr) => Promise<PullWatchStatus>,
+    generation = () => 0,
   ) {
+    this.generation = generation;
     this.store = store;
     this.changed = changed;
     this.readPull = readPull;
@@ -121,27 +126,46 @@ export class ThreadInbox {
     return true;
   }
 
+  private refreshCache(now: number): number {
+    const generation = this.generation();
+    if (generation !== this.lastGeneration) {
+      this.deadPulls.clear();
+      this.retryPullsAt = 0;
+      this.lastGeneration = generation;
+    }
+    for (const [key, expires] of this.deadPulls) if (expires <= now) this.deadPulls.delete(key);
+    return generation;
+  }
+
+  private backOffPulls(resetAt: number | undefined, now: number): void {
+    const retryAt = resetAt && resetAt > now ? Math.min(resetAt, now + HOUR) : now + SWEEP_EVERY;
+    this.retryPullsAt = Math.max(this.retryPullsAt, retryAt);
+  }
+
   async checkThreadPull(id: string, now = Date.now()): Promise<void> {
+    const generation = this.refreshCache(now);
     if (this.closed || now < this.retryPullsAt || !this.store.settings().autoSettleOnPrClose) return;
     const thread = this.store.thread(id);
     if (!thread || !isGitHubLinkedPr(thread.linkedPr) || !canSettle(thread, now)) return;
     const pull = thread.linkedPr;
     if (this.hasServerWatch(thread, pull)) return;
     const key = pullKey(pull);
-    this.deadPulls.delete(key);
+    if (this.deadPulls.has(key)) return;
     try {
       const result = await this.readPull(pull);
-      if (this.closed || !this.store.settings().autoSettleOnPrClose) return;
+      if (generation !== this.generation() || this.closed || !this.store.settings().autoSettleOnPrClose) return;
       if (pullKey(result) === key) this.settlePull(id, result);
     } catch (error) {
+      if (generation !== this.generation()) return;
       if (error instanceof GitHubError) {
-        if (error.code === "not-found") this.deadPulls.add(key);
-        if (error.code === "rate-limit") this.retryPullsAt = error.resetAt ?? Date.now() + SWEEP_EVERY;
+        if (error.code === "not-found") this.deadPulls.set(key, now + MISSING_PULL_TTL);
+        if (error.code === "rate-limit") this.backOffPulls(error.resetAt, now);
       }
     }
   }
 
   async checkPulls(now = Date.now()): Promise<void> {
+    const generation = this.refreshCache(now);
     if (this.closed || this.checkingPulls || now < this.retryPullsAt) return;
     const groups = new Map<string, { pull: LinkedPr; ids: string[] }>();
     for (const thread of this.store.inboxCandidates(now, { linkedPr: true })) {
@@ -156,18 +180,19 @@ export class ThreadInbox {
     this.checkingPulls = true;
     try {
       for (const [key, { pull, ids }] of groups.entries()) {
-        if (this.closed || !this.store.settings().autoSettleOnPrClose) return;
+        if (generation !== this.generation() || this.closed || !this.store.settings().autoSettleOnPrClose) return;
         try {
           const result = await this.readPull(pull);
-          if (this.closed || !this.store.settings().autoSettleOnPrClose) return;
+          if (generation !== this.generation() || this.closed || !this.store.settings().autoSettleOnPrClose) return;
           if (pullKey(result) === key) for (const id of ids) this.settlePull(id, result);
         } catch (error) {
+          if (generation !== this.generation()) return;
           if (error instanceof GitHubError) {
             if (error.code === "not-found") {
-              this.deadPulls.add(key);
+              this.deadPulls.set(key, now + MISSING_PULL_TTL);
               continue;
             }
-            if (error.code === "rate-limit") this.retryPullsAt = error.resetAt ?? Date.now() + SWEEP_EVERY;
+            if (error.code === "rate-limit") this.backOffPulls(error.resetAt, now);
             if (["rate-limit", "not-connected", "bad-token", "offline"].includes(error.code)) return;
           }
         }

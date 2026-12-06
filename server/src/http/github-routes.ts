@@ -42,7 +42,7 @@ export function githubRoutes(route: Route, deps: ApiDeps, h: { project: (id: str
   };
 
   route("GET", "/api/github", () => github.check());
-  route("GET", "/api/github/cli", () => inspectGitHubCli());
+  route("GET", "/api/github/cli", () => inspectGitHubCli(deps.env()));
   route("GET", "/api/github/projects", () => scopes());
 
   route("PUT", "/api/github/token", ({ body }) => run(() => github.connect(body?.token)));
