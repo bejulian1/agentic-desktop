@@ -1,12 +1,32 @@
 import { t } from "../lib/i18n";
-import { Annotation, Compartment, EditorSelection, EditorState, Prec, type ChangeSet, type Transaction } from "@codemirror/state";
-import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers } from "@codemirror/view";
+import { Annotation, Compartment, EditorSelection, EditorState, Prec, StateEffect, StateField, type ChangeSet, type Transaction } from "@codemirror/state";
+import { Decoration, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, type DecorationSet } from "@codemirror/view";
 import { bracketMatching, indentOnInput, indentUnit, syntaxHighlighting } from "@codemirror/language";
 import { classHighlighter } from "@lezer/highlight";
 import { languageFor } from "../panels/editor";
 
 const external = Annotation.define<boolean>();
 const MAX_MATCHES = 5000;
+const MAX_MARKED_LINES = 5000;
+// Code selections hand at most this much text to Siter; the toolbar says so when there is more.
+export const MAX_CODE_SELECTION = 64_000;
+
+// The lines the agent just wrote. They stay marked until the file changes again (the user types, or
+// the buffer is replaced), or the marks are cleared.
+const setAgentLines = StateEffect.define<number[]>();
+const agentLineMark = Decoration.line({ class: "cm-agent-changed" });
+const agentLines = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(marks, tr) {
+    for (const effect of tr.effects) {
+      if (!effect.is(setAgentLines)) continue;
+      const lines = [...new Set(effect.value)].filter((n) => Number.isInteger(n) && n >= 1 && n <= tr.state.doc.lines).sort((a, b) => a - b).slice(0, MAX_MARKED_LINES);
+      return Decoration.set(lines.map((n) => agentLineMark.range(tr.state.doc.line(n).from)));
+    }
+    return tr.docChanged ? Decoration.none : marks;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
 
 const theme = EditorView.theme({
   "&": { height: "100%", fontSize: "var(--code-font-size, 13px)", color: "var(--code-fg, var(--text))", backgroundColor: "var(--code-bg, transparent)" },
@@ -16,20 +36,69 @@ const theme = EditorView.theme({
   ".cm-activeLine": { backgroundColor: "var(--hover)" },
   ".cm-activeLineGutter": { color: "var(--text)", backgroundColor: "transparent" },
   "&.cm-focused": { outline: "none" },
-  ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": { backgroundColor: "var(--selection)" },
+  "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground": { backgroundColor: "var(--selection)" },
   ".cm-cursor": { borderLeftColor: "var(--text)" },
   ".cm-matchingBracket": { backgroundColor: "var(--accent-soft)" },
+  ".cm-agent-changed": { backgroundColor: "color-mix(in srgb, var(--ok) 11%, transparent)", boxShadow: "inset 2px 0 0 var(--ok)" },
 });
 
 type Step = { changes: ChangeSet; selection: EditorSelection };
 export interface StudioEditorSession { state: EditorState; undo: Step[]; redo: Step[]; lastAt: number }
 export interface StudioFindResult { count: number; index: number }
+// A selection in the editor, for Siter / Hva gjør dette?. Lines are 1-based and inclusive; a
+// selection that ends at the very start of a line does not count that line. coords is null when the
+// selection is scrolled out of view.
+export interface StudioCodeSelection {
+  fromLine: number;
+  toLine: number;
+  text: string;
+  length: number;
+  coords: { left: number; top: number; bottom: number } | null;
+}
 export interface StudioEditor {
   session: StudioEditorSession;
   replace(text: string): void;
   find(text: string, backwards?: boolean): StudioFindResult;
+  // The live selection, or the cursor's line when nothing is selected.
+  selection(): StudioCodeSelection;
+  // Forget the shown selection until it changes, so scrolling does not bring the toolbar back.
+  dismissSelection(): void;
+  goToLine(line: number, column?: number, focus?: boolean): void;
+  highlightAgentLines(lines: number[]): void;
   focus(): void;
   destroy(): void;
+}
+
+function describeSelection(view: EditorView, lineWhenEmpty: boolean): StudioCodeSelection | null {
+  const { doc } = view.state;
+  const main = view.state.selection.main;
+  let from = main.from;
+  let to = main.to;
+  if (from === to) {
+    if (!lineWhenEmpty) return null;
+    const line = doc.lineAt(from);
+    from = line.from;
+    to = line.to;
+  }
+  let fromLine = doc.lineAt(from).number;
+  let toLine = doc.lineAt(to).number;
+  if (to > from && toLine > fromLine && doc.lineAt(from).to === from && from + 1 <= to) {
+    from += 1;
+    fromLine = doc.lineAt(from).number;
+  }
+  if (to > from && toLine > fromLine && doc.lineAt(to).from === to) toLine--;
+  const length = to - from;
+  const text = view.state.sliceDoc(from, Math.min(to, from + MAX_CODE_SELECTION));
+  const box = view.scrollDOM.getBoundingClientRect();
+  const start = view.coordsAtPos(from, 1);
+  const end = view.coordsAtPos(to, -1);
+  let coords: StudioCodeSelection["coords"] = null;
+  if (start || end) {
+    const top = Math.max(box.top, start ? start.top : box.top);
+    const bottom = Math.min(box.bottom, end ? end.bottom : box.bottom);
+    if (bottom >= box.top && top <= box.bottom && top <= bottom) coords = { left: (start ?? end)!.left, top, bottom };
+  }
+  return { fromLine, toLine, text, length, coords };
 }
 
 export function createStudioEditor(parent: HTMLElement, options: {
@@ -43,11 +112,33 @@ export function createStudioEditor(parent: HTMLElement, options: {
   onCursor: (line: number, column: number) => void;
   onSave: () => void;
   onSearch: () => void;
+  onSelection?: (selection: StudioCodeSelection | null) => void;
+  // Ctrl+L / Cmd+L: cite the selection, or the cursor's line.
+  onCite?: (selection: StudioCodeSelection) => void;
+  onAgentLinesCleared?: () => void;
 }): StudioEditor {
   const language = new Compartment();
   let alive = true;
   let replaying = false;
   let session: StudioEditorSession;
+  let shown = false;
+  let dismissed = false;
+  const selectionKey = {};
+  // Selection geometry is read in CodeMirror's measure phase, never in the middle of an update.
+  const reportSelection = (view: EditorView, focusedOnly: boolean) => {
+    if (!options.onSelection) return;
+    // Focus is read now: by the measure, Alt+Enter may already have moved it into the toolbar.
+    const show = !focusedOnly || view.hasFocus;
+    view.requestMeasure({
+      key: selectionKey,
+      read: (v) => (show ? describeSelection(v, false) : null),
+      write: (selection) => {
+        if (!alive) return;
+        shown = !!selection;
+        options.onSelection?.(selection);
+      },
+    });
+  };
 
   const record = (tr: Transaction) => {
     if (!tr.docChanged || tr.annotation(external) || replaying) return;
@@ -100,6 +191,7 @@ export function createStudioEditor(parent: HTMLElement, options: {
         indentOnInput(),
         syntaxHighlighting(classHighlighter),
         language.of([]),
+        agentLines,
         theme,
         EditorView.contentAttributes.of({
           "aria-label": t("Rediger {path}", { path: options.path }),
@@ -133,6 +225,7 @@ export function createStudioEditor(parent: HTMLElement, options: {
           { key: "Mod-y", run: (v) => replay(false, v), preventDefault: true },
           { key: "Mod-Shift-z", run: (v) => replay(false, v), preventDefault: true },
           { key: "Mod-a", run: (v) => (v.dispatch({ selection: { anchor: 0, head: v.state.doc.length } }), true) },
+          { key: "Mod-l", run: (v) => { const selection = describeSelection(v, true); if (selection) options.onCite?.(selection); return true; }, preventDefault: true },
           {
             key: "Tab",
             run: (v) => {
@@ -172,6 +265,12 @@ export function createStudioEditor(parent: HTMLElement, options: {
             const line = update.state.doc.lineAt(head);
             options.onCursor(line.number, head - line.from + 1);
           }
+          if (update.startState.field(agentLines).size && !update.state.field(agentLines).size) options.onAgentLinesCleared?.();
+          if (update.selectionSet || update.docChanged) dismissed = false;
+          // A blur alone keeps the toolbar: focus may have moved into it (Alt+Enter).
+          if (!dismissed && (update.view.hasFocus ? update.selectionSet || update.docChanged || update.focusChanged || update.geometryChanged : update.selectionSet || update.docChanged)) {
+            reportSelection(update.view, true);
+          }
         }),
       ],
     }),
@@ -181,6 +280,8 @@ export function createStudioEditor(parent: HTMLElement, options: {
   };
 
   const view = new EditorView({ parent, state: session.state });
+  const scrolled = () => { if (shown && !dismissed) reportSelection(view, false); };
+  view.scrollDOM.addEventListener("scroll", scrolled, { passive: true });
   void languageFor(options.path).then((extension) => {
     if (alive) view.dispatch({ effects: language.reconfigure(extension) });
   }).catch(() => undefined);
@@ -229,9 +330,22 @@ export function createStudioEditor(parent: HTMLElement, options: {
       });
       return { count: matches.length, index: matchIdx + 1 };
     },
+    selection: () => describeSelection(view, true)!,
+    dismissSelection() { dismissed = true; shown = false; },
+    goToLine(line, column = 1, focus = false) {
+      const { doc } = view.state;
+      const target = doc.line(Math.max(1, Math.min(doc.lines, Math.trunc(line) || 1)));
+      const at = target.from + Math.max(0, Math.min(target.length, Math.trunc(column) - 1 || 0));
+      view.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: "center" }) });
+      if (focus) view.focus();
+    },
+    highlightAgentLines(lines) {
+      view.dispatch({ effects: setAgentLines.of(lines) });
+    },
     focus: () => view.focus(),
     destroy() {
       alive = false;
+      view.scrollDOM.removeEventListener("scroll", scrolled);
       session.state = EditorState.create({ doc: view.state.doc, selection: view.state.selection });
       view.destroy();
     },

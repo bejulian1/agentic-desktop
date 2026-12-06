@@ -47,7 +47,7 @@ import { FolderMissingBar } from "./FolderMissingBar";
 import { gitInfo, loadGitInfo } from "../state/home";
 import { displayKeys } from "../state/shortcuts";
 import { registerChatPersonality } from "../state/chat-personality";
-import { composerDeliveries, deliverToComposer, setComposerDeliveries, withCitations } from "../state/composer-delivery";
+import { composerDeliveries, deliverToComposer, parseCodeCitation, setComposerDeliveries, withCitations } from "../state/composer-delivery";
 import { beginNavigation, chatProjectPageId, currentNavigationGeneration, openPalette, openedFileContext } from "../state/nav";
 import { closeProjectPicker, useProjectPicker } from "../state/project-picker";
 import { openGitWorkspace } from "./dialog-state";
@@ -1688,7 +1688,8 @@ export function Composer(props: {
     const startingChips = chips();
     const startingSkill = skill();
     const startingCitations = citations();
-    const cite = (value: string) => withCitations(startingCitations, value, t("Utdrag fra svaret:"));
+    const codeOnly = startingCitations.length > 0 && startingCitations.every((quote) => parseCodeCitation(quote));
+    const cite = (value: string) => withCitations(startingCitations, value, codeOnly ? t("Kode fra prosjektet:") : t("Utdrag fra svaret:"));
     const attachments = startingChips.map(chipRef);
     if (attachments.length > MAX_ATTACHMENTS) return toast(limitText(), "info");
     let usedSkill = skill();
@@ -1971,6 +1972,7 @@ export function Composer(props: {
       draftRevision++;
       const { [key]: _taken, ...rest } = composerDeliveries();
       setComposerDeliveries(rest);
+      const emptyBefore = !textarea.value.trim() && !chips().length && !skill() && !citations().length && !uploading();
       if (delivery.text) {
         const before = textarea.value;
         textarea.value = before ? `${before}\n\n${delivery.text}` : delivery.text;
@@ -1991,6 +1993,8 @@ export function Composer(props: {
         setChips([...chips(), ...incoming.filter((item) => !chips().some((current) => current.key === item.key))]);
       }
       void addImages(delivery.images);
+      // One click asks: only from an empty field, on an idle thread with its folder in place.
+      if (delivery.submit && emptyBefore && !delivery.images.length && !delivery.attachments?.length && !running() && !locked()) queueMicrotask(() => void submit());
     });
   });
 
@@ -2227,16 +2231,29 @@ export function Composer(props: {
         <Show when={citations().length}>
           <ul class="composer-citations" aria-label={t("Sitater")} data-testid="composer-citations">
             <For each={citations()}>
-              {(quote, index) => (
-                <li class="cite-card" data-testid="cite-card" title={quote.length > 600 ? `${quote.slice(0, 600)}…` : quote}>
-                  <IconQuote size={14} />
-                  <span class="cite-text">{quote}</span>
+              {(quote, index) => {
+                const code = parseCodeCitation(quote);
+                const full = code ? `${code.label}\n${code.code}` : quote;
+                return (
+                <li class="cite-card" classList={{ "cite-card-code": !!code }} data-testid="cite-card" data-cite-kind={code ? "code" : "text"} title={full.length > 600 ? `${full.slice(0, 600)}…` : full}>
+                  <Show when={code} fallback={<><IconQuote size={14} /><span class="cite-text">{quote}</span></>}>
+                    {(cited) => (
+                      <>
+                        <IconCode size={14} />
+                        <span class="cite-body">
+                          <span class="cite-label">{cited().label}</span>
+                          <span class="cite-text cite-code">{cited().code}</span>
+                        </span>
+                      </>
+                    )}
+                  </Show>
                   <button type="button" class="cite-x" title={t("Fjern sitatet")} aria-label={t("Fjern sitat {number}", { number: index() + 1 })} onClick={() => {
                     setCitations(citations().filter((_, i) => i !== index()));
                     textarea.focus({ preventScroll: true });
                   }}><IconClose size={11} /></button>
                 </li>
-              )}
+                );
+              }}
             </For>
           </ul>
         </Show>

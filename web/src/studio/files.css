@@ -591,6 +591,380 @@
   font: 11.5px/1.6 var(--font-mono);
 }
 
+/* Filer | Søk: one quiet segmented switch at the top of the sidebar. */
+.studio-side-switch {
+  display: flex;
+  gap: 2px;
+  margin: 0 8px 8px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--surface-2, var(--hover));
+}
+
+.studio-side-switch button {
+  flex: 1;
+  min-height: 24px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.studio-side-switch button:hover {
+  color: var(--text);
+}
+
+.studio-side-switch button[aria-pressed="true"] {
+  color: var(--text);
+  background: var(--bg);
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+.studio-side-switch button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -1px;
+}
+
+.studio-files-mode {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.studio-files-mode[hidden] {
+  display: none;
+}
+
+/* Søk: results grouped by file, with the line number and the hit marked. */
+.studio-project-search {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.studio-project-search .studio-file-filter {
+  margin-bottom: 6px;
+}
+
+.studio-project-search .studio-file-filter .icon-button {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+}
+
+.studio-search-summary {
+  margin: 0 10px 6px;
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--text-3);
+}
+
+.studio-search-results {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 4px 12px;
+}
+
+.studio-search-group + .studio-search-group {
+  margin-top: 6px;
+}
+
+.studio-search-group > header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px 6px 3px;
+  font-size: 11.5px;
+  color: var(--text);
+}
+
+.studio-search-name {
+  flex-shrink: 0;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.studio-search-dir {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  color: var(--text-3);
+}
+
+.studio-search-count-badge {
+  flex-shrink: 0;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--hover);
+  color: var(--text-2);
+  font-size: 10px;
+  text-align: center;
+}
+
+.studio-search-hit {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 6px 4px 10px;
+  border-radius: 5px;
+  text-align: left;
+  font: 11px/1.5 var(--font-mono);
+  color: var(--text-2);
+}
+
+.studio-search-hit:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.studio-search-hit:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.studio-search-line {
+  flex-shrink: 0;
+  min-width: 2.5ch;
+  text-align: right;
+  color: var(--text-3);
+}
+
+.studio-search-preview {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-search-preview mark {
+  border-radius: 2px;
+  background: var(--accent-soft);
+  color: var(--text);
+  box-shadow: inset 0 -1px 0 var(--accent);
+}
+
+/* Quick Open (Ctrl+P): a calm palette near the top of the window. */
+.studio-quick-open-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: max(56px, 10vh) 16px 16px;
+  background: color-mix(in srgb, var(--bg) 35%, transparent);
+}
+
+.studio-quick-open {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 100%);
+  max-height: min(460px, 70vh);
+  border: 1px solid var(--border-strong, var(--border));
+  border-radius: var(--radius-lg, 10px);
+  background: var(--surface, var(--bg));
+  box-shadow: var(--shadow-pop);
+  overflow: hidden;
+}
+
+.studio-quick-open-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-3);
+}
+
+.studio-quick-open-field input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.studio-quick-open-field kbd {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: 10px var(--font-mono);
+  color: var(--text-3);
+}
+
+.studio-quick-open-heading {
+  padding: 8px 12px 2px;
+  font-size: 10.5px;
+  color: var(--text-3);
+}
+
+.studio-quick-open-list {
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  overflow: auto;
+}
+
+.studio-quick-open-list [role="option"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.studio-quick-open-list [role="option"][aria-selected="true"] {
+  background: var(--selected, var(--hover));
+  color: var(--text);
+}
+
+.studio-quick-open-list [role="option"][aria-selected="true"] .studio-quick-open-folder {
+  color: var(--text-2);
+}
+
+.studio-quick-open-name {
+  flex-shrink: 0;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-quick-open-folder {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.studio-quick-open-empty {
+  margin: 0;
+  padding: 14px 12px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+/* The agent at work: a soft pulse on the tab and in the tab bar, then the changed lines marked. */
+.studio-agent-pulse {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--ok);
+  animation: studio-agent-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes studio-agent-pulse {
+  50% { opacity: 0.35; }
+}
+
+.studio-agent-editing {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  align-self: center;
+  max-width: 180px;
+  margin: 0 8px;
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text-2);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.studio-agent-editing > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.studio-agent-editing:hover {
+  color: var(--text);
+}
+
+.studio-agent-editing:focus-visible,
+.studio-agent-diff button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.studio-agent-diff {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 1;
+  min-width: 0;
+  padding: 1px 2px 1px 3px;
+  border: 1px solid color-mix(in srgb, var(--ok) 40%, var(--border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ok) 8%, var(--bg));
+}
+
+.studio-agent-diff .icon-button {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  color: var(--text-3);
+}
+
+.studio-agent-diff .icon-button:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.studio-agent-diff-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.studio-agent-diff-mark {
+  width: 3px;
+  height: 11px;
+  flex-shrink: 0;
+  border-radius: 2px;
+  background: var(--ok);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-agent-pulse {
+    animation: none;
+  }
+}
+
 @media (max-width: 900px) {
   .studio-explorer {
     width: 180px;
@@ -631,5 +1005,17 @@
 
   .studio-file-tab > [role="tab"] > span:not(.studio-dirty) {
     max-width: 85px;
+  }
+
+  .studio-agent-editing > span:last-child {
+    display: none;
+  }
+
+  .studio-agent-editing {
+    margin: 0 6px;
+    padding: 6px;
+    min-width: 24px;
+    min-height: 24px;
+    justify-content: center;
   }
 }

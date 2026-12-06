@@ -1336,6 +1336,20 @@ export interface MentionItem {
   running?: boolean; // threads only
 }
 
+// Kode Studio: GET /api/projects/:id/search?q=… — literal, case-insensitive text search across the
+// project, bounded (200 matches, 60 files, 1 MB per file) and never in .env*, .git or node_modules.
+export interface ProjectSearchMatch {
+  path: string;
+  line: number;
+  column: number; // 1-based, in characters of the full line
+  preview: string; // the line, trimmed and clipped around the match
+}
+
+export interface ProjectSearchResult {
+  matches: ProjectSearchMatch[];
+  truncated: boolean;
+}
+
 export type ThreadEventEnvelope = { seq: number; threadId: string; at: number; event: ThreadEvent };
 
 export type ApprovalDecision = "allow" | "allow-always" | "deny";

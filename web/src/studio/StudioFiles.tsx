@@ -1,18 +1,26 @@
-import { lookupMessage, t } from "../lib/i18n";
+import { lookupMessage, plural, t } from "../lib/i18n";
 import { batch, createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js";
+import { Portal } from "solid-js/web";
 import { createMutable } from "solid-js/store";
-import type { ChangedFile, EditableFile, FileEntry, MentionItem } from "../../../shared/protocol";
+import type { ChangedFile, EditableFile, FileEntry, MentionItem, ProjectSearchMatch } from "../../../shared/protocol";
 import { ApiError, get, post, put } from "../lib/api";
+import { lineDiff } from "../lib/diff";
 import { on, onOpen, send as socketSend } from "../lib/socket";
-import { app, refreshProject } from "../state/app";
+import { app, refreshProject, scope as appScope, toast } from "../state/app";
+import { deliverToComposer, formatCodeCitation } from "../state/composer-delivery";
+import { gridFor } from "../state/grid";
 import { fileRequest, noteRecentFile, registerOpenedFile } from "../state/nav";
+import { setStudioAgentOpen, setStudioMobileView, setStudioTool } from "../state/studio";
 import { currentFileActivity, loadModel, peekModel, retainModel, type ThreadModel } from "../state/thread-model";
 import { FileTreeEntry } from "../panels/FileTree";
 import { FileTypeIcon } from "../ui/FileTypeIcon";
 import { FolderMissingBar } from "../ui/FolderMissingBar";
 import { confirmDialog } from "../ui/dialogs";
-import { IconClose, IconFile, IconFolder, IconPlus, IconSearch } from "../ui/icons";
-import type { StudioEditor, StudioEditorSession, StudioFindResult } from "./editor";
+import { IconClose, IconDiff, IconFile, IconFolder, IconHelp, IconPlus, IconQuote, IconSearch } from "../ui/icons";
+import type { StudioCodeSelection, StudioEditor, StudioEditorSession, StudioFindResult } from "./editor";
+import { ProjectSearch } from "./ProjectSearch";
+import { QuickOpen } from "./QuickOpen";
+import "../styles/response-selection.css";
 import "./files.css";
 
 interface BufferFile {
@@ -33,13 +41,22 @@ interface ProjectBuffers {
   buffers: Map<string, BufferFile>;
   selected: string | null;
   expanded: Set<string>;
+  recent: string[];
   used: number;
 }
+
+// The lines the agent's last write changed in one file, for the marks and «Agenten endret N linjer».
+interface AgentDiff { path: string; lines: number[]; count: number; first: number }
 
 const projects = new Map<string, ProjectBuffers>();
 const MAX_PROJECTS = 8;
 const MAX_TABS = 24;
 const MAX_BUFFERS = 48;
+const MAX_RECENT = 20;
+// Siter takes at most this much code; the editor module says the same, but is loaded on demand.
+const MAX_CITE = 64_000;
+const FILE_TOOLS = ["write_file", "edit_file"];
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 const normalizeText = (text: string | null) => (text ?? "").replace(/\r\n/g, "\n");
 const dirty = (file: BufferFile) => file.text !== normalizeText(file.file.text);
 const totalBuffers = () => [...projects.values()].reduce((n, project) => n + project.buffers.size, 0);
@@ -60,7 +77,7 @@ function projectBuffers(id: string, root: string): ProjectBuffers {
       const old = [...projects].filter(([, p]) => ![...p.buffers.values()].some(dirty)).sort((a, b) => a[1].used - b[1].used)[0];
       if (old) projects.delete(old[0]);
     }
-    cached = { projectId: id, root, buffers: new Map(), selected: null, expanded: new Set(), used: Date.now() };
+    cached = { projectId: id, root, buffers: new Map(), selected: null, expanded: new Set(), recent: [], used: Date.now() };
     // An empty excess project is not retained; the global buffer cap still applies before opening.
     projects.set(key, cached);
   }
@@ -106,6 +123,14 @@ function StudioFilesRoot(props: StudioFilesProps & { rootPath: string }) {
   const [cursor, setCursor] = createSignal({ line: 1, column: 1 });
   const [compare, setCompare] = createSignal(false);
   const [savedNote, setSavedNote] = createSignal("");
+  const [sideMode, setSideMode] = createSignal<"files" | "search">("files");
+  const [quickOpen, setQuickOpen] = createSignal(false);
+  const [codeSel, setCodeSel] = createSignal<StudioCodeSelection | null>(null);
+  const [agentDiffs, setAgentDiffs] = createSignal<Record<string, AgentDiff>>({});
+  const agentDiff = () => {
+    const path = selected();
+    return path ? agentDiffs()[path] ?? null : null;
+  };
 
   const dirs = new Map<string, FileEntry[]>();
   const dirRequests = new Map<string, number>();
@@ -117,6 +142,13 @@ function StudioFilesRoot(props: StudioFilesProps & { rootPath: string }) {
   let host!: HTMLDivElement;
   let tabsEl!: HTMLDivElement;
   let searchInput!: HTMLInputElement;
+  let projectSearchInput: HTMLInputElement | undefined;
+  let codeBar: HTMLDivElement | undefined;
+  // Applied when the editor for that file is mounted: a search hit's line, or the agent's first change.
+  let pendingJump: { path: string; line: number; column: number } | null = null;
+  let scrollToAgentChange: string | null = null;
+  let pendingFocus: string | null = null;
+  let suppressAutoFocus = false;
   let newInput!: HTMLInputElement;
   let newFileButton: HTMLButtonElement | undefined;
   let editor: StudioEditor | undefined;
@@ -158,6 +190,31 @@ function StudioFilesRoot(props: StudioFilesProps & { rootPath: string }) {
     return parts.join("/") || null;
   });
 
+  // The file the agent is writing right now (write_file / edit_file), for «Agenten redigerer…».
+  const editing = createMemo(() => {
+    const task = working();
+    const path = workingPath();
+    // Waiting for approval counts too: Studio shows the file before the user allows the write.
+    return task && path && FILE_TOOLS.includes(task.tool ?? "") && ["pending", "awaiting-approval", "running"].includes(task.status) ? path : null;
+  });
+  // Credit at most one disk change per agent file task, and only while the task is active or just finished.
+  const creditedTasks = new Set<string>();
+  const followedTasks = new Set<string>();
+  let lastFinishedTask: { id: string; path: string; at: number } | null = null;
+  const AGENT_CREDIT_WINDOW_MS = 10_000;
+  const taskEligibleForPath = (task: ReturnType<typeof working>, path: string, seen: Set<string>) => {
+    if (!task || !FILE_TOOLS.includes(task.tool ?? "") || workingPath() !== path) return false;
+    if (seen.has(task.id) || ["error", "denied", "cancelled"].includes(task.status)) return false;
+    if (["pending", "awaiting-approval", "running"].includes(task.status)) return true;
+    return task.status === "done" && lastFinishedTask?.id === task.id && Date.now() - lastFinishedTask.at < AGENT_CREDIT_WINDOW_MS;
+  };
+  const claimAgentWrite = (path: string) => {
+    const task = working();
+    if (!taskEligibleForPath(task, path, creditedTasks)) return false;
+    creditedTasks.add(task!.id);
+    return true;
+  };
+
   // Show the same non-reverted thread diff counts (+N -M) as the Files panel.
   const changes = createMemo(() => {
     const files = new Map<string, ChangedFile>();
@@ -190,6 +247,7 @@ function StudioFilesRoot(props: StudioFilesProps & { rootPath: string }) {
   }
 
   function select(path: string) {
+    cache.recent = [path, ...cache.recent.filter((p) => p !== path)].slice(0, MAX_RECENT);
     cache.selected = path;
     setSelected(path);
     setCompare(false);
@@ -209,28 +267,92 @@ function StudioFilesRoot(props: StudioFilesProps & { rootPath: string }) {
     setExpanded(next);
   }
 
-  async function openFile(path: string, focus = true) {
-    if (cache.buffers.has(path)) { if (focus) select(path); return; }
-    if (folderMissing()) return;
+  async function openFile(path: string, focus = true, options: { quiet?: boolean; agentWrite?: boolean; preserveFocus?: boolean } = {}): Promise<boolean> {
+    if (cache.buffers.has(path)) {
+      if (focus) {
+        if (options.preserveFocus) suppressAutoFocus = true;
+        select(path);
+      }
+      return true;
+    }
+    if (folderMissing()) return false;
     if (cache.buffers.size >= MAX_TABS || totalBuffers() >= MAX_BUFFERS) {
       setError(t("Lagre og lukk noen faner før du åpner flere filer."));
-      return;
+      return false;
     }
     const generation = focus ? ++request : request;
     if (focus) setLoading(path);
     setError("");
     try {
       const file = await get<EditableFile>(`/api/projects/${props.projectId}/file/edit?path=${encodeURIComponent(path)}`);
-      if (!alive || (focus && request !== generation)) return;
-      if (!cache.buffers.has(path)) cache.buffers.set(path, createMutable({ file, text: normalizeText(file.text), saving: false, request: 0 }));
+      if (!alive || (focus && request !== generation)) return false;
+      if (!cache.buffers.has(path)) {
+        cache.buffers.set(path, createMutable({ file, text: normalizeText(file.text), saving: false, request: 0 }));
+        // Mark all lines only when write_file created a new file; if it rewrote an existing file
+        // that was never open in Studio, we have no prior buffer to diff accurately.
+        const changed = changes().get(path);
+        if (options.agentWrite && typeof file.text === "string" && (!changed || changed.change === "added")) {
+          noteAgentChange(path, "", normalizeText(file.text));
+        }
+      }
       noteRecentFile(props.projectId, path);
       expandTo(path);
       touch();
-      if (focus) select(path);
+      if (focus) {
+        if (options.preserveFocus) suppressAutoFocus = true;
+        select(path);
+      }
+      return true;
     } catch (err) {
-      if (alive && (!focus || request === generation)) setError((err as Error).message);
+      if (alive && !options.quiet && (!focus || request === generation)) setError((err as Error).message);
+      return false;
     } finally {
       if (alive && focus && request === generation) setLoading(null);
+    }
+  }
+
+  // Marks the lines the agent changed, and (when following) scrolls to the first one. Pure
+  // deletions mark nothing but still say how many lines went, and scroll to where they were.
+  function noteAgentChange(path: string, before: string, after: string) {
+    const { lines } = lineDiff(before, after);
+    const added = lines.flatMap((line) => (line.kind === "add" && line.newLine ? [line.newLine] : []));
+    const removed = lines.filter((line) => line.kind === "del").length;
+    if (!added.length && !removed) return;
+    const deletedAt = lines.findIndex((line) => line.kind === "del");
+    const first = added[0] ?? lines.slice(deletedAt).find((line) => line.newLine)?.newLine ?? Math.max(1, after.split("\n").length);
+    const diff = { path, lines: added, count: added.length || removed, first };
+    setAgentDiffs((prev) => ({ ...prev, [path]: diff }));
+    if (editor && editorPath === path) {
+      editor.highlightAgentLines(diff.lines);
+      if (follow()) editor.goToLine(diff.first);
+    } else {
+      scrollToAgentChange = follow() ? path : null;
+    }
+  }
+
+  function clearAgentDiff(path = selected()) {
+    if (!path) return;
+    if (editorPath === path) editor?.highlightAgentLines([]);
+    if (scrollToAgentChange === path) scrollToAgentChange = null;
+    setAgentDiffs((prev) => {
+      if (!(path in prev)) return prev;
+      const next = { ...prev };
+      delete next[path];
+      return next;
+    });
+  }
+
+  // Search hits open the file at the line; the editor may still be on its way.
+  async function openAt(match: ProjectSearchMatch) {
+    pendingJump = { path: match.path, line: match.line, column: match.column };
+    const opened = await openFile(match.path);
+    if (!opened) {
+      if (pendingJump?.path === match.path) pendingJump = null;
+      return;
+    }
+    if (alive && editor && editorPath === match.path && pendingJump?.path === match.path) {
+      editor.goToLine(match.line, match.column, true);
+      pendingJump = null;
     }
   }
 
@@ -262,6 +384,7 @@ function StudioFilesRoot(props: StudioFilesProps & { rootPath: string }) {
         file.conflict = disk;
         file.conflictKept = false;
       } else {
+        const before = file.text;
         batch(() => {
           file.text = normalizeText(disk.text);
           file.conflict = undefined;
@@ -270,6 +393,10 @@ function StudioFilesRoot(props: StudioFilesProps & { rootPath: string }) {
           if (editorPath === path) editor?.replace(file.text);
           file.file = disk;
         });
+        if (before !== file.text) {
+          if (claimAgentWrite(path)) noteAgentChange(path, before, file.text);
+          else clearAgentDiff(path);
+        }
       }
       touch();
     } catch (err) {
@@ -374,6 +501,7 @@ function StudioFilesRoot(props: StudioFilesProps & { rootPath: string }) {
     const paths = [...cache.buffers.keys()];
     const at = paths.indexOf(path);
     cache.buffers.delete(path);
+    clearAgentDiff(path);
     touch();
     if (selected() === path) {
       const next = paths[at + 1] ?? paths[at - 1] ?? null;
@@ -529,8 +657,10 @@ function StudioFilesRoot(props: StudioFilesProps & { rootPath: string }) {
       }
       const task = working();
       const path = workingPath();
-      if (follow() && path && task && ["write_file", "edit_file"].includes(task.tool ?? "") && changesList.some((p) => p === "." || p === path || path.startsWith(p + "/"))) {
-        void openFile(path, !current() || !dirty(current()!));
+      if (follow() && path && task && taskEligibleForPath(task, path, followedTasks) && changesList.some((p) => p === "." || p === path || path.startsWith(p + "/"))) {
+        followedTasks.add(task.id);
+        const credit = !cache.buffers.has(path) && task.tool === "write_file" && claimAgentWrite(path);
+        void openFile(path, !current() || !dirty(current()!), { agentWrite: credit, preserveFocus: true });
       }
     }, 80);
   }));
@@ -571,16 +701,44 @@ function StudioFilesRoot(props: StudioFilesProps & { rootPath: string }) {
     if (active() && req?.projectId === props.projectId) untrack(() => { void openFile(req.path); });
   });
 
-  let followed = "";
+  let seenModel: ThreadModel | undefined;
   createEffect(() => {
+    const currentModel = model();
     const task = working();
     const path = workingPath();
+    const modelChanged = currentModel !== seenModel;
+    seenModel = currentModel;
+    if (modelChanged && task?.status === "done") {
+      creditedTasks.add(task.id);
+    } else if (task && path && task.status === "done" && FILE_TOOLS.includes(task.tool ?? "") && lastFinishedTask?.id !== task.id) {
+      lastFinishedTask = { id: task.id, path, at: Date.now() };
+    }
     const visible = active();
     const following = follow();
-    if (!visible || !following || !task || !path || task.status !== "done" || !["write_file", "edit_file"].includes(task.tool ?? "")) return;
-    if (followed === task.id) return;
-    followed = task.id;
-    untrack(() => { void openFile(path, !current() || !dirty(current()!)); });
+    if (!visible || !following || !task || !path || task.status !== "done" || !FILE_TOOLS.includes(task.tool ?? "")) return;
+    if (followedTasks.has(task.id)) return;
+    followedTasks.add(task.id);
+    untrack(() => {
+      const credit = !cache.buffers.has(path) && task.tool === "write_file" && claimAgentWrite(path);
+      void openFile(path, !current() || !dirty(current()!), { agentWrite: credit, preserveFocus: true });
+    });
+  });
+
+  // While the agent writes, follow it to that file at once, unless the open tab holds a draft.
+  let editingFollowed = "";
+  createEffect(() => {
+    const path = editing();
+    const task = working();
+    if (!path || !task || !active() || !follow() || folderMissing()) return;
+    const key = `${task.id}:${path}`;
+    if (editingFollowed === key) return;
+    editingFollowed = key;
+    untrack(() => {
+      const open = current();
+      if (selected() === path || (open && dirty(open))) return;
+      if (cache.buffers.has(path)) { suppressAutoFocus = true; select(path); }
+      else if (task.tool === "edit_file") void openFile(path, true, { quiet: true, preserveFocus: true });
+    });
   });
 
   createEffect(() => {
@@ -614,7 +772,8 @@ function StudioFilesRoot(props: StudioFilesProps & { rootPath: string }) {
       const [path, present, readOnly, binary, truncated, textAvailable, tabSize, wrapCode] = JSON.parse(key) as [string | null, boolean, boolean, boolean, boolean, boolean, number, boolean];
       const file = path ? cache.buffers.get(path) : undefined;
       const generation = ++editorGeneration;
-      const restoreFocus = !!editor && host.contains(document.activeElement);
+      const keepFocus = !suppressAutoFocus && !!editor && host.contains(document.activeElement);
+      suppressAutoFocus = false;
       if (editor) {
         editor.destroy();
         const old = cache.buffers.get(editorPath ?? "");
@@ -622,6 +781,7 @@ function StudioFilesRoot(props: StudioFilesProps & { rootPath: string }) {
       }
       editor = undefined;
       editorPath = null;
+      setCodeSel(null);
       if (!present || !file || !path || !textAvailable || binary || truncated) return;
       void import("./editor").then(({ createStudioEditor }) => {
         if (!alive || editorGeneration !== generation || selected() !== path) return;
@@ -636,10 +796,24 @@ function StudioFilesRoot(props: StudioFilesProps & { rootPath: string }) {
           onCursor: (line, column) => setCursor({ line, column }),
           onSave: () => void save(path),
           onSearch: () => { setSearchOpen(true); queueMicrotask(() => { searchInput?.focus(); searchInput?.select(); }); },
+          onSelection: (selection) => setCodeSel(selection && selection.text.trim() ? selection : null),
+          onCite: (selection) => citeCode(false, selection),
+          onAgentLinesCleared: () => clearAgentDiff(path),
         });
         file.session = editor.session;
         editorPath = path;
-        if (restoreFocus && document.activeElement === document.body) editor.focus();
+        const marks = agentDiffs()[path];
+        if (marks) {
+          editor.highlightAgentLines(marks.lines);
+          if (scrollToAgentChange === path) editor.goToLine(marks.first);
+        }
+        if (scrollToAgentChange === path) scrollToAgentChange = null;
+        if (pendingJump?.path === path) {
+          editor.goToLine(pendingJump.line, pendingJump.column, true);
+          pendingJump = null;
+        }
+        if (pendingFocus === path) { pendingFocus = null; editor.focus(); }
+        if (keepFocus && document.activeElement === document.body) editor.focus();
       }).catch((err) => { if (alive && editorGeneration === generation) setError((err as Error).message); });
     });
   });
@@ -679,6 +853,122 @@ function StudioFilesRoot(props: StudioFilesProps & { rootPath: string }) {
     queueMicrotask(() => newFileButton?.focus());
   }
 
+  // Siter / Hva gjør dette?: the code with its file:line label as a removable card in the Kodeagent's
+  // field. «Hva gjør dette?» also asks at once, but only from an empty field on an idle thread.
+  const narrow = () => {
+    const toggle = document.querySelector(".studio-mobile-switch");
+    return !!toggle && getComputedStyle(toggle).display !== "none";
+  };
+  function citeCode(ask: boolean, given?: StudioCodeSelection) {
+    const path = editorPath;
+    const selection = given ?? editor?.selection();
+    if (!path || !selection || folderMissing() || !selection.text.trim()) return;
+    if (selection.length > MAX_CITE) {
+      toast(t("Velg inntil 64 000 tegn"), "info");
+      return;
+    }
+    clearCodeSel();
+    const citation = formatCodeCitation(path, selection.fromLine, selection.toLine, selection.text);
+    setStudioAgentOpen(true);
+    if (narrow()) setStudioMobileView("agent");
+    deliverToComposer(props.threadId() ?? gridFor(appScope()).focused(), {
+      text: ask ? t("Hva gjør denne koden?") : "",
+      images: [],
+      citations: [citation],
+      ...(ask ? { submit: true } : {}),
+    });
+  }
+
+  function clearCodeSel() {
+    editor?.dismissSelection();
+    setCodeSel(null);
+  }
+
+  const placeCodeBar = () => {
+    const coords = codeSel()?.coords;
+    if (!codeBar || !coords) return;
+    const margin = 8;
+    const above = coords.top - codeBar.offsetHeight - 8;
+    codeBar.style.left = `${Math.max(margin, Math.min(coords.left - 8, innerWidth - codeBar.offsetWidth - margin))}px`;
+    codeBar.style.top = `${Math.max(margin, Math.min(above >= margin ? above : coords.bottom + 8, innerHeight - codeBar.offsetHeight - margin))}px`;
+  };
+  createEffect(() => { codeSel(); queueMicrotask(placeCodeBar); });
+  createEffect(() => { if (!active() || folderMissing()) setCodeSel(null); });
+
+  function openProjectSearch() {
+    if (narrow()) setStudioMobileView("files");
+    setTreeOpen(true);
+    setSideMode("search");
+    queueMicrotask(() => { projectSearchInput?.focus(); projectSearchInput?.select(); });
+  }
+
+  // Ctrl+P (Quick Open) and Ctrl+Shift+F (Søk) belong to Studio only while it is on screen, so they
+  // never take the browser's print, the terminal's readline keys, or an open dialog's keys.
+  const inside = (node: EventTarget | null, element: Element | undefined) => !!element && node instanceof Node && element.contains(node);
+  const overlayOpen = () => !!document.querySelector('.dialog, .palette, [role="dialog"], [role="alertdialog"], [aria-modal="true"]');
+  const onKey = (event: KeyboardEvent) => {
+    if (!alive || !active() || event.isComposing) return;
+    const mod = isMac ? event.metaKey : event.ctrlKey;
+    const logical = event.key.toLowerCase();
+    const key = !logical || logical === "unidentified" ? (event.code === "KeyP" ? "p" : event.code === "KeyF" ? "f" : logical) : logical;
+    const inTerminalOrBrowser = event.target instanceof Element && !!event.target.closest(".xterm, .browser-panel");
+    if (mod && !event.altKey && !event.shiftKey && key === "p") {
+      if (inTerminalOrBrowser || overlayOpen()) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!folderMissing()) setQuickOpen(true);
+      return;
+    }
+    if (mod && !event.altKey && event.shiftKey && key === "f") {
+      if (inTerminalOrBrowser || overlayOpen()) return;
+      event.preventDefault();
+      event.stopPropagation();
+      openProjectSearch();
+      return;
+    }
+    if (!codeSel()) return;
+    const inBar = inside(event.target, codeBar);
+    if (!inBar && !inside(event.target, host)) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      clearCodeSel();
+      if (inBar) editor?.focus();
+    } else if (event.altKey && event.key === "Enter" && !inBar) {
+      event.preventDefault();
+      event.stopPropagation();
+      codeBar?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
+    } else if (inBar && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+      event.preventDefault();
+      event.stopPropagation();
+      const buttons = [...codeBar!.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
+      const index = buttons.indexOf(event.target as HTMLButtonElement);
+      buttons[event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : (index + (event.key === "ArrowLeft" ? -1 : 1) + buttons.length) % buttons.length]?.focus();
+    }
+  };
+  // Clicking the toolbar must not move focus or the editor's selection; clicking outside dismisses it.
+  const onPointer = (event: PointerEvent) => {
+    if (inside(event.target, codeBar)) event.preventDefault();
+    else if (codeSel() && !inside(event.target, host)) clearCodeSel();
+  };
+  const onFocus = (event: FocusEvent) => { if (codeSel() && !inside(event.target, codeBar) && !inside(event.target, host)) clearCodeSel(); };
+  document.addEventListener("keydown", onKey, true);
+  document.addEventListener("pointerdown", onPointer, true);
+  document.addEventListener("focusin", onFocus);
+  window.addEventListener("resize", clearCodeSel);
+  onCleanup(() => {
+    document.removeEventListener("keydown", onKey, true);
+    document.removeEventListener("pointerdown", onPointer, true);
+    document.removeEventListener("focusin", onFocus);
+    window.removeEventListener("resize", clearCodeSel);
+  });
+
+  const recentFiles = () => {
+    revision();
+    const open = [...cache.buffers.keys()];
+    return [...cache.recent.filter((path) => cache.buffers.has(path)), ...open.filter((path) => !cache.recent.includes(path))];
+  };
+
   const title = () => project()?.name ?? t("Prosjekt");
   const oldDrafts = () => {
     revision();
@@ -693,6 +983,18 @@ function StudioFilesRoot(props: StudioFilesProps & { rootPath: string }) {
         <header class="studio-explorer-head">
           <span><IconFolder size={14} /><strong>{title()}</strong></span>
           <button
+            type="button"
+            class="icon-button"
+            aria-label={t("Åpne fil raskt")}
+            title={t("Åpne fil raskt · Ctrl+P")}
+            aria-haspopup="dialog"
+            disabled={folderMissing()}
+            data-testid="studio-quick-open-button"
+            onClick={() => setQuickOpen(true)}
+          >
+            <IconSearch size={14} />
+          </button>
+          <button
             ref={newFileButton}
             type="button"
             class="icon-button"
@@ -704,6 +1006,15 @@ function StudioFilesRoot(props: StudioFilesProps & { rootPath: string }) {
             <IconPlus size={15} />
           </button>
         </header>
+        <div class="studio-side-switch" role="group" aria-label={t("Sidefelt")}>
+          <button type="button" aria-pressed={sideMode() === "files"} onClick={() => setSideMode("files")}>{t("Filer")}</button>
+          <button type="button" aria-pressed={sideMode() === "search"} title={t("Søk i prosjektet · Ctrl+Shift+F")} onClick={openProjectSearch}>{t("Søk")}</button>
+        </div>
+        {/* Both views stay mounted, so a search survives a look at the tree. */}
+        <div class="studio-files-mode" hidden={sideMode() !== "search"}>
+          <ProjectSearch projectId={props.projectId} disabled={folderMissing()} ref={(input) => { projectSearchInput = input; }} onOpen={(match) => void openAt(match)} />
+        </div>
+        <div class="studio-files-mode" hidden={sideMode() !== "files"}>
         <label class="studio-file-filter">
           <IconSearch size={13} />
           <input
@@ -782,6 +1093,7 @@ function StudioFilesRoot(props: StudioFilesProps & { rootPath: string }) {
             </Show>
           </Show>
         </div>
+        </div>
         <footer class="studio-explorer-foot">
           <button type="button" aria-label={t("Følg agentens filer")} aria-pressed={follow()} classList={{ active: follow() }} onClick={() => setFollow(!follow())}>
             <span class="studio-live-dot" aria-hidden="true" />
@@ -847,6 +1159,7 @@ function StudioFilesRoot(props: StudioFilesProps & { rootPath: string }) {
                     >
                       <FileTypeIcon name={path} size={15} />
                       <span>{path.split("/").at(-1)}</span>
+                      <Show when={editing() === path}><span class="studio-agent-pulse" aria-hidden="true" /></Show>
                       <Show when={dirty(file)}><span class="studio-dirty" aria-label={t("Ulagrede endringer")}>●</span></Show>
                     </button>
                     <button type="button" class="studio-tab-close" aria-label={t("Lukk {path}", { path })} title={t("Lukk {path}", { path })} disabled={file.saving} onClick={() => void close(path)}>
@@ -857,6 +1170,21 @@ function StudioFilesRoot(props: StudioFilesProps & { rootPath: string }) {
               }}
             </For>
           </div>
+          <Show when={editing()}>
+            {(path) => (
+              <button
+                type="button"
+                class="studio-agent-editing"
+                data-testid="studio-agent-editing"
+                title={t("Agenten redigerer {path}", { path: path() })}
+                aria-label={t("Agenten redigerer {path}", { path: path() })}
+                onClick={() => void openFile(path(), true, { quiet: true })}
+              >
+                <span class="studio-agent-pulse" aria-hidden="true" />
+                <span>{t("Agenten redigerer…")}</span>
+              </button>
+            )}
+          </Show>
         </div>
         <Show when={error() && !folderMissing()}>
           <div class="studio-error" role="alert">
@@ -871,6 +1199,18 @@ function StudioFilesRoot(props: StudioFilesProps & { rootPath: string }) {
                 <div class="studio-editor-toolbar">
                   <span class="studio-file-breadcrumb" title={selected() ?? ""}>{selected()}</span>
                   <Show when={file().file.reason}><span class="studio-readonly">{t("Skrivebeskyttet")}</span></Show>
+                  <Show when={agentDiff()?.path === selected() ? agentDiff() : null}>
+                    {(diff) => (
+                      <span class="studio-agent-diff" data-testid="studio-agent-diff-pill" role="status">
+                        <button type="button" class="studio-agent-diff-jump" title={t("Gå til første endring")} onClick={() => editor?.goToLine(diff().first, 1, true)}>
+                          <span class="studio-agent-diff-mark" aria-hidden="true" />
+                          {plural(diff().count, "Agenten endret {count} linje", "Agenten endret {count} linjer")}
+                        </button>
+                        <button type="button" class="icon-button" aria-label={t("Vis Endringer")} title={t("Vis Endringer")} onClick={() => setStudioTool("changes")}><IconDiff size={12} /></button>
+                        <button type="button" class="icon-button" aria-label={t("Fjern markeringen")} title={t("Fjern markeringen")} onClick={() => { clearAgentDiff(); editor?.focus(); }}><IconClose size={11} /></button>
+                      </span>
+                    )}
+                  </Show>
                   <button
                     type="button"
                     class="btn btn-small"
@@ -967,7 +1307,7 @@ function StudioFilesRoot(props: StudioFilesProps & { rootPath: string }) {
               <h2>{loading() ? t("Åpner fil…") : t("Ingen fil er åpen")}</h2>
               <p>{t("Velg en fil til venstre, eller be agenten lage noe. Nye filer og endringer vises her mens dere jobber.")}</p>
               <button class="btn" type="button" disabled={folderMissing()} onClick={() => { setTreeOpen(true); setCreating(true); }}>{t("Opprett en fil")}</button>
-              <span>{t("Ctrl+S lagrer · Ctrl+F søker")}</span>
+              <span>{t("Ctrl+P åpner en fil · Ctrl+Shift+F søker i prosjektet")}</span>
             </div>
           </Show>
           <Show when={current()?.file.binary || current()?.file.truncated}>
@@ -978,6 +1318,46 @@ function StudioFilesRoot(props: StudioFilesProps & { rootPath: string }) {
             </div>
           </Show>
         </div>
+        <Show when={active() && !folderMissing() && codeSel()?.coords ? codeSel() : null}>
+          {(selection) => (
+            <Portal>
+              <div
+                ref={(element) => { codeBar = element; queueMicrotask(placeCodeBar); }}
+                class="response-selection studio-code-actions"
+                role="toolbar"
+                aria-label={t("Handlinger for markert kode")}
+                data-testid="studio-code-actions"
+                title={t("Alt+Enter flytter fokus til handlingene. Esc lukker.")}
+              >
+                <button type="button" data-testid="studio-cite" disabled={selection().length > MAX_CITE} title={t("Legg koden som et sitat hos kodeagenten · Ctrl+L")} onClick={() => citeCode(false)}>
+                  <IconQuote size={14} /><span>{t("Siter")}</span>
+                </button>
+                <span class="response-selection-divider" aria-hidden="true" />
+                <button type="button" data-testid="studio-ask-explain" disabled={selection().length > MAX_CITE} title={t("Spør kodeagenten hva den markerte koden gjør")} onClick={() => citeCode(true)}>
+                  <IconHelp size={14} /><span>{t("Hva gjør dette?")}</span>
+                </button>
+                <Show when={selection().length > MAX_CITE}><span class="response-selection-limit" role="status">{t("Velg inntil 64 000 tegn")}</span></Show>
+              </div>
+            </Portal>
+          )}
+        </Show>
+        <span class="sr-only" role="status" aria-live="polite">
+          {active() && !folderMissing() && codeSel()?.coords ? t("Kode valgt. Alt+Enter åpner handlingene.") : ""}
+        </span>
+        <Show when={quickOpen()}>
+          <QuickOpen
+            projectId={props.projectId}
+            recent={recentFiles}
+            onOpen={(path) => {
+              pendingFocus = path;
+              void openFile(path).then((opened) => {
+                if (!opened) { if (pendingFocus === path) pendingFocus = null; return; }
+                if (editorPath === path) { pendingFocus = null; editor?.focus(); }
+              });
+            }}
+            onClose={() => setQuickOpen(false)}
+          />
+        </Show>
         <footer class="studio-editor-status">
           <span aria-live="polite">
             {savedNote() || (current() ? dirty(current()!) ? t("Ulagret utkast") : t("Lagret på disk") : "")}

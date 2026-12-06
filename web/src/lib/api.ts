@@ -20,7 +20,7 @@ export function setUnauthorizedHandler(handler: Unauthorized): void {
   onUnauthorized = handler;
 }
 
-export async function apiWithHeaders<T = any>(method: string, url: string, body?: unknown): Promise<{ data: T; headers: Headers }> {
+export async function apiWithHeaders<T = any>(method: string, url: string, body?: unknown, options?: { signal?: AbortSignal }): Promise<{ data: T; headers: Headers }> {
   let res: Response;
   try {
     res = await fetch(url, {
@@ -28,8 +28,10 @@ export async function apiWithHeaders<T = any>(method: string, url: string, body?
       headers: body === undefined ? undefined : { "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
       credentials: "same-origin",
+      signal: options?.signal,
     });
-  } catch {
+  } catch (err) {
+    if (options?.signal?.aborted) throw err;
     throw new ApiError(0, offlineMessage());
   }
   const text = await res.text();
@@ -49,11 +51,11 @@ export async function apiWithHeaders<T = any>(method: string, url: string, body?
   return { data: parsed as T, headers: res.headers };
 }
 
-export async function api<T = any>(method: string, url: string, body?: unknown): Promise<T> {
-  return (await apiWithHeaders<T>(method, url, body)).data;
+export async function api<T = any>(method: string, url: string, body?: unknown, options?: { signal?: AbortSignal }): Promise<T> {
+  return (await apiWithHeaders<T>(method, url, body, options)).data;
 }
 
-export const get = <T = any>(url: string) => api<T>("GET", url);
+export const get = <T = any>(url: string, options?: { signal?: AbortSignal }) => api<T>("GET", url, undefined, options);
 export const getWithHeaders = <T = any>(url: string) => apiWithHeaders<T>("GET", url);
 export const post = <T = any>(url: string, body?: unknown) => api<T>("POST", url, body);
 export const patch = <T = any>(url: string, body?: unknown) => api<T>("PATCH", url, body);
