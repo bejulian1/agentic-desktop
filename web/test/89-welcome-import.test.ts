@@ -79,7 +79,8 @@ flow("an existing thread suppresses onboarding without a configured provider", a
 flow("legacy workspace settings still open directly in the selected mode", async (h) => {
   await h.api("PATCH", "/api/settings", { workspaceKind: "acp", showStartScreenOnLaunch: true, startMode: "code" });
   await h.reload();
-  await h.page.locator(".sidebar-mode").getByRole("button", { name: "Kode", pressed: true }).waitFor();
+  await h.page.getByTestId("pane-empty").locator(".home-title", { hasText: "Hva skal vi bygge?" }).waitFor();
+  await h.page.locator(".topbar").getByRole("button", { name: "Chat & Kode", pressed: true }).waitFor();
   await h.page.locator(".composer").first().waitFor();
   assert.equal(await h.page.locator(".welcome-window").count(), 0);
 }, firstRun);

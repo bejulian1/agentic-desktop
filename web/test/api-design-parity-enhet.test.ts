@@ -28,6 +28,7 @@ const mocks = new Map([
     export const setSettingsOpen = () => {};
   `],
   ["../state/thread-actions", "export const setSnoozed = () => {}; export const toggleArchived = () => {};"],
+  ["../state/home", "export const homeStats = () => undefined; export const loadHomeStats = () => {};"],
 ]);
 const mockModules = new Map(Array.from(mocks, ([id, source]) => [`\0api-sidebar-test:${id}.js`, source]));
 

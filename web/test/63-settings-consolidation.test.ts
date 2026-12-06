@@ -43,7 +43,7 @@ flow("samlede modeller og leverandører beholder utkast og feil ved raske sideby
   const open = (label: string) => nav.getByRole("button", { name: label, exact: true }).click();
   await open(combined);
   const card = page.locator('.provider-cards .card[data-provider="Lokal prøve"]');
-  await card.getByRole("button", { name: "Rediger Lokal prøve", exact: true }).click();
+  await card.getByRole("button", { name: "Rediger leverandør Lokal prøve", exact: true }).click();
   const form = card.getByRole("form", { name: "Leverandør", exact: true });
   await form.getByLabel("Navn", { exact: true }).fill("Behold mitt utkast");
   await form.getByLabel("Nøkkel", { exact: true }).fill("hemmelig-utkast");

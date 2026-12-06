@@ -14,7 +14,7 @@ import { archiveScope, restoreMany, setArchiveScope } from "../state/archive";
 import { openThread } from "../state/navigate";
 import { confirmDialog, setInfoDialog } from "./dialogs";
 import {
-  IconAnchor, IconArchive, IconBack, IconBook, IconBranch, IconCheck, IconClose, IconDiff, IconFolder, IconCpu, IconGauge, IconGitHub, IconGlobe, IconInfo, IconKeyboard,
+  IconAnchor, IconArchive, IconBack, IconDatabase, IconBook, IconBranch, IconCheck, IconClose, IconDiff, IconFolder, IconCpu, IconGauge, IconGitHub, IconGlobe, IconInfo, IconKeyboard,
   IconChat, IconCode, IconHand, IconPalette, IconPencil, IconSearch, IconServer, IconSettings, IconShield, IconShieldCheck, IconSliders, IconSpark, IconClock,
 } from "./icons";
 import { Group, Page, Row, SkeletonRows, type Icon } from "./settings/parts";
@@ -39,6 +39,7 @@ import { ApplyPermissionToProjects, SavedAllowRules } from "./settings/permissio
 import { welcomeView } from "../state/welcome";
 import { isDirectThread } from "../state/workspace-kind";
 import "../styles/settings-polish.css";
+import { radioKeys, radioTabIndex } from "./radio-keys";
 
 const PERMISSIONS = (): Array<{ id: PermissionMode; label: string; text: string; icon: Icon }> => [
   { id: "ask", label: t("Spør"), text: t("Lesing er tillatt. Filendringer, kommandoer og nettleser spør først."), icon: IconHand },
@@ -58,7 +59,7 @@ const APP_SECTIONS = (): Section[] => [
   { id: "providers", label: t("Modeller og leverandører"), icon: IconCpu },
   { id: "github", label: t("GitHub"), icon: IconGitHub }, // round 8, agent G
   { id: "usage", label: t("Bruk"), icon: IconGauge },
-  { id: "storage", label: t("Lagring"), icon: IconFolder },
+  { id: "storage", label: t("Lagring"), icon: IconDatabase },
   { id: "privacy", label: t("Personvern og data"), icon: IconShieldCheck },
 ];
 
@@ -93,14 +94,15 @@ function Permissions() {
       {/* Rows with an icon and a check, like the permission menu in the message field. */}
       <Group title={permissionTitle()}>
         <div class="setting setting-block"><div class="setting-text"><span class="muted">{permissionScope()}</span></div></div>
-        <div class="choice-list" role="radiogroup" aria-label={t("Standard tillatelsesmodus")}>
+        <div class="choice-list" role="radiogroup" aria-label={t("Standard tillatelsesmodus")} onKeyDown={(e) => radioKeys(e)}>
           <For each={PERMISSIONS()}>
-            {(mode) => (
+            {(mode, index) => (
               <button
                 type="button"
                 role="radio"
                 class="setting choice-row"
                 aria-checked={app.settings.defaultPermissionMode === mode.id}
+                tabindex={radioTabIndex(app.settings.defaultPermissionMode === mode.id, index() === 0, PERMISSIONS().some((m) => m.id === app.settings.defaultPermissionMode))}
                 onClick={() => app.settings.defaultPermissionMode !== mode.id && saveSettings({ defaultPermissionMode: mode.id }).catch(report)}
               >
                 <span class="choice-icon">{mode.icon({ size: 16 })}</span>
@@ -307,7 +309,7 @@ function SearchResults(props: { query: string; open: (page: string, label: strin
               <For each={labels}>
                 {(label) => (
                   <button type="button" class="setting search-result" onClick={() => props.open(pageId, label)}>
-                    <div class="setting-text"><strong>{lookupMessage(label)}</strong><span class="muted">{sectionLabel(pageId)}</span></div>
+                    <div class="setting-text"><strong>{lookupMessage(label)}</strong></div>
                   </button>
                 )}
               </For>
@@ -392,7 +394,7 @@ export default function Settings() {
     <div class="settings-page" ref={page} role="region" aria-label={t("Innstillinger")}>
       {/* Two groups that are invisible in a wide window (display: contents): the top (back and search)
           and the pages. In a narrow window the top is one row and the pages another that scrolls. */}
-      <nav class="settings-nav" aria-label={t("Innstillinger")}>
+      <nav class="settings-nav" aria-label={t("Innstillingssider")}>
         <div class="settings-nav-top">
         <button type="button" class="nav-item settings-back" onClick={close}><IconBack size={16} /><span>{t("Tilbake til appen")}</span></button>
         <div class="settings-search">

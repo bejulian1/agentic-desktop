@@ -1,7 +1,7 @@
 // A choice from a short list, in the app's own style instead of a native <select>: a button with
 // the current value and a chevron, and the same floating menu as the rest of the app, with a check
 // on the current one. Arrows, Enter and Esc work, and Esc gives focus back to the button.
-import { createEffect, createSignal, Show } from "solid-js";
+import { createEffect, createSignal, createUniqueId, Show } from "solid-js";
 import { t } from "../lib/i18n";
 import { ContextMenu, type MenuAnchor } from "./ContextMenu";
 import { IconChevronDown } from "./icons";
@@ -27,6 +27,9 @@ export function Select<T extends string | number | null>(props: {
   const active = () => props.active !== false;
   createEffect(() => { if (!active()) setAnchor(null); });
   const current = () => props.options.find((o) => o.value === props.value);
+  // The name stays the row title; the value is read after it as the description, so a screen
+  // reader says «Standardmodell, button, Demo-modell» without the name changing with the choice.
+  const valueId = `select-value-${createUniqueId()}`;
   return (
     <>
       <button
@@ -34,6 +37,7 @@ export function Select<T extends string | number | null>(props: {
         type="button"
         class={`btn btn-small select-button ${props.class ?? ""}`}
         aria-label={props.label}
+        aria-describedby={valueId}
         aria-haspopup="menu"
         aria-expanded={active() && !!anchor()}
         disabled={props.disabled || !active()}
@@ -41,7 +45,7 @@ export function Select<T extends string | number | null>(props: {
         onClick={(e) => active() && setAnchor(anchor() ? null : { x: 0, y: 0, rect: e.currentTarget.getBoundingClientRect(), alignLeft: true })}
       >
         <Show when={current()?.swatch}>{(colors) => <span class="select-swatch" aria-hidden="true"><i style={{ background: colors()[0] }} /><i style={{ background: colors()[1] }} /></span>}</Show>
-        <span class="select-value">{current()?.label ?? t("Velg")}</span>
+        <span class="select-value" id={valueId}>{current()?.label ?? t("Velg")}</span>
         <IconChevronDown size={13} />
       </button>
       <Show when={active() && anchor()}>

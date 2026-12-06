@@ -105,6 +105,16 @@
    not empty; back and forward follow past the row. */
 .app.rail-open > .topbar { padding-left: calc((var(--c-side) - var(--icon-button)) / 2); }
 .app.rail-open > .topbar .topbar-nav > .main-menu { margin-right: calc((var(--c-side) - var(--icon-button)) / 2 + var(--space-2)); }
+/* Below 860 px the row of icons is not shown (the sidebar slides over instead), so ☰ and the
+   sidebar button stand side by side as they do without the row; the corner offset above would pull
+   ☰ 6 px over its neighbour and push it against the window edge. */
+@media (max-width: 860px) {
+  .app.rail-open > .topbar { padding-left: var(--space-2); }
+  .app.rail-open > .topbar .topbar-nav > .main-menu { margin-right: 0; }
+}
+@media (max-width: 520px) {
+  .app.rail-open > .topbar { padding-left: var(--space-1); }
+}
 
 /* On a start page the top bar says where you are: Kode › the project, quiet, and the project opens
    the project picker. */

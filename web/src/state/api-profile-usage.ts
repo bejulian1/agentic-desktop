@@ -31,7 +31,7 @@ export function aggregateProviderShares(
       group.tokens += model.tokens;
       group.models++;
     } else {
-      grouped.set(key, { family, label, provider, tokens: model.tokens, models: 1, color: apiProviderColor(family) });
+      grouped.set(key, { family, label, ...(provider ? { provider } : {}), tokens: model.tokens, models: 1, color: apiProviderColor(family) });
     }
   }
 

@@ -11,6 +11,7 @@ import { finished, markSeen, markUnread } from "../state/home";
 import { newChatProject } from "./chat-projects";
 import { chooseSnoozeTime, copyThread, forkFromLast, forkWhole, openInPane, openInWindow, regenerateThreadTitle, setPinned, setSnoozed, sideChat, snoozeTimes, toggleArchived } from "../state/thread-actions";
 import { confirmDialog } from "./dialogs";
+import { exportThread } from "./ChatTools";
 import { newSection } from "./sidebar-sections";
 import { IconArchive, IconAt, IconDownload, IconEye, IconBranch, IconClose, IconCode, IconCopy, IconFile, IconFolder, IconGlobe, IconPin, IconPlus, IconPlusCircle, IconReload, IconSection, IconSplitRight, IconTrash } from "./icons";
 import type { MenuEntry } from "./ContextMenu";
@@ -98,7 +99,7 @@ export function threadMenuEntries(thread: Thread, startRename: () => void): Menu
       ],
     } satisfies MenuEntry, ...pullEntries(thread)] : []),
     "sep",
-    { label: t("Eksporter samtale…"), icon: IconDownload, title: t("Last ned samtalen som en Markdown-fil du kan dele selv"), run: () => import("./ChatTools").then(({ exportThread }) => exportThread(thread.id)) },
+    { label: t("Eksporter samtale…"), icon: IconDownload, title: t("Last ned samtalen som en Markdown-fil du kan dele selv"), run: () => exportThread(thread.id) },
     {
       label: t("Kopier"),
       icon: IconCopy,

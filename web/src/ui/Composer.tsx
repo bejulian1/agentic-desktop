@@ -64,6 +64,7 @@ import { startTemporaryChat } from "./ChatTools";
 import { BtwPanel, createBtwController } from "./BtwPanel";
 import { STATE_LABEL, threadState } from "../state/thread-status";
 import "../styles/project-picker.css";
+import { radioKeys, radioTabIndex } from "./radio-keys";
 export { deliverToComposer, type ComposerDelivery } from "../state/composer-delivery";
 export { openProjectPicker } from "../state/project-picker";
 
@@ -1954,10 +1955,10 @@ export function Composer(props: {
     <Show when={steps().length} fallback={<div class="model-section"><div class="model-section-head">{t("Tenkeinnsats")}</div><p class="model-none">{t("Modellens standard")}</p></div>}>
       <div class="model-section" data-testid="model-effort">
         <div class="model-section-title"><span class="model-section-head" id={`${menuId}-effort-head`}>{t("Tenkeinnsats")}</span><span class="model-section-sub" title={buttonLabel()}>{buttonLabel()}</span></div>
-        <div class="effort-pills" role="radiogroup" aria-labelledby={`${menuId}-effort-head`}>
-          <button type="button" role="radio" class="effort-pill" aria-checked={visibleEffort() === null} onClick={() => setEffort(null)}>{t("Standard")}<span class="effort-check" aria-hidden="true"><Show when={visibleEffort() === null}><IconCheck size={13} /></Show></span></button>
+        <div class="effort-pills" role="radiogroup" aria-labelledby={`${menuId}-effort-head`} onKeyDown={(e) => radioKeys(e)}>
+          <button type="button" role="radio" class="effort-pill" aria-checked={visibleEffort() === null} tabindex={radioTabIndex(visibleEffort() === null, true, steps().some((step) => step === visibleEffort()))} onClick={() => setEffort(null)}>{t("Standard")}<span class="effort-check" aria-hidden="true"><Show when={visibleEffort() === null}><IconCheck size={13} /></Show></span></button>
           <For each={steps()}>{(step) => (
-            <button type="button" role="radio" class="effort-pill" aria-checked={visibleEffort() === step} onClick={() => setEffort(step)}>{effortLabel(step)}<span class="effort-check" aria-hidden="true"><Show when={visibleEffort() === step}><IconCheck size={13} /></Show></span></button>
+            <button type="button" role="radio" class="effort-pill" aria-checked={visibleEffort() === step} tabindex={visibleEffort() === step ? 0 : -1} onClick={() => setEffort(step)}>{effortLabel(step)}<span class="effort-check" aria-hidden="true"><Show when={visibleEffort() === step}><IconCheck size={13} /></Show></span></button>
           )}</For>
         </div>
       </div>
@@ -2169,7 +2170,7 @@ export function Composer(props: {
             } }}>
             <Show when={skill()}>
               <span class="chip chip-skill"><IconSpark size={12} />/{skill()}
-                <button type="button" class="chip-x" title={t("Fjern skillen")} aria-label={t("Fjern skill")} onClick={() => setSkill(null)}><IconClose size={11} /></button>
+                <button type="button" class="chip-x" title={t("Fjern skillen")} aria-label={t("Fjern {name}", { name: `/${skill()}` })} onClick={() => setSkill(null)}><IconClose size={11} /></button>
               </span>
             </Show>
             <For each={chips()}>
@@ -2180,7 +2181,7 @@ export function Composer(props: {
                   fallback={
                     <span class="chip-wrap">
                       <AttachmentChip attachment={chipAttachment(chip)} />
-                      <button type="button" class="chip-x" title={t("Fjern vedlegget")} aria-label={t("Fjern vedlegg")} onClick={() => setChips(chips().filter((c) => c.key !== chip.key))}><IconClose size={11} /></button>
+                      <button type="button" class="chip-x" title={t("Fjern vedlegget")} aria-label={t("Fjern {name}", { name: chip.label })} onClick={() => setChips(chips().filter((c) => c.key !== chip.key))}><IconClose size={11} /></button>
                     </span>
                   }
                 >
@@ -2189,7 +2190,7 @@ export function Composer(props: {
                       <button type="button" class="chip-image-view" title={t("Vis {label} i full størrelse", { label: image.label })} aria-label={t("Vis {label}", { label: image.label })} onClick={() => showImage(imageUrl(image.imageId), image.label)}>
                         <img src={imageUrl(image.imageId)} alt={image.label} />
                       </button>
-                      <button type="button" class="chip-image-x" title={t("Fjern bildet fra meldingen")} aria-label={t("Fjern bildet")} onClick={() => setChips(chips().filter((c) => c.key !== chip.key))}><IconClose size={10} /></button>
+                      <button type="button" class="chip-image-x" title={t("Fjern bildet fra meldingen")} aria-label={t("Fjern {name}", { name: image.label })} onClick={() => setChips(chips().filter((c) => c.key !== chip.key))}><IconClose size={10} /></button>
                     </span>
                   )}
                 </Show>
@@ -2209,8 +2210,8 @@ export function Composer(props: {
             rows={1}
             placeholder={locked() ? t("Mappen mangler. Velg mappen på nytt for å skrive her.") : kode() ? "" : enterNewline() ? t("Spør om hva som helst ({shortcut} sender)", { shortcut: displayKeys("Mod+Enter") }) : t("Spør om hva som helst")}
             aria-placeholder={locked() || !kode() ? undefined : enterNewline()
-              ? t("Spør om hva som helst. / for kommandoer, @ for filer, $ for skills. {shortcut} sender.", { shortcut: displayKeys("Mod+Enter") })
-              : t("Spør om hva som helst. / for kommandoer, @ for filer, $ for skills.")}
+              ? t("Spør om hva som helst ({shortcut} sender)", { shortcut: displayKeys("Mod+Enter") })
+              : t("Spør om hva som helst")}
             aria-label={t("Melding")}
             aria-autocomplete="list"
             aria-describedby={completion() ? `${menuId}-completion-status` : undefined}
@@ -2252,7 +2253,7 @@ export function Composer(props: {
               no boxes around the keys; in a narrow pane it ends in an ellipsis instead of wrapping. */}
           <Show when={kode() && !hasText() && !locked()}>
             <div class="composer-hint" aria-hidden="true" data-testid="composer-hint">
-              <span class="hint-main">{t("Spør om hva som helst. @ filer, $ skills, / kommandoer")}</span>
+              <span class="hint-main">{t("Spør om hva som helst")}</span>
               <Show when={enterNewline()}>
                 <span class="hint-send">{t("{shortcut} sender", { shortcut: displayKeys("Mod+Enter") })}</span>
               </Show>
@@ -2296,9 +2297,12 @@ export function Composer(props: {
           ]}>{item =>
             <button type="button" class="composer-trigger" data-testid={`composer-trigger-${item.kind}`}
               disabled={locked()} title={item.tip()} aria-haspopup={item.kind !== "mention" || props.projectId ? "listbox" : undefined}
+              // @ without a project only explains itself: it stays in the row, quieter, and says why.
+              data-unavailable={item.kind === "mention" && !props.projectId ? "" : undefined}
+              aria-description={item.kind === "mention" && !props.projectId ? mentionTip() : undefined}
               aria-expanded={menu()?.kind === item.kind} aria-controls={menu()?.kind === item.kind ? menuId : undefined}
               onPointerDown={e => e.preventDefault()} onClick={() => insertTrigger(item.symbol)}>
-              <span class="trigger-symbol" aria-hidden="true">{item.symbol}</span>{item.label()}
+              <span class="trigger-symbol" aria-hidden="true">{item.symbol}</span><span class="trigger-label">{item.label()}</span>
             </button>
           }</For>
         </div>
@@ -2478,9 +2482,24 @@ export function Composer(props: {
       </Show>
       <Show when={picker()} keyed>
         {(current) => (
-          <div class="help-card picker-card" role="dialog" aria-label={current.title}>
+          <div class="help-card picker-card" role="dialog" aria-label={current.title} onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              setPicker(null);
+              textarea.focus();
+              return;
+            }
+            // Up and down move between the choices, as in the other menus.
+            if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+            const options = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="option"]')];
+            if (!options.length) return;
+            event.preventDefault();
+            const at = options.indexOf(document.activeElement as HTMLElement);
+            options[at < 0 ? 0 : (at + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length].focus();
+          }}>
             <div class="help-head"><strong>{current.title}</strong>
-              <button type="button" class="icon-button" title={t("Lukk")} aria-label={t("Lukk")} onClick={() => setPicker(null)}><IconClose size={14} /></button>
+              <button type="button" class="icon-button" title={t("Lukk")} aria-label={t("Lukk")} onClick={() => { setPicker(null); textarea.focus(); }}><IconClose size={14} /></button>
             </div>
             <div class="menu-list" role="listbox" aria-label={current.title}>
               <For each={current.items}>
@@ -2498,10 +2517,16 @@ export function Composer(props: {
       </Show>
       <Show when={info()} keyed>
         {(card) => (
-          <div class="help-card info-card" role="dialog" aria-label={card.title} data-testid="info-card">
+          <div class="help-card info-card" role="dialog" aria-label={card.title} data-testid="info-card" onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            event.stopPropagation();
+            setInfo(null);
+            textarea.focus();
+          }}>
             <div class="help-head">
               <strong>{card.title}</strong>
-              <button type="button" class="icon-button" title={t("Lukk")} aria-label={t("Lukk")} onClick={() => setInfo(null)}><IconClose size={14} /></button>
+              <button type="button" class="icon-button" title={t("Lukk")} aria-label={t("Lukk")} onClick={() => { setInfo(null); textarea.focus(); }}><IconClose size={14} /></button>
             </div>
             <Show when={card.link}>{link => (
               <a class="link-button" href={link().url} target="_blank" rel="noopener noreferrer">{link().label}</a>

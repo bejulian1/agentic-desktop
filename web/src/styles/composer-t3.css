@@ -21,9 +21,22 @@
   display: inline-grid; place-items: center; width: 17px; height: 17px; border-radius: 4px;
   background: var(--surface-2); color: var(--text-2); font: 12px/1 var(--font-mono);
 }
-/* Model and effort: the mark, the name, and the effort in a quieter colour. No dot, no chevron. */
+/* @ without a project: still there to explain itself, but quieter. */
+.composer-trigger[data-unavailable] { color: var(--text-4); }
+.composer-trigger[data-unavailable] .trigger-symbol { background: transparent; color: var(--text-3); box-shadow: inset 0 0 0 1px var(--border); }
+/* Narrow panes (Kode Studio's agent column, several panes): the triggers keep only their symbol.
+   The word stays for screen readers, so each button keeps its name. */
+@container (max-width: 520px) {
+  .composer-triggers { gap: 2px; }
+  .composer-trigger { position: relative; padding: 2px 4px; }
+  .composer-trigger .trigger-label {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+  }
+}
+/* Model and effort: the mark, the name, and the effort in a quieter colour. No dot, no chevron.
+   A thin rule keeps a long model name and the effort apart. */
 .composer-foot .model-button { gap: 6px; width: auto; height: 30px; padding: 0 8px; border-radius: var(--radius-md); }
-.model-button .model-effort { font-weight: var(--weight-regular); color: var(--text-3); }
+.model-button .model-effort { font-weight: var(--weight-regular); color: var(--text-3); padding-left: 7px; margin-left: 1px; border-left: 1px solid var(--border); line-height: 14px; }
 .composer-foot .model-button[aria-expanded="true"],
 .composer-foot .permission-button[aria-expanded="true"] { background: var(--accent-soft); color: var(--text); }
 /* The permission beside it: its icon and name. */
@@ -128,8 +141,7 @@
 }
 .model-menu-row:is(:hover, .active) .model-favorite, .model-menu-row .model-favorite:focus-visible { opacity: 1; }
 .model-menu-row .model-favorite:hover { color: var(--text); }
-.model-menu-row .model-favorite[aria-pressed="true"] { opacity: 1; color: #f5a524; }
-:root[data-theme="light"] .model-menu-row .model-favorite[aria-pressed="true"] { color: #c27803; }
+.model-menu-row .model-favorite[aria-pressed="true"] { opacity: 1; color: var(--favorite-star); }
 .model-favorite:focus-visible, .model-provider:focus-visible { outline-offset: -2px; }
 .model-shortcut {
   position: absolute; top: 50%; right: 8px; translate: 0 -50%; pointer-events: none;

@@ -43,7 +43,7 @@
 .diff-add { background: var(--add-bg); color: var(--add-text); }
 .diff-del { background: var(--del-bg); color: var(--del-text); }
 .diff-add .diff-sign, .diff-del .diff-sign { color: inherit; }
-.diff-fold { color: var(--text-4); font-style: italic; padding-left: 2.2ch; }
+.diff-fold { color: var(--text-3); font-style: italic; padding-left: 2.2ch; }
 
 .harness-agents { min-height: 260px; }
 

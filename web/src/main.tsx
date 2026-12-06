@@ -1,21 +1,8 @@
+// Base stylesheets load first, before any component pulls in its own. A component's stylesheet
+// (composer-t3.css, welcome.css, panel-workspace.css, …) is newer than these and must win ties of
+// equal specificity; imported after ./ui/App, the older kode.css and nav.css rules overrode them.
 import "./styles/ui-mods.css";
 import "./styles/chat-files.css";
-import { render } from "solid-js/web";
-import { ApiError, get, post, setUnauthorizedHandler } from "./lib/api";
-import { expire } from "./lib/socket";
-import { app, applyBootstrap, wireServerEvents } from "./state/app";
-import { t, applyLanguage } from "./lib/i18n";
-import { createEffect, createRoot, onCleanup } from "solid-js";
-import { desktop } from "./lib/desktop";
-import { wireGridEvents } from "./state/grid";
-import { prepareStartup } from "./state/startup";
-import { wireThreadEvents } from "./state/thread-model";
-import { installArtifactBoxes } from "./markdown/artifact-card";
-import { ExpiredScreen, Shell, SoloApp } from "./ui/App";
-import { wireNotifications } from "./state/home";
-import { warmGlyphs } from "./lib/warm-glyphs";
-import { preloadPalette } from "./ui/dialogs";
-import type { Bootstrap } from "../../shared/protocol";
 import "./styles.css";
 import "./styles/kode.css";
 import "./styles/code-appearance.css";
@@ -40,6 +27,22 @@ import "./styles/api-taste.css";
 import "./styles/sidebar-calm.css"; // v1.6: a calmer, flatter sidebar
 import "./styles/markdown-extras.css"; // v1.6: file-type icons and Mermaid diagrams
 import "./styles/stream-craft.css"; // exploration runs, the status strip, thinking that folds itself, file jumps and queue actions
+import { render } from "solid-js/web";
+import { ApiError, get, post, setUnauthorizedHandler } from "./lib/api";
+import { expire } from "./lib/socket";
+import { app, applyBootstrap, wireServerEvents } from "./state/app";
+import { t, applyLanguage } from "./lib/i18n";
+import { createEffect, createRoot, onCleanup } from "solid-js";
+import { desktop } from "./lib/desktop";
+import { wireGridEvents } from "./state/grid";
+import { prepareStartup } from "./state/startup";
+import { wireThreadEvents } from "./state/thread-model";
+import { installArtifactBoxes } from "./markdown/artifact-card";
+import { ExpiredScreen, Shell, SoloApp } from "./ui/App";
+import { wireNotifications } from "./state/home";
+import { warmGlyphs } from "./lib/warm-glyphs";
+import { preloadPalette } from "./ui/dialogs";
+import type { Bootstrap } from "../../shared/protocol";
 
 // The token is in the fragment so it never reaches a log. It leaves the address bar at once.
 function takeToken(): string | null {

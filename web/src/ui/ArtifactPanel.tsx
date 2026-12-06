@@ -25,6 +25,7 @@ import {
 } from "../state/artifact-panel";
 import "../styles/artifact-panel.css";
 import { IconArtifact, IconBack, IconCheck, IconClose, IconCollapse, IconCopy, IconDownload, IconExpand, IconForward, IconReload } from "./icons";
+import { resizeKeys } from "./resize-keys";
 
 const same = (a: ArtifactDoc, b: ArtifactDoc) => a.messageId === b.messageId && a.sourceKey === b.sourceKey;
 
@@ -190,7 +191,8 @@ export default function ArtifactPanel() {
     onCleanup(() => document.removeEventListener("keydown", onKey));
   });
 
-  // Width, by dragging the left edge like the tool panel.
+  // Width, by dragging the left edge like the tool panel, or with the arrow keys on it.
+  const defaultArtifactWidth = () => Math.round(Math.min(Math.max(innerWidth * 0.44, 420), 760));
   let target = artifactWidth();
   const startResize = (event: PointerEvent) => {
     const handle = event.currentTarget as HTMLElement;
@@ -223,7 +225,11 @@ export default function ArtifactPanel() {
 
   return (
     <aside class="artifact-panel" ref={root} aria-label={t("Artifact: {title}", { title: artifactDisplayTitle(doc()) })} data-testid="artifact-panel" data-lang={doc().lang} data-tab={tab()}>
-      <div class="panel-resize" aria-label={t("Dra for å endre bredden. Dobbeltklikk for standard.")} onPointerDown={startResize} onDblClick={() => setArtifactWidth(Math.round(Math.min(Math.max(innerWidth * 0.44, 420), 760)), true)} />
+      <div class="panel-resize" role="separator" tabIndex={0} aria-orientation="vertical" aria-label={t("Bredden på artifact-panelet")}
+        aria-description={t("Dra eller bruk piltastene. Dobbeltklikk eller Enter gir standardbredden.")}
+        aria-valuenow={artifactWidth()} aria-valuemin={340} aria-valuemax={maxArtifactWidth()}
+        onPointerDown={startResize} onDblClick={() => setArtifactWidth(defaultArtifactWidth(), true)}
+        onKeyDown={(e) => resizeKeys(e, { value: artifactWidth(), min: 340, max: maxArtifactWidth(), reset: defaultArtifactWidth(), grow: "ArrowLeft", set: (width) => setArtifactWidth(width, true) })} />
       <header class="artifact-panel-head">
         <span class="artifact-panel-icon" aria-hidden="true">{kindIcon(doc().lang)}</span>
         <div class="artifact-panel-heading">

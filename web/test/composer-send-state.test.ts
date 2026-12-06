@@ -39,7 +39,7 @@ flow("Sending venter på bekreftet modell etter at tråden er åpnet på nytt", 
     await waitFor(async () => await field.inputValue() === "", "sendingen tok imot utkastet");
     await new Promise((resolve) => setTimeout(resolve, 150));
     assert.equal(sends, 0, "meldingen sendes ikke til forrige modell");
-    assert.equal(await page.getByTestId("model-button").innerText(), model.name);
+    assert.equal(await page.getByTestId("model-button").locator(".model-label").innerText(), model.name);
     release();
     await waitFor(() => sentWith.length > 0, "meldingen sendes etter lagring");
     assert.deepEqual(sentWith, [model.id]);

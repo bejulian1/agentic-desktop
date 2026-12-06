@@ -1,5 +1,5 @@
 import { Rich } from "./settings/parts";
-import { language, localizedFormat, plural, t } from "../lib/i18n";
+import { language, localizedFormat, lookupMessage, plural, t } from "../lib/i18n";
 // One component per row kind. A finished row renders once and has no reactive work left. A live
 // row only reacts to its own rev signal.
 import { createContext, createEffect, createMemo, createResource, createSignal, For, on, onCleanup, onMount, Show, useContext } from "solid-js";
@@ -13,7 +13,8 @@ import { MarkdownStream, renderStatic } from "../markdown/stream";
 import { disposeArtifactBoxes } from "../markdown/artifact-card";
 import { mathSwitch, mayHoldMath } from "../markdown/options";
 import { githubReference, userGitHubLink } from "../state/github";
-import { app, report } from "../state/app";
+import { app, modelFor, report, toast } from "../state/app";
+import { openProviderSettings } from "../state/provider-focus";
 import { formatElapsed, useClock } from "../state/clock";
 import { peekPanelActions } from "../state/panel";
 import { revertTurn } from "../state/project-actions";
@@ -22,8 +23,8 @@ import type {
 } from "../state/thread-model";
 import type { AnswerModel, ApprovalDecision, Attachment, Thread } from "../../../shared/protocol";
 import {
-  IconAgent, IconAt, IconBranch, IconChevron, IconChevronDown, IconClose, IconDiff, IconFile, IconFolder,
-  IconEye, IconSend, IconImage, IconPencil, IconThought, IconUndo, IconWarn, IconCopy, IconBookmark, IconReload, IconCheck, IconCpu,
+  IconAgent, IconAt, IconBranch, IconChevron, IconChevronDown, IconDiff, IconFile, IconFolder,
+  IconEye, IconSend, IconImage, IconPencil, IconThought, IconUndo, IconWarn, IconCopy, IconBookmark, IconReload, IconCheck, IconCpu, IconAlert, IconSettings,
 } from "./icons";
 import { ChatTools, UserEdit } from "./ChatTools";
 import { enter, seconds, StepsView, SummaryView, ToolView } from "./steps";
@@ -995,8 +996,45 @@ function LiveAgentsTime(props: { threads: MaybeThread[] }) {
   return <span class="agents-time">{formatElapsed(span(props.threads, now()))}</span>;
 }
 
+// What the conversation offers a failed run: the latest error card can send the message again.
+// The card itself is never a live region; the conversation announces a new error once.
+export interface RunRecoveryValue {
+  latest: (key: string) => boolean;
+  retry: () => void;
+}
+export const RunRecovery = createContext<RunRecoveryValue>();
+
+// The kind of failure decides which way out the card shows first.
+export function runErrorKind(text: string | undefined): "key" | "setup" | "transient" | "other" {
+  if (!text) return "other";
+  if (/API-nøkkel|api[ _-]?key|\b40[13]\b|unauthori[sz]ed|forbidden|authenticat|permission denied|invalid[ _-]?(x-)?api/i.test(text)) return "key";
+  if (/baseUrl|API-adresse|Fant ikke modellen|model[_ ]not[_ ]found|\b404\b|does not exist/i.test(text)) return "setup";
+  if (/Fikk ikke kontakt|Strømmen ble brutt|\b(429|5\d\d)\b|timeout|timed out|overloaded|ECONN|rate.?limit/i.test(text)) return "transient";
+  return "other";
+}
+
 function NoticeView(props: { row: NoticeRow }) {
   const { row } = props;
+  const recovery = useContext(RunRecovery);
+  const thread = useContext(RowThread);
+  const kind = runErrorKind(row.error ?? row.failure?.message);
+  const provider = () => {
+    const model = modelFor(thread()?.modelId);
+    return model ? app.providers.find((candidate) => candidate.id === model.providerId) : undefined;
+  };
+  // Direct API: a provider that needs a key and has none is the likeliest cause, so say so plainly.
+  const missingKey = () => {
+    const current = provider();
+    return !!current && current.kind !== "mock" && !current.localKind && !current.hasKey && !current.apiKeyEnv;
+  };
+  const showProviders = () => !!provider() && provider()!.kind !== "mock" && (kind === "key" || kind === "setup" || missingKey());
+  const canRetry = () => !!recovery?.latest(row.key) && !thread()?.running;
+  let card!: HTMLDivElement;
+  const switchModel = () => {
+    const button = card.closest(".pane-inner")?.querySelector<HTMLButtonElement>('[data-testid="model-button"]');
+    if (button) button.click();
+    else toast(t("Velg en annen modell i meldingsfeltet."), "info");
+  };
   return (
     <Show
       when={row.status === "error"}
@@ -1006,11 +1044,25 @@ function NoticeView(props: { row: NoticeRow }) {
         </div>
       }
     >
-      <div class="row error-card" data-row="error" role="alert">
-        <IconClose size={14} />
-        <div>
+      <div class="row error-card" data-row="error" role="group" aria-label={t("Kjøringen feilet")} ref={card}>
+        <IconAlert size={14} />
+        <div class="error-body">
           <strong>{t("Kjøringen feilet")}</strong>
-          <div class="error-text">{row.error}</div>
+          <div class="error-text">{lookupMessage(row.error ?? row.failure?.message) || t("Ukjent feil")}</div>
+          <Show when={missingKey() && kind !== "key"}>
+            <div class="error-hint">{t("Ingen API-nøkkel for {name}", { name: provider()!.name })}</div>
+          </Show>
+          <div class="error-actions">
+            <Show when={showProviders()}>
+              <button type="button" class="btn btn-small" data-testid="error-open-providers" onClick={() => openProviderSettings(provider()?.id)}>
+                <IconSettings size={13} />{t("Åpne Modeller og leverandører")}
+              </button>
+            </Show>
+            <button type="button" class="btn btn-small btn-quiet" data-testid="error-switch-model" onClick={switchModel}><IconCpu size={13} />{t("Bytt modell")}</button>
+            <Show when={canRetry()}>
+              <button type="button" class="btn btn-small btn-quiet" data-testid="error-retry" onClick={() => recovery!.retry()}><IconReload size={13} />{t("Prøv igjen")}</button>
+            </Show>
+          </div>
         </div>
       </div>
     </Show>

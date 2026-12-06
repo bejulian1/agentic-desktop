@@ -124,7 +124,7 @@ export function BrowserPage(props: { target?: string | null }) {
               <input
                 class="input"
                 aria-label={t("Egendefinert søke-adresse")}
-                placeholder="https://eksempel.no/sok?q={q}"
+                placeholder={t("https://eksempel.no/sok?q={q}")}
                 spellcheck={false}
                 value={customUrl()}
                 onInput={(e) => setCustomUrl(e.currentTarget.value)}

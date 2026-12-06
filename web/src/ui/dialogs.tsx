@@ -5,7 +5,7 @@ import { ApiError, get, post } from "../lib/api";
 import { desktop } from "../lib/desktop";
 import { ProjectCreationDialog } from "./ProjectCreationDialog";
 import type { CommandInfo, FileEntry } from "../../../shared/protocol";
-import { app, currentProject, dismissToast, folderPickerOpen, mode, scope, setFolderPickerOpen, setSettingsOpen, toasts } from "../state/app";
+import { app, currentProject, dismissToast, folderPickerOpen, mode, pauseToast, resumeToast, scope, setFolderPickerOpen, setSettingsOpen, toasts } from "../state/app";
 import { activeShortcuts, displayKeys, keysFor, SHORTCUTS } from "../state/shortcuts";
 import { HoverCardHost } from "./HoverCard";
 import { TooltipHost } from "./Tooltip";
@@ -473,25 +473,32 @@ function leave(el: HTMLElement | undefined): void {
 }
 
 function Toasts() {
-  return (
-    <div class="toasts" role="status" aria-live="polite">
-      <For each={toasts()}>
-        {(item) => {
-          let el: HTMLDivElement | undefined;
-          onCleanup(() => leave(el));
-          return (
-          <div ref={el} class="toast" classList={{ error: item.kind === "error" }}>
+  // Errors are announced at once (alert), the rest politely. Both sit in the same corner.
+  const list = (kind: "error" | "info") => (
+    <For each={toasts().filter((item) => item.kind === kind)}>
+      {(item) => {
+        let el: HTMLDivElement | undefined;
+        onCleanup(() => leave(el));
+        return (
+          <div ref={el} class="toast" classList={{ error: item.kind === "error" }}
+            onPointerEnter={() => pauseToast(item.id)} onPointerLeave={() => { if (!el?.contains(document.activeElement)) resumeToast(item.id); }}
+            onFocusIn={() => pauseToast(item.id)} onFocusOut={(event) => { if (!el?.contains(event.relatedTarget as Node | null) && !el?.matches(":hover")) resumeToast(item.id); }}>
             <span>{item.text}</span>
             <Show when={item.action}>
               {(action) => (
                 <button type="button" class="btn btn-small toast-action" onClick={() => { dismissToast(item.id); action().run(); }}>{action().label}</button>
               )}
             </Show>
-            <button type="button" class="icon-button" aria-label={t("Lukk")} onClick={() => dismissToast(item.id)}><IconClose size={13} /></button>
+            <button type="button" class="icon-button" aria-label={t("Lukk varselet")} title={t("Lukk varselet")} onClick={() => dismissToast(item.id)}><IconClose size={13} /></button>
           </div>
-          );
-        }}
-      </For>
+        );
+      }}
+    </For>
+  );
+  return (
+    <div class="toasts">
+      <div class="toasts-group" role="alert" aria-live="assertive">{list("error")}</div>
+      <div class="toasts-group" role="status" aria-live="polite">{list("info")}</div>
     </div>
   );
 }

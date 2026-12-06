@@ -24,6 +24,7 @@ import { Choice, Group, Page, Rich, Row, save, Segmented, Toggle } from "./parts
 import { UpdatesSection } from "./UpdatesSection";
 import { applyWorkspacePreset, workspacePreset } from "../../state/workspace-look";
 import { saveSidebarLayout, sidebarGroupByProject, sidebarSeparateWorking } from "../../state/sidebar-layout";
+import { radioKeys, radioTabIndex } from "../radio-keys";
 
 const ACCENTS = (): Array<{ value: AccentColor; label: string }> => [
   { value: "blue", label: t("Blå") },
@@ -225,15 +226,16 @@ export function Appearance() {
         <ColorSchemeCards />
         <ThemePicker />
         <Row label={t("Aksentfarge")} text={t("Brytere, fokus, merker og aktivitetskartet.")}>
-          <div class="swatches" role="radiogroup" aria-label={t("Aksentfarge")}>
+          <div class="swatches" role="radiogroup" aria-label={t("Aksentfarge")} onKeyDown={(e) => radioKeys(e)}>
             <For each={ACCENTS()}>
-              {(accent) => (
+              {(accent, index) => (
                 <button
                   type="button"
                   role="radio"
                   class="swatch"
                   data-swatch={accent.value}
                   aria-checked={(app.settings.accent ?? "blue") === accent.value}
+                  tabindex={radioTabIndex((app.settings.accent ?? "blue") === accent.value, index() === 0, ACCENTS().some((a) => a.value === (app.settings.accent ?? "blue")))}
                   aria-label={accent.label}
                   title={accent.label}
                   onClick={() => save({ accent: accent.value })}
@@ -252,13 +254,13 @@ export function Appearance() {
       <Group title={t("Sidefane")}>
         <div class="setting setting-block">
           <span class="muted">{t("Hvordan trådene vises i sidefanen.")}</span>
-          <div class="layout-cards" role="radiogroup" aria-label={t("Sidefane")}>
-            <button type="button" role="radio" class="layout-card" aria-checked={layout() === "standard"} onClick={() => save({ sidebarLayout: "standard" })}>
+          <div class="layout-cards" role="radiogroup" aria-label={t("Sidefane")} onKeyDown={(e) => radioKeys(e)}>
+            <button type="button" role="radio" class="layout-card" aria-checked={layout() === "standard"} tabindex={layout() === "smart" ? -1 : 0} onClick={() => save({ sidebarLayout: "standard" })}>
               <span class="layout-sketch" data-layout="standard" aria-hidden="true"><i /><i /><i /><i /><i /></span>
               <strong>{t("Standard")}</strong>
               <span class="muted">{t("Prosjekter og tråder i lister.")}</span>
             </button>
-            <button type="button" role="radio" class="layout-card" aria-checked={layout() === "smart"} onClick={() => save({ sidebarLayout: "smart" })}>
+            <button type="button" role="radio" class="layout-card" aria-checked={layout() === "smart"} tabindex={layout() === "smart" ? 0 : -1} onClick={() => save({ sidebarLayout: "smart" })}>
               <span class="layout-sketch" data-layout="smart" aria-hidden="true"><b /><b /><i /><i /><i /></span>
               <strong>{t("Smart")}</strong>
               <span class="muted">{t("Kort for det som trenger deg, med Jobber, Utsatt og Avsluttet samlet nederst.")}</span>

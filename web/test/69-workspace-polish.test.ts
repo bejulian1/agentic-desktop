@@ -3,7 +3,7 @@ import http from 'node:http';
 import {flow,openTool,send,waitFor} from './harness.ts';
 import type {BrowserAnnotationSnapshot} from '../../shared/protocol.ts';
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l1cAAAAASUVORK5CYII=','base64');
-const code=(page:any)=>page.locator('.sidebar .mode-button',{hasText:'Kode'}).click();
+const code=async(page:any)=>{await page.keyboard.press('Control+Shift+M');await page.getByTestId('pane-empty').locator('.home-title',{hasText:'Hva skal vi bygge?'}).waitFor();};
 const site=()=>{const server=http.createServer((_req,res)=>res.writeHead(200,{'content-type':'text/html;charset=utf-8'}).end('<title>Elementprøve</title><body style="margin:0;background:#fafafa;font:16px system-ui"><p id="intro" style="margin:24px;color:rgb(30,40,50)">Dette avsnittet kan få en kommentar.</p><input type="password" value="PASSORD-SKAL-IKKE-I-METADATA"><input value="HEMMELIG-INPUT"><div contenteditable>HEMMELIG-UTKAST</div><div style="display:none">SKJULT-TEKST</div><button onclick="document.title=\'Klikket\'">Knapp</button>'));
  return {server,start:async()=>{await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));return `http://127.0.0.1:${(server.address() as any).port}/`;},close:async()=>{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}};};
 flow('Nye startfaner: hver pluss får egen fane, ressursene beholdes og bare nettleser kan velges',async h=>{
@@ -65,9 +65,9 @@ flow('Vedlegg: 20 bilder i én rullbar rad, musehjul, tastatur, åpne og fjern',
  await strip.hover();await page.mouse.wheel(0,240);await waitFor(async()=>await strip.evaluate(el=>el.scrollLeft)>0,'musehjulet ruller bortover');
  await strip.focus();await page.keyboard.press('End');
  const left=await strip.evaluate(el=>el.scrollLeft);assert.ok(left>300);
- await strip.getByRole('button',{name:'Vis bilde-20.png',exact:true}).click();
+ await strip.getByRole('button',{name:/^Vis image-\d+\.png$/}).last().click();
  await page.getByRole('dialog').filter({has:page.locator('img')}).first().waitFor();await page.keyboard.press('Escape');
- await strip.getByRole('button',{name:'Fjern bildet',exact:true}).last().click();
+ await strip.getByRole('button',{name:/^Fjern image-\d+\.png$/}).last().click();
  assert.equal(await page.getByTestId('image-chip').count(),19);assert.equal(await page.getByLabel('Melding',{exact:true}).inputValue(),'Behold denne teksten');
 }, {viewport:{width:680,height:860}});
 flow('Kode-innstillinger: uavhengige temaer, egen skrift og detaljert samtalevisning',async h=>{

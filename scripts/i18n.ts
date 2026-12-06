@@ -61,10 +61,12 @@ function serverMessages(): Set<string> {
   const messages = new Set<string>();
   for (const file of sources(path.join(root, "server/src"))) {
     const text = readFileSync(file, "utf8");
-    if (!/new (?:HttpError|GitHubError)\b/.test(text)) continue;
+    if (!/new (?:HttpError|GitHubError|ProviderError)\b/.test(text)) continue;
     traverse(parse(text, { sourceType: "module", plugins: ["typescript"] }), { NewExpression({ node }) {
-      const message = node.arguments[1];
-      if (node.callee.type !== "Identifier" || !["HttpError", "GitHubError"].includes(node.callee.name)) return;
+      if (node.callee.type !== "Identifier" || !["HttpError", "GitHubError", "ProviderError"].includes(node.callee.name)) return;
+      // HttpError and GitHubError take a status first; a ProviderError's message comes first. The web
+      // shows a failed run's text through lookupMessage, so a fixed provider message is translated.
+      const message = node.arguments[node.callee.name === "ProviderError" ? 0 : 1];
       const collect = (value: typeof message) => {
         if (value?.type === "StringLiteral") messages.add(value.value);
         else if (value?.type === "ConditionalExpression") { collect(value.consequent); collect(value.alternate); }

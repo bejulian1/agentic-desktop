@@ -12,6 +12,7 @@ import { newChatProject } from "../chat-projects";
 import { activeChatPersonality, type ChatPersonalityContext } from "../../state/chat-personality";
 
 import { lookupMessage, plural, t } from "../../lib/i18n";
+import { radioKeys, radioTabIndex } from "../radio-keys";
 interface StartOption<T extends string> {
   value: T;
   label: string;
@@ -67,16 +68,8 @@ const sizes = (): Array<{ value: CodeStartSize; label: string }> => [
 ];
 
 function StartChoice<T extends string>(props: { label: string; value: T; options: Array<StartOption<T>>; onChange: (value: T) => void }) {
-  const move = (event: KeyboardEvent, index: number) => {
-    const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
-    if (!step) return;
-    event.preventDefault();
-    const next = props.options[(index + step + props.options.length) % props.options.length];
-    props.onChange(next.value);
-    requestAnimationFrame(() => (event.currentTarget as HTMLElement).parentElement?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus());
-  };
   return (
-    <div class="layout-cards start-cards" classList={{ "start-cards-3": props.options.length === 3 }} role="radiogroup" aria-label={props.label}>
+    <div class="layout-cards start-cards" classList={{ "start-cards-3": props.options.length === 3 }} role="radiogroup" aria-label={props.label} onKeyDown={(e) => radioKeys(e)}>
       <For each={props.options}>
         {(option, index) => (
           <button
@@ -84,9 +77,8 @@ function StartChoice<T extends string>(props: { label: string; value: T; options
             role="radio"
             class="layout-card start-card"
             aria-checked={props.value === option.value}
-            tabindex={props.value === option.value ? 0 : -1}
+            tabindex={radioTabIndex(props.value === option.value, index() === 0, props.options.some((o) => o.value === props.value))}
             onClick={() => props.onChange(option.value)}
-            onKeyDown={(e) => move(e, index())}
           >
             {option.sketch()}
             <strong>{option.label}</strong>

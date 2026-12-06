@@ -7,6 +7,7 @@ import { IconCheck, IconChevronUp, IconSearch, IconSliders } from "./icons";
 import { permissionIcon, permissionLabel } from "./PermissionPicker";
 import { ProviderIcon } from "./ProviderIcon";
 import { favoriteModels as favorites, toggleFavoriteModel as toggleFavorite } from "../state/favorite-models";
+import { loadProviderPresets, providerNeedsKey } from "../state/provider-keys";
 
 const SHORTCUT_PREFIX = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌥" : "Alt+";
 
@@ -72,7 +73,10 @@ export function ModelMenu(props: {
       : options.find(({ model }) => model.id === props.chosen)?.model.id ?? options[0]?.model.id ?? null);
     reveal();
   });
-  onMount(() => search.focus({ preventScroll: true }));
+  onMount(() => {
+    search.focus({ preventScroll: true });
+    loadProviderPresets();
+  });
   onCleanup(() => cancelAnimationFrame(frame));
 
   const onSearchKey = (event: KeyboardEvent) => {
@@ -144,6 +148,8 @@ export function ModelMenu(props: {
           <div role="listbox" aria-label={t("Modeller")} aria-multiselectable={props.allowCompare} id={listId}>
             <For each={rows()}>{({ provider, model }, index) => {
               const starred = () => favorites().has(model.id);
+              // A model whose provider needs a key and has none fails at once: say so before sending.
+              const noKey = () => providerNeedsKey(provider);
               return <div class="model-menu-row" role="presentation" classList={{ active: active() === model.id }}>
                 <button
                   type="button"
@@ -153,6 +159,7 @@ export function ModelMenu(props: {
                   class="menu-item model-option"
                   classList={{ active: active() === model.id }}
                   aria-selected={selected(model.id)}
+                  aria-description={noKey() ? t("Ingen API-nøkkel for {name}", { name: provider.name }) : undefined}
                   title={model.model === "mock" ? modelDisplayName(model) : `${model.name} (${model.model})`}
                   onPointerMove={() => setActive(model.id)}
                   onMouseDown={(event) => event.preventDefault()}
@@ -162,6 +169,7 @@ export function ModelMenu(props: {
                   <span class="menu-name">{modelDisplayName(model)}</span>
                   <Show when={searching()}><span class="model-source" title={provider.name}>{provider.name}</span></Show>
                   <Show when={provider.localKind}><span class="model-tools">{modelAllowsTools(model, provider.localKind) ? t("Verktøy på") : t("Verktøy av")}</span></Show>
+                  <Show when={noKey()}><span class="model-no-key" data-testid="model-no-key" aria-hidden="true" title={t("Ingen API-nøkkel for {name}", { name: provider.name })}>{t("Ingen nøkkel")}</span></Show>
                   <span class="menu-check"><Show when={selected(model.id)}><IconCheck size={14} /></Show></span>
                   <Show when={index() < 8}><kbd class="model-shortcut" aria-hidden="true">{SHORTCUT_PREFIX}{index() + 1}</kbd></Show>
                 </button>

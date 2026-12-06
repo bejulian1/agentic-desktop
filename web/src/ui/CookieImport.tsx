@@ -19,6 +19,7 @@ import { Group, Rich, Row } from "./settings/parts";
 import { cookieDialog, openCookieImport, setCookieDialog } from "./dialog-state";
 import { IconCookie } from "./nav-icons";
 import "../styles/cookies.css";
+import { radioKeys, radioTabIndex } from "./radio-keys";
 
 // The icon is in nav-icons.tsx, so the command palette can show it without loading this file.
 export { IconCookie };
@@ -235,10 +236,11 @@ function CookieDialog(props: { firstRun: boolean }) {
           <div class="cookie-step">
             <StepHead step={step()} title={t("Velg nettleserprofil")} />
             <Show when={profiles()?.length} fallback={<p class="cookie-empty" data-testid="cookie-no-profiles">{t("Fant ingen profil fra Chrome, Chromium eller Firefox med informasjonskapsler på denne maskinen.")}</p>}>
-              <div class="cookie-profiles" role="radiogroup" aria-label={t("Nettleserprofil")}>
+              <div class="cookie-profiles" role="radiogroup" aria-label={t("Nettleserprofil")} onKeyDown={(e) => radioKeys(e)}>
                 <For each={profiles()}>
-                  {(p) => (
-                    <button type="button" role="radio" class="cookie-profile" aria-checked={profile()?.browser === p.browser && profile()?.profile === p.profile} onClick={() => setProfile(p)} onDblClick={() => { setProfile(p); void loadSites(); }}>
+                  {(p, index) => (
+                    <button type="button" role="radio" class="cookie-profile" aria-checked={profile()?.browser === p.browser && profile()?.profile === p.profile}
+                      tabindex={radioTabIndex(profile()?.browser === p.browser && profile()?.profile === p.profile, index() === 0, !!profiles()?.some((o) => profile()?.browser === o.browser && profile()?.profile === o.profile))} onClick={() => setProfile(p)} onDblClick={() => { setProfile(p); void loadSites(); }}>
                       <span class="cookie-profile-icon"><IconGlobe size={15} /></span>
                       <span class="cookie-profile-name">{p.label}</span>
                       <span class="cookie-radio" aria-hidden="true" />

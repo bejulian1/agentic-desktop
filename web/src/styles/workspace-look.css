@@ -56,7 +56,12 @@
 .app:has(> .sidebar-simple) > .topbar .topbar-mode { display: flex; }
 
 @media (max-width: 520px) {
+  /* styles.css hides what does not fit at this width, the rule above (≤ 860 px) lets it show; the
+     right group is max-content here, so clip it at the window instead, with room for focus rings. */
+  .topbar-right { overflow: clip; overflow-clip-margin: 4px; max-width: 100%; }
   .topbar-mid { gap: var(--space-1); }
+  /* The title pulls in by the gap; with the smaller gap it must pull in less, or it covers the slash. */
+  .topbar-mid > .topbar-thread-crumb + .topbar-title { margin-left: calc(var(--space-1) * -1 + 2px); }
   .topbar-thread-crumb :is(.project-glyph, .chat-project-glyph, .icon) { display: none; }
 }
 

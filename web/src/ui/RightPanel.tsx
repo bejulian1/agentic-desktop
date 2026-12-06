@@ -12,6 +12,7 @@ import { PanelHome, ToolView } from "./panel-content";
 import { PanelStack } from "./PanelStack";
 import { toolById } from "./panel-tools";
 import "../styles/panel-workspace.css";
+import { resizeKeys } from "./resize-keys";
 
 export function RightPanel(props: { projectId: string | null; threadId: () => string | null }) {
   const tool = createMemo<PanelTab | null>(() => onPanelHome() ? null : panelTab());
@@ -60,14 +61,15 @@ export function RightPanel(props: { projectId: string | null; threadId: () => st
   };
 
   let target = panelWidth();
+  // Stacked in more than one column, the panel may take more of the window.
+  const maxWidth = () => stacking() && stackLayout().columns.length > 1 ? maxPanelWidth() : Math.min(900, innerWidth - 360);
+  const defaultWidth = () => stacking() && stackLayout().columns.length > 1 ? Math.min(maxPanelWidth(), 420 * stackLayout().columns.length) : 420;
   const apply = () => setPanelWidth(target);
   const startResize = (event: PointerEvent) => {
     const handle = event.currentTarget as HTMLElement;
     handle.setPointerCapture(event.pointerId);
     const move = (e: PointerEvent) => {
-      // Stacked in more than one column, the panel may take more of the window.
-      const max = stacking() && stackLayout().columns.length > 1 ? maxPanelWidth() : Math.min(900, innerWidth - 360);
-      target = Math.min(Math.max(innerWidth - e.clientX, 280), max);
+      target = Math.min(Math.max(innerWidth - e.clientX, 280), maxWidth());
       onNextFrame(apply);
     };
     const end = () => {
@@ -91,7 +93,11 @@ export function RightPanel(props: { projectId: string | null; threadId: () => st
 
   return (
     <aside class="right-panel panel-with-tabs panel-workspace" classList={{ "panel-stacked": stacking() }} aria-label={t("Panel")}>
-      <div class="panel-resize" aria-label={t("Dra for å endre bredden. Dobbeltklikk for standard.")} onPointerDown={startResize} onDblClick={() => setPanelWidth(stacking() && stackLayout().columns.length > 1 ? Math.min(maxPanelWidth(), 420 * stackLayout().columns.length) : 420)} />
+      <div class="panel-resize" role="separator" tabIndex={0} aria-orientation="vertical" aria-label={t("Bredden på panelet")}
+        aria-description={t("Dra eller bruk piltastene. Dobbeltklikk eller Enter gir standardbredden.")}
+        aria-valuenow={panelWidth()} aria-valuemin={280} aria-valuemax={maxWidth()}
+        onPointerDown={startResize} onDblClick={() => setPanelWidth(defaultWidth())}
+        onKeyDown={(e) => resizeKeys(e, { value: panelWidth(), min: 280, max: maxWidth(), reset: defaultWidth(), grow: "ArrowLeft", set: setPanelWidth })} />
       <div class="panel-tabs-bar panel-workspace-bar">
         <div class="panel-tabs" ref={tabs} role="tablist" aria-label={t("Åpne verktøy")}>
           <Show when={!openTools().length && !panelStartPages().length}><span class="panel-workspace-label"><IconPanel size={14} />{t("Verktøy")}</span></Show>

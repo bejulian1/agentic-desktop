@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, Match, Show, Switch, type JSX } from "solid-js";
 import { pullUrl } from "../../../shared/linked-pr";
 import type { Thread } from "../../../shared/protocol";
 import { plural, t } from "../lib/i18n";
@@ -23,7 +23,7 @@ import { IconPullRequest } from "./GitHubShared";
 import { LinkedPrChip } from "./LinkedPrChip";
 import { openGitWorkspace } from "./dialog-state";
 import { IconAgent, IconBranch, IconChat, IconChevron, IconDiff, IconFolder, IconList, IconMonitor, IconPlay, IconPlus, IconSettings, IconVsCode } from "./icons";
-import { Popover } from "./Popover";
+import { FOCUSABLE, Popover } from "./Popover";
 import { ProjectGlyph } from "./ProjectGlyph";
 import { modelProvider, ProviderGlyph } from "./ProviderGlyph";
 
@@ -38,6 +38,8 @@ function Row(props: { icon: JSX.Element; label: JSX.Element; hint?: JSX.Element;
 }
 
 const project = () => mode() === "code" ? currentProject() : undefined;
+// The list shows the eight most relevant agents; «Vis alle» opens the rest in place.
+const AGENT_LIMIT = 8;
 
 function Card(props: { close: () => void; agents: Thread[] }) {
   const chatProject = () => {
@@ -97,14 +99,40 @@ function Card(props: { close: () => void; agents: Thread[] }) {
   };
   const provider = createMemo(() => modelProvider(modelId()));
   const [expanded, setExpanded] = createSignal<boolean>();
+  const [showAll, setShowAll] = createSignal(false);
   const list = () => expanded() ?? (props.agents.length > 0);
   const sorted = createMemo(() => props.agents.slice().sort((a, b) =>
     Number(b.running) - Number(a.running) ||
     Number(b.parentThreadId === thread()?.id) - Number(a.parentThreadId === thread()?.id) ||
-    b.updatedAt - a.updatedAt).slice(0, 8));
+    b.updatedAt - a.updatedAt));
+  const shownAgents = () => showAll() ? sorted() : sorted().slice(0, AGENT_LIMIT);
+  const headingId = createUniqueId();
+  let card!: HTMLDivElement;
+  // A dialog in a portal at the end of the page: Tab goes round inside it instead of falling out
+  // onto whatever comes after, and Esc gives the focus back to the button that opened it.
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      props.close();
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const items = [...card.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((item) => item.checkVisibility());
+    if (!items.length) return;
+    const first = items[0], last = items[items.length - 1];
+    const active = document.activeElement;
+    if (event.shiftKey && (active === first || !card.contains(active) || active === card.querySelector(".details-heading"))) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && active === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
   return (
-    <div class="details-card" role="dialog" aria-label={t("Trådoversikt")} data-testid="thread-details-card" onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); props.close(); } }}>
-      <h2 class="details-heading">{t("Trådoversikt")}</h2>
+    <div class="details-card" ref={card} role="dialog" aria-labelledby={headingId} data-testid="thread-details-card" onKeyDown={onKeyDown}>
+      <h2 class="details-heading" id={headingId} tabIndex={-1}>{t("Trådoversikt")}</h2>
       <div class="details-group" data-group="project">
         <div class="details-project">
           <span class="details-project-glyph" aria-hidden="true">
@@ -177,18 +205,27 @@ function Card(props: { close: () => void; agents: Thread[] }) {
         />
         <Show when={list()}>
           <ul class="details-agent-list" aria-label={t("Underagenter")}>
-            <For each={sorted()} fallback={<li class="details-empty">{t("Ingen ennå. Agenter som tråden starter, står her.")}</li>}>
-              {(agent) => (
-                <li>
-                  <button type="button" class="details-agent" data-testid="details-agent" onClick={() => run(() => openThread(agent))}>
-                    <span class="thread-dot" classList={{ running: threadState(agent, false) === "running" }} data-state={threadState(agent, false)} title={STATE_LABEL[threadState(agent, false)] || undefined} />
-                    <span class="details-agent-title">{agent.title}</span>
-                    <span class="details-agent-age">{relativeTime(agent.updatedAt)}</span>
-                  </button>
-                </li>
-              )}
+            <For each={shownAgents()} fallback={<li class="details-empty">{t("Ingen ennå. Agenter som tråden starter, står her.")}</li>}>
+              {(agent) => {
+                const state = () => threadState(agent, false);
+                return (
+                  <li>
+                    <button type="button" class="details-agent" data-testid="details-agent" onClick={() => run(() => openThread(agent))}>
+                      <span class="thread-dot" classList={{ running: state() === "running" }} data-state={state()} title={STATE_LABEL[state()] || undefined} aria-hidden="true" />
+                      <span class="sr-only">{(STATE_LABEL[state()] || t("Inaktiv")) + ": "}</span>
+                      <span class="details-agent-title">{agent.title}</span>
+                      <span class="details-agent-age">{relativeTime(agent.updatedAt)}</span>
+                    </button>
+                  </li>
+                );
+              }}
             </For>
           </ul>
+          <Show when={sorted().length > AGENT_LIMIT}>
+            <button type="button" class="details-more link-button" data-testid="details-agents-all" aria-expanded={showAll()} onClick={() => setShowAll(!showAll())}>
+              {showAll() ? t("Vis færre") : t("Vis alle underagenter ({count})", { count: sorted().length })}
+            </button>
+          </Show>
         </Show>
         <Show when={mode() === "code"}>
           <Row icon={<IconAgent size={15} />} label={t("Agenter")} title={t("Agenter i tråden og prosjektet")}
@@ -219,7 +256,7 @@ export function ThreadDetailsButton() {
       <Popover
         open={threadDetailsOpen()}
         onClose={close}
-        align="right" below fixed portal stable gap={4} returnFocus
+        align="right" below fixed portal stable gap={4} returnFocus autoFocus=".details-card button:not([disabled])"
         panelClass="thread-details-popover"
         class="thread-details-anchor"
         trigger={
@@ -230,7 +267,7 @@ export function ThreadDetailsButton() {
             data-testid="thread-details-button"
             title={overviewTip()}
             aria-label={t("Trådoversikt")}
-            aria-description={running() ? t("{count} underagenter jobber…", { count: running() }) : overviewTip()}
+            aria-description={running() ? plural(running(), "{count} underagent jobber…", "{count} underagenter jobber…") : overviewTip()}
             aria-haspopup="dialog"
             aria-expanded={threadDetailsOpen()}
             onClick={() => setThreadDetailsOpen(!threadDetailsOpen())}

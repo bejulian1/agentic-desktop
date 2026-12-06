@@ -195,7 +195,11 @@ flow("leverandører: de opprinnelige valgene, tilkoblingstest, Koble til med nø
     await page.getByRole("button", { name: "Koble til Anthropic" }).click();
     const anthropic = page.getByRole("region", { name: "Koble til Anthropic" });
     await anthropic.getByLabel("Anthropic-API-nøkkel").waitFor();
-    assert.equal(await anthropic.getByRole("button", { name: "Fortsett" }).isDisabled(), true, "Fortsett venter på en nøkkel");
+    // 1.6.3: Fortsett stays enabled and explains what is missing instead of silently doing nothing.
+    await anthropic.getByRole("button", { name: "Fortsett" }).click();
+    await anthropic.getByRole("alert").filter({ hasText: "Skriv inn API-nøkkelen." }).waitFor();
+    assert.equal(await anthropic.getByLabel("Anthropic-API-nøkkel").getAttribute("aria-invalid"), "true", "nøkkelfeltet er merket som ugyldig");
+    await waitFor(() => anthropic.getByLabel("Anthropic-API-nøkkel").evaluate((input) => input === document.activeElement), "fokus går til nøkkelfeltet");
     await page.keyboard.press("Escape");
     await popular.waitFor();
     await page.getByRole("button", { name: "Koble til Anthropic" }).click();

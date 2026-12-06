@@ -596,7 +596,7 @@
 .toasts { right: calc(14px + var(--toasts-panel, 0px)); }
 @media (max-width: 1180px) { .toasts { right: calc(14px + min(var(--toasts-panel, 0px), 40vw)); } }
 @media (max-width: 860px) { .toasts { right: 14px; } }
-.toasts > .toast { animation-name: ad-toast-top; }
+.toasts .toast { animation-name: ad-toast-top; }
 @keyframes ad-toast-top { from { opacity: 0; transform: translateY(-10px) scale(0.98); } }
 
 /* Rediger prosjekt: three tabs over one body, and the Agent tab. */
